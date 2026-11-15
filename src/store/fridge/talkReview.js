@@ -67,7 +67,7 @@ export const buildTalkItem = (item, templates, now, packageSizes = new Map(), ca
     // silently inherits sandwich bread's shelf life. The scan flow learned
     // this one the hard way ("SRDGH BREAD LOAF"). So does a catalog name
     // taking over a shredded or grated one.
-    readAs: normalizeFoodName(String(item?.name || '')) !== normalizeFoodName(name)
+    readAs: String(item?.name || '').trim().toLowerCase() !== String(name || '').trim().toLowerCase()
       ? String(item?.name || '').trim()
       : '',
     included: true,
@@ -103,9 +103,17 @@ const FORM_PREFIX = /^(shredded|grated)\s+/i
 
 export const asCatalogName = (name, catalogNames = []) => {
   const raw = String(name || '').trim()
-  const known = (wanted) => (catalogNames || [])
-    .find((entry) => normalizeFoodName(entry) === normalizeFoodName(wanted))
-  if (!raw || known(raw)) return raw
+  // The exact spelling first, so a catalog holding both "Cheddar Cheese" and
+  // "Shredded Cheddar Cheese" keeps them apart; then the same food in other words.
+  const lower = (text) => String(text || '').trim().toLowerCase()
+  const known = (wanted) => (catalogNames || []).find((entry) => lower(entry) === lower(wanted)) ||
+    (catalogNames || []).find((entry) => normalizeFoodName(entry) === normalizeFoodName(wanted))
+  if (!raw) return raw
+  // The catalog's own spelling: names now match across word order and
+  // preparation words (foodName.js), so "Shredded Cheddar Cheese" already
+  // finds "Cheddar Cheese" here and must come back as it.
+  const exact = known(raw)
+  if (exact) return exact
   const bare = raw.replace(FORM_PREFIX, '')
   return (bare !== raw && known(bare)) || raw
 }

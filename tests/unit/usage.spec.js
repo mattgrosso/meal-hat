@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { foodKey } from '../../src/store/fridge/foodName';
 import {
   usageRate,
   buyingRhythm,
@@ -277,7 +278,7 @@ describe('talk-through counts', () => {
       outOf: [{ name: 'Eggs' }]
     };
     const review = buildTalkReview(result, timers, [], NOW);
-    expect(review.counts).toEqual({ 'diet coke': 6, milk: 1, butter: 0, egg: 0 });
+    expect(review.counts).toEqual({ [foodKey('Diet Coke')]: 6, milk: 1, butter: 0, egg: 0 });
   });
 });
 

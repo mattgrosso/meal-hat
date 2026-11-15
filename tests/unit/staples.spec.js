@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { foodKey } from '../../src/store/fridge/foodName';
 import {
   daysSincePurchase,
   stapleIsDue,
@@ -150,7 +151,7 @@ describe('the fridge answering for staples', () => {
   const staple = (name, extra = {}) => ({
     id: 'g1', name, staple: true, ...extra
   });
-  const until = (name, iso) => ({ [name]: iso });
+  const until = (name, iso) => ({ [foodKey(name)]: iso });
 
   it('keeps a staple off the list when the fridge holds a live one', () => {
     // Bought 400 days ago — long overdue by the date rule — but there is a

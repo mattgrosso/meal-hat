@@ -1,3 +1,4 @@
+import { foodKey } from './foodName.js';
 // What the fridge is allowed to say about the shopping list.
 //
 // THE GAP THIS CLOSES (found 2026-09-20). The fridge could already suppress a
@@ -39,7 +40,8 @@ const asPositiveNumber = (value) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-export const normalizeName = (name) => String(name || '').trim().toLowerCase();
+// One food, however it's worded: see foodName.js.
+export const normalizeName = foodKey;
 
 /**
  * Live timers for one food, newest-expiring last. Expired ones are dropped
@@ -135,13 +137,6 @@ export function onHandUntilFrom (timers = {}) {
   });
   return out;
 }
-
-// Plural-blind, like the talk-through: "Hot Dog Buns" on the card and "hot
-// dog bun" on a receipt are one food.
-const foodKey = (name) => {
-  const lower = normalizeName(name);
-  return lower.endsWith('s') ? lower.slice(0, -1) : lower;
-};
 
 /**
  * Where an incoming food goes: onto the card already holding it, or (null) a

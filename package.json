@@ -1,6 +1,6 @@
 {
   "name": "meal-hat",
-  "version": "1.39.0",
+  "version": "1.39.2",
   "private": true,
   "scripts": {
     "update-version": "node src/assets/javascript/version.js",

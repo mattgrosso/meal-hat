@@ -13,16 +13,14 @@
 import { computeTimeLeft } from './timers.js'
 import { isPerishable, DEFAULT_PANTRY_DAYS } from './perishable.js'
 import { guessDays } from './shelfLife.js'
+import { foodKey } from './foodName.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-// "Strawberries" ~ "strawberries" ~ "Strawberry". Case and a trailing s are
-// spelling, not identity. Anything fuzzier than this risks merging different
-// foods, which on a spoilage tracker means a wrong date on real food.
-export const normalizeFoodName = (name) => {
-  const lower = String(name || '').trim().toLowerCase()
-  return lower.endsWith('s') ? lower.slice(0, -1) : lower
-}
+// "Strawberries" ~ "strawberry", and "Baked Tofu (Teriyaki)" ~ "Teriyaki
+// Baked Tofu". Word order, brackets, plurals and a few preparation words are
+// spelling, not identity — foodName.js says exactly which.
+export const normalizeFoodName = foodKey
 
 export const findTemplate = (name, templates) => {
   const wanted = normalizeFoodName(name)

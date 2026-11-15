@@ -462,7 +462,7 @@ const buildTranscriptPrompt = (knownFoods, lessons) => {
     ? `\nTHIS HOUSEHOLD HAS CORRECTED EARLIER READINGS. Each line below is a mistake an earlier reading of one of their transcripts made, and what they meant. Learn from them: they are how this household talks and the foods it keeps, and they are the mistakes most worth not repeating. They describe PAST transcripts — nothing in them says what is in the house today. Only the transcript below does.\n${lessons.map((l) => `- ${l}`).join('\n')}\n`
     : '';
   const known = (knownFoods || []).length
-    ? `\nThis household already tracks these foods, in its own words:\n${knownFoods.map((f) => `- ${f}`).join('\n')}\n\nWhen the speaker names one of these foods, put that EXACT name in "knownFoodMatch" and use it as "name" too — "cheddar" spoken and "Cheddar Cheese" on this list are the same food. Structural matches count (singular/plural, brand vs. generic, an everyday word for a formal one); genuinely different foods do not.\n`
+    ? `\nThis household already tracks these foods, in its own words:\n${knownFoods.map((f) => `- ${f}`).join('\n')}\n\nWhen the speaker names one of these foods, put that EXACT name in "knownFoodMatch" and use it as "name" too — "cheddar" spoken and "Cheddar Cheese" on this list are the same food. Structural matches count (singular/plural, brand vs. generic, an everyday word for a formal one, the same words in another order or with a describing word added or dropped: "teriyaki baked tofu" is "Baked Tofu (Teriyaki)", "swiss cheese" is "Sliced Swiss Cheese"); genuinely different foods do not (sriracha tofu is not teriyaki tofu).\n`
     : '';
 
   return `Below is a transcript of somebody walking around their kitchen — opening the fridge, the freezer and the cupboards — and saying out loud what they see, so it can be turned into a list of what the house actually holds.
@@ -482,7 +482,7 @@ SELF-CORRECTION IS NORMAL AND THE LAST WORD WINS. "There's milk — no wait, tha
 NAMING:
 
 - One entry per distinct FOOD, not per container. "Three yogurts" is one item with quantity 3.
-- Say what the number counts. "Six hot dog buns" is 6 pieces; "two bags of hot dog buns" is 2 packages. They are very different amounts, and the household's shopping list depends on telling them apart.
+- Say what the number counts. "Six hot dog buns" is 6 pieces; "two bags of hot dog buns" is 2 packages. They are very different amounts, and the household's shopping list depends on telling them apart. A head of garlic or lettuce, a bunch of celery or bananas, a loaf, a block or a dozen eggs in their carton is one PACKAGE ("two heads of garlic" is 2 packages, not 2 cloves).
 - Name the food, not the brand or the size: "Milk", not "Horizon Organic Whole Half Gallon".
 - Two foods that share a word are two items: a cheddar block and shredded mozzarella are not one cheese.
 - "heard" must quote THEIR words for the item. It is shown back to them as the check on your reading, so it has to be recognisably what they said. Do not tidy it, do not paraphrase it.

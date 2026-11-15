@@ -412,6 +412,7 @@ export default {
     knownFoods () {
       return knownFoodNames({
         templates: this.templates,
+        timers: this.$store.getters['fridge/allTimers'] || {},
         catalog: this.$store.state.groceryCatalog || {},
         shoppingList: this.$store.state.shoppingList || {}
       })

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { foodKey } from '../../../src/store/fridge/foodName';
 import { isPerishable, PANTRY_THRESHOLD_DAYS, DEFAULT_PANTRY_DAYS } from '../../../src/store/fridge/perishable';
 import {
   buildTalkItem,
@@ -376,7 +377,7 @@ describe('talkReviewReady', () => {
 describe('pieces and packages (2026-10-11)', () => {
   // "Six hot dog buns" used to arrive as six BAGS of buns, so a cupboard with
   // six loose buns covered any meal and buns never reached the list.
-  const sizes = new Map([['hot dog bun', 8]]);
+  const sizes = new Map([[foodKey('Hot Dog Buns'), 8]]);
 
   it('turns counted pieces into packages through packageSize', () => {
     const row = buildTalkItem(said({ name: 'Hot Dog Buns', quantity: 6, counted: 'pieces' }), [], NOW, sizes);
@@ -478,5 +479,42 @@ describe('restoredTimer — "We have it" on the Removed list', () => {
   it('has nothing to restore for a timer it never saw', () => {
     expect(restoredTimer(undefined)).toBeNull();
     expect(restoredTimer({ id: 'x' })).toBeNull();
+  });
+});
+
+// 2026-11-15, read-through -P6VZh-ns7jAoC6xxUoY. A receipt had made cards
+// called "Baked Tofu (Teriyaki)", "Baked Tofu (Sriracha)", "Sliced Swiss
+// Cheese" and "Celery Hearts". He read them out; the reader named them
+// "Teriyaki Baked Tofu", "Sriracha Baked Tofu", "Swiss Cheese" and "Celery".
+// Meal Hat added a second card for each and listed the first ones as going.
+describe('same food, different words (the tofu read-through)', () => {
+  const timers = {
+    t1: timer('t1', 'Baked Tofu (Teriyaki)', 5),
+    t2: timer('t2', 'Baked Tofu (Sriracha)', 5),
+    t3: timer('t3', 'Sliced Swiss Cheese', 20),
+    t4: timer('t4', 'Celery Hearts', 10)
+  };
+  const result = {
+    items: [
+      said({ heard: 'one package of teriyaki baked tofu', name: 'Teriyaki Baked Tofu' }),
+      said({ heard: 'one package of three racha flavored baked tofu', name: 'Sriracha Baked Tofu' }),
+      said({ heard: '12 slices of Swiss cheese', name: 'Swiss Cheese' }),
+      said({ heard: 'a full bag of celery', name: 'Celery' })
+    ],
+    outOf: [],
+    unclear: []
+  };
+
+  it('finds every one on the card it already has', () => {
+    const review = buildTalkReview(result, Object.values(timers), templates, NOW);
+    expect(review.newItems.map((row) => row.name)).toEqual([]);
+    expect(review.notHeard.map((row) => row.title)).toEqual([]);
+  });
+
+  it('still keeps two flavours of tofu apart', () => {
+    const one = { ...result, items: [result.items[0]] };
+    const review = buildTalkReview(one, Object.values(timers), templates, NOW);
+    expect(review.notHeard.map((row) => row.title)).toContain('Baked Tofu (Sriracha)');
+    expect(review.notHeard.map((row) => row.title)).not.toContain('Baked Tofu (Teriyaki)');
   });
 });

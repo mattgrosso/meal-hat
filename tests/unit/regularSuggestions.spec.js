@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { foodKey } from '../../src/store/fridge/foodName';
 import {
   suggestRegulars,
   suggestionReason,
@@ -65,7 +66,7 @@ describe('suggestRegulars', () => {
   });
 
   it('a hand-added food the fridge already holds is not offered; one running out still is', () => {
-    const onHandUntil = { 'sandwich bread': '2026-10-20', 'diet coke': '2026-10-20' };
+    const onHandUntil = { [foodKey('sandwich bread')]: '2026-10-20', [foodKey('diet coke')]: '2026-10-20' };
     expect(suggest({ onHandUntil }).map((s) => s.groceryId)).toEqual(['coke']);
   });
 

@@ -1,6 +1,6 @@
 import { toISODate, fromISODate, todayISO } from './schedule';
 import pluralize from 'pluralize';
-import { rowCoverage } from './fridge/inHouse';
+import { rowCoverage, normalizeName as foodKey } from './fridge/inHouse';
 
 // Pantry staples — things you reliably already have, so they should not clutter
 // the shopping list every time a meal happens to need them.
@@ -59,7 +59,7 @@ export function daysSincePurchase (catalogEntry, now = new Date()) {
  * the milk.
  */
 export function isOnHand (catalogEntry, onHandUntil = {}, now = new Date()) {
-  const name = (catalogEntry?.name || '').trim().toLowerCase();
+  const name = foodKey(catalogEntry?.name);
   if (!name) return false;
 
   const until = onHandUntil[name];

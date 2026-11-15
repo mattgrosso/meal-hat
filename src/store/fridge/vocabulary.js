@@ -25,6 +25,8 @@ const normalize = (name) => String(name || '').trim().toLowerCase()
 /**
  * What this household calls its food, most useful first.
  *
+ * 0. The fridge's current cards, so a food already in the house is named as
+ *    its card is and lands on it.
  * 1. Foods on the shopping list right now. These are the whole point — a name
  *    that matches here is a row that can come off the list this afternoon.
  * 2. The fridge's templates. These carry the shelf lives, so a match means a
@@ -35,7 +37,7 @@ const normalize = (name) => String(name || '').trim().toLowerCase()
  * Deduplicated case-insensitively while keeping the first spelling seen, and
  * capped — if something has to be dropped it should be the tail.
  */
-export function knownFoodNames ({ templates = [], catalog = {}, shoppingList = {} } = {}, limit = MAX_KNOWN_FOODS) {
+export function knownFoodNames ({ templates = [], catalog = {}, shoppingList = {}, timers = {} } = {}, limit = MAX_KNOWN_FOODS) {
   const out = []
   const seen = new Set()
 
@@ -49,6 +51,11 @@ export function knownFoodNames ({ templates = [], catalog = {}, shoppingList = {
     seen.add(key)
     out.push(text)
   }
+
+  // 0. The cards in the house right now (2026-11-15). Without them a card a
+  //    receipt named "Baked Tofu (Teriyaki)" was heard as "Teriyaki Baked
+  //    Tofu", got a second card, and the first one counted as gone.
+  Object.values(timers || {}).forEach((timer) => add(timer?.title))
 
   Object.values(shoppingList || {}).forEach((row) => {
     if (row?.purchased) return
