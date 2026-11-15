@@ -47,6 +47,7 @@ export const readerAnswer = (result) => ({
     heard: text(item?.heard),
     name: text(item?.name, 120),
     knownFoodMatch: text(item?.knownFoodMatch, 120),
+    cardIds: list(item?.cardIds).map((id) => text(id, 40)).filter(Boolean),
     quantity: Number(item?.quantity) || 1,
     counted: item?.counted === 'pieces' ? 'pieces' : 'packages',
     perishable: item?.perishable !== false,
@@ -55,7 +56,8 @@ export const readerAnswer = (result) => ({
   outOf: list(result?.outOf).map((item) => ({
     heard: text(item?.heard),
     name: text(item?.name, 120),
-    knownFoodMatch: text(item?.knownFoodMatch, 120)
+    knownFoodMatch: text(item?.knownFoodMatch, 120),
+    cardIds: list(item?.cardIds).map((id) => text(id, 40)).filter(Boolean)
   })),
   unclear: list(result?.unclear).map((row) => ({ heard: text(row?.heard), why: text(row?.why) }))
 })

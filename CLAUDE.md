@@ -973,6 +973,21 @@ Firebase CLI. Its "LOST BY MEAL HAT" column is the reader's items that never
 reached the report — a matching bug, not a hearing one. Repeat misses belong
 in `buildTranscriptPrompt`, not in an ever-growing lesson list.
 
+### The reader says which card (2026-11-15)
+
+Matt: "it feels like you're already interpreting my text... this handoff maybe
+isn't necessary." Meal Hat used to match the reader's NAMES to the fridge cards
+by spelling, and "Teriyaki Baked Tofu" never found the receipt's "Baked Tofu
+(Teriyaki)": a second card, and the first one counted as gone. Now the
+transcript request carries `cards` (`cardsForReader`: id + title, max 400) and
+the reader answers `cardIds` on every item and outOf. `buildTalkReview` takes
+its word: a mention lands on the cards it names (the card's title becomes the
+row's name), a card no mention claims is unmentioned, and an id it invented is
+ignored. Names (`foodName.js`, a word-set match) are only the fallback. Replayed
+on the real run: 105 of 106 items claimed a card, none invented, and it paired
+up duplicate cards ("Larabars" + "Lara Bars") on its own, which the count then
+folds onto one card.
+
 ### Pantry stores are tracked, and kept off the wall
 
 *"We don't need to list that I have a can of beans that's gonna last for years

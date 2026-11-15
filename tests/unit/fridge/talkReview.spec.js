@@ -518,3 +518,59 @@ describe('same food, different words (the tofu read-through)', () => {
     expect(review.notHeard.map((row) => row.title)).not.toContain('Baked Tofu (Teriyaki)');
   });
 });
+
+// 2026-11-15, Matt: "it feels like you're already interpreting my text...
+// this handoff maybe isn't necessary." The reader is shown the cards with
+// their ids and says which card each mention is; Meal Hat takes its word.
+describe('the reader says which card', () => {
+  const cards = [
+    timer('tofu', 'Baked Tofu (Teriyaki)', 5),
+    timer('egg1', 'Eggs', 3),
+    timer('egg2', 'Large Eggs', 9),
+    timer('milk', 'Milk', 4)
+  ];
+
+  it('lands a mention on the card it names, however it was worded', () => {
+    const result = {
+      items: [said({ heard: 'the orange tofu', name: 'Orange Tofu', cardIds: ['tofu'] })],
+      outOf: [],
+      unclear: []
+    };
+    const review = buildTalkReview(result, cards, templates, NOW);
+    expect(review.confirmed.map((row) => row.id)).toEqual(['tofu']);
+    expect(review.confirmed[0].heard).toBe('the orange tofu');
+    expect(review.newItems).toEqual([]);
+  });
+
+  it('keeps every card it named for one food, and folds a count onto the soonest', () => {
+    const result = {
+      items: [said({ heard: 'two dozen eggs', name: 'Eggs', quantity: 2, cardIds: ['egg1', 'egg2'] })],
+      outOf: [],
+      unclear: []
+    };
+    const review = buildTalkReview(result, cards, templates, NOW);
+    expect(review.notHeard.map((row) => row.id)).toEqual(['tofu', 'milk']);
+    const egg1 = review.confirmed.find((row) => row.id === 'egg1');
+    const egg2 = review.confirmed.find((row) => row.id === 'egg2');
+    expect(egg1.quantity).toBe(2);
+    expect(egg2.mergedAway).toBe(true);
+  });
+
+  it('removes a card it says they are out of', () => {
+    const result = { items: [], outOf: [{ heard: 'the moo juice is gone', name: 'Moo Juice', cardIds: ['milk'] }], unclear: [] };
+    const review = buildTalkReview(result, cards, templates, NOW);
+    expect(review.notHeard.find((row) => row.id === 'milk').saidOutOf).toBe(true);
+  });
+
+  it('ignores a card id it made up, and falls back to the name', () => {
+    const result = { items: [said({ name: 'Milk', cardIds: ['nope'] })], outOf: [], unclear: [] };
+    const review = buildTalkReview(result, cards, templates, NOW);
+    expect(review.confirmed.map((row) => row.id)).toEqual(['milk']);
+  });
+
+  it('shows the reader ids and names only', async () => {
+    const { cardsForReader } = await import('../../../src/store/fridge/talkReview');
+    expect(cardsForReader([{ id: 'a', title: ' Milk ', expiryDate: 'x', quantity: 2 }, { id: 'b' }]))
+      .toEqual([{ id: 'a', title: 'Milk' }]);
+  });
+});

@@ -62,8 +62,11 @@ function lostByMealHat (stored) {
     ...list(report.added).flatMap((row) => [row.name, row.readAs]),
     ...list(report.confirmed).map((row) => row.title)
   ].filter(Boolean).map(norm));
+  // A card the reader pointed at that the report confirmed reached it too.
+  const reachedIds = new Set(list(report.confirmed).map((row) => row.id).filter(Boolean));
   return list(stored.reader?.items).filter((item) =>
-    !reached.has(norm(item.name)) && !reached.has(norm(item.knownFoodMatch)));
+    !reached.has(norm(item.name)) && !reached.has(norm(item.knownFoodMatch)) &&
+    !list(item.cardIds).some((id) => reachedIds.has(id)));
 }
 
 function summary (id, stored) {

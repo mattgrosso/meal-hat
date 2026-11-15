@@ -374,6 +374,19 @@ const MAX_TRANSCRIPT_LENGTH = 20000;
 const MAX_LESSONS = 40;
 const MAX_LESSON_LENGTH = 400;
 
+// The fridge's cards, so the reader can say WHICH card a mention is
+// (2026-11-15). Meal Hat used to match the reader's names to the cards by
+// spelling, and "Teriyaki Baked Tofu" never found "Baked Tofu (Teriyaki)".
+const MAX_CARDS = 400;
+const cardsError = (cards) => {
+  if (cards === undefined) return null;
+  const ok = Array.isArray(cards) &&
+    cards.length <= MAX_CARDS &&
+    cards.every((c) => c && typeof c.id === 'string' && c.id.length > 0 && c.id.length <= 40 &&
+      typeof c.title === 'string' && c.title.length > 0 && c.title.length <= 80);
+  return ok ? null : { status: 400, error: 'cards must be a short list of { id, title }' };
+};
+
 const lessonsError = (lessons) => {
   if (lessons === undefined) return null;
   const ok = Array.isArray(lessons) &&
@@ -403,6 +416,11 @@ const TRANSCRIPT_SCHEMA = {
             type: 'string',
             description: 'If this is the same food as one of the known foods listed in the prompt, EXACTLY that known name, character for character. Empty string if none of them is this food.'
           },
+          cardIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'The ids of the house\'s cards (listed in the prompt) that are this food, however differently the speaker worded it. Usually one; every one if several cards are the same food. Empty if no card is this food.'
+          },
           quantity: {
             type: 'integer',
             description: 'How many of this food the speaker describes, counted the way THEY counted it — see "counted". 1 unless they clearly said more ("two cartons of eggs" is 2). Use 1 for a vague amount ("some carrots").'
@@ -421,7 +439,7 @@ const TRANSCRIPT_SCHEMA = {
             description: 'Typical days this food stays good from today, given how the speaker describes it. If they say it is nearly off, or opened, or has been there a while, say so with a SHORT number — that is the most useful thing you can contribute.'
           }
         },
-        required: ['heard', 'name', 'knownFoodMatch', 'quantity', 'counted', 'perishable', 'estimatedShelfLifeDays'],
+        required: ['heard', 'name', 'knownFoodMatch', 'cardIds', 'quantity', 'counted', 'perishable', 'estimatedShelfLifeDays'],
         additionalProperties: false
       }
     },
@@ -433,9 +451,10 @@ const TRANSCRIPT_SCHEMA = {
         properties: {
           heard: { type: 'string', description: 'Their own words, quoted.' },
           name: { type: 'string', description: 'The food, named as above.' },
-          knownFoodMatch: { type: 'string', description: 'The exact known-food name if it is one of them, else empty.' }
+          knownFoodMatch: { type: 'string', description: 'The exact known-food name if it is one of them, else empty.' },
+          cardIds: { type: 'array', items: { type: 'string' }, description: 'The ids of the house\'s cards that are this food, as for items. Empty if none.' }
         },
-        required: ['heard', 'name', 'knownFoodMatch'],
+        required: ['heard', 'name', 'knownFoodMatch', 'cardIds'],
         additionalProperties: false
       }
     },
@@ -457,7 +476,10 @@ const TRANSCRIPT_SCHEMA = {
   additionalProperties: false
 };
 
-const buildTranscriptPrompt = (knownFoods, lessons) => {
+const buildTranscriptPrompt = (knownFoods, lessons, cards) => {
+  const onCards = (cards || []).length
+    ? `\nTHE HOUSE'S CARDS. This household keeps one card per food it has, and these are on file right now, one per line as [id] name:\n${cards.map((c) => `[${c.id}] ${c.title}`).join('\n')}\n\nFor every food you put in "items" or "outOf", say which of these cards it is in "cardIds", however the speaker worded it: "teriyaki baked tofu" is the card "Baked Tofu (Teriyaki)", "a bag of celery" is "Celery Hearts", "swiss" is "Sliced Swiss Cheese". This is the most important judgement you make: a card nobody claims is taken to be gone from the house. List every card that is the same food (two cards for eggs, both ids). Different foods are different cards (sriracha tofu is not the teriyaki tofu card; frozen spinach is not fresh spinach). A food on no card gets an empty list and becomes a new card. Each card id belongs to at most one item.\n`
+    : '';
   const corrections = (lessons || []).length
     ? `\nTHIS HOUSEHOLD HAS CORRECTED EARLIER READINGS. Each line below is a mistake an earlier reading of one of their transcripts made, and what they meant. Learn from them: they are how this household talks and the foods it keeps, and they are the mistakes most worth not repeating. They describe PAST transcripts — nothing in them says what is in the house today. Only the transcript below does.\n${lessons.map((l) => `- ${l}`).join('\n')}\n`
     : '';
@@ -468,7 +490,7 @@ const buildTranscriptPrompt = (knownFoods, lessons) => {
   return `Below is a transcript of somebody walking around their kitchen — opening the fridge, the freezer and the cupboards — and saying out loud what they see, so it can be turned into a list of what the house actually holds.
 
 It is dictated speech, not writing. Expect it to be messy: false starts, repetition, self-correction, thinking out loud, asides that are not about food at all, and transcription errors on food names. Read it the way a person would.
-${known}${corrections}
+${onCards}${known}${corrections}
 YOUR JOB IS TO SEPARATE THREE KINDS OF STATEMENT.
 
 1. "items" — food they say IS THERE. This is the main list.
@@ -535,7 +557,7 @@ const readStructured = async (params, tooMuchMessage) => {
   return JSON.parse(text);
 };
 
-const readTranscript = async ({ transcript, knownFoods, lessons }) => {
+const readTranscript = async ({ transcript, knownFoods, lessons, cards }) => {
   const parsed = await readStructured({
     thinking: { type: 'adaptive' },
     output_config: { format: { type: 'json_schema', schema: TRANSCRIPT_SCHEMA } },
@@ -543,7 +565,7 @@ const readTranscript = async ({ transcript, knownFoods, lessons }) => {
       {
         role: 'user',
         content: [
-          { type: 'text', text: buildTranscriptPrompt(knownFoods, lessons) },
+          { type: 'text', text: buildTranscriptPrompt(knownFoods, lessons, cards) },
           { type: 'text', text: `\n\nHere is the transcript:\n\n<transcript>\n${transcript}\n</transcript>` }
         ]
       }
@@ -558,7 +580,7 @@ const readTranscript = async ({ transcript, knownFoods, lessons }) => {
   };
 };
 
-const validationError = ({ image, mediaType, knownFoods, transcript, lessons, idea }) => {
+const validationError = ({ image, mediaType, knownFoods, transcript, lessons, cards, idea }) => {
   // An idea request carries the tally and nothing else.
   if (idea !== undefined) return ideaRequestError(idea);
 
@@ -571,7 +593,7 @@ const validationError = ({ image, mediaType, knownFoods, transcript, lessons, id
     if (transcript.length > MAX_TRANSCRIPT_LENGTH) {
       return { status: 413, error: 'That is more than one go can hold. Try it in two.' };
     }
-    return knownFoodsError(knownFoods) || lessonsError(lessons);
+    return knownFoodsError(knownFoods) || lessonsError(lessons) || cardsError(cards);
   }
 
   if (!image) return { status: 400, error: 'An image is required' };

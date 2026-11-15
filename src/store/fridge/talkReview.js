@@ -167,13 +167,31 @@ export function inPackages (item, name, packageSizes = new Map()) {
 export const buildTalkReview = (result, timers, templates, now, { keepUnmentioned = new Set(), packageSizes = new Map(), catalogNames = [] } = {}) => {
   const spoken = []
   const seen = new Map()
+  const tracked = (timers || []).filter((timer) => timer && timer.title)
+
+  // THE READER SAYS WHICH CARD (2026-11-15). It is handed the cards with
+  // their ids (cardsForReader) and answers `cardIds` per mention, so "Teriyaki
+  // Baked Tofu" lands on the card "Baked Tofu (Teriyaki)" because the reader
+  // said so, not because the spellings happened to agree. Ids it made up are
+  // ignored, and a mention with none falls back to matching names.
+  const cardById = new Map(tracked.map((timer) => [timer.id, timer]))
+  const cardIdsOf = (item) => [...new Set((Array.isArray(item?.cardIds) ? item.cardIds : [])
+    .filter((id) => cardById.has(id)))]
 
   ;(result?.items || []).forEach((item) => {
     const row = buildTalkItem(item, templates, now, packageSizes, catalogNames)
+    const ids = cardIdsOf(item)
+    // On a card: the card's own name, so everything keyed by name below
+    // (counts, the report) agrees with the card.
+    if (ids.length) {
+      row.name = cardById.get(ids[0]).title
+      row.cardIds = ids
+    }
     if (!row.name) return
     const key = normalizeFoodName(row.name)
     const existing = seen.get(key)
     if (existing) {
+      if (row.cardIds) existing.cardIds = [...new Set([...(existing.cardIds || []), ...row.cardIds])]
       // Said twice — "there's cheddar... oh and more cheddar in the door". Two
       // mentions of one food are two packages, not two rows.
       existing.quantity = (existing.quantity ?? 1) + (row.quantity ?? 1)
@@ -189,6 +207,7 @@ export const buildTalkReview = (result, timers, templates, now, { keepUnmentione
   // "We're out of milk" is not a food sighting, it is the opposite, and a
   // stream-of-consciousness dump is full of them. Read as a mention it would
   // create a milk timer — exactly backwards.
+  const outOfIds = new Set((result?.outOf || []).flatMap(cardIdsOf))
   const outOf = new Set(
     (result?.outOf || [])
       .map((item) => normalizeFoodName(
@@ -202,8 +221,12 @@ export const buildTalkReview = (result, timers, templates, now, { keepUnmentione
 
   const spokenKeys = new Set(spoken.map((row) => normalizeFoodName(row.name)))
   const spokenByKey = new Map(spoken.map((row) => [normalizeFoodName(row.name), row]))
-  const tracked = (timers || []).filter((timer) => timer && timer.title)
+  const spokenById = new Map(spoken.flatMap((row) => (row.cardIds || []).map((id) => [id, row])))
   const trackedKeys = new Set(tracked.map((timer) => normalizeFoodName(timer.title)))
+  // The mention a card answers to: the one the reader pointed at it, else one
+  // with the same name.
+  const mentionOf = (timer) => spokenById.get(timer.id) || spokenByKey.get(normalizeFoodName(timer.title))
+  const saidOut = (timer) => outOfIds.has(timer.id) || outOf.has(normalizeFoodName(timer.title))
 
   return {
     // Already tracked and he said it is there. Nothing to do — and crucially
@@ -211,8 +234,8 @@ export const buildTalkReview = (result, timers, templates, now, { keepUnmentione
     // seeing it again says nothing about how fresh it is, and a dump every
     // week would otherwise keep a dying carton of milk alive forever.
     confirmed: tracked
-      .filter((timer) => spokenKeys.has(normalizeFoodName(timer.title)))
-      .filter((timer) => !outOf.has(normalizeFoodName(timer.title)))
+      .filter((timer) => mentionOf(timer))
+      .filter((timer) => !saidOut(timer))
       .map((timer) => {
         // The COUNT is new information even though the date is not. Matt,
         // 2026-09-28: "I told her we had two packages of mozzarella" — the
@@ -229,10 +252,10 @@ export const buildTalkReview = (result, timers, templates, now, { keepUnmentione
         // have in the house and how much we have." So a spoken count folds
         // the food onto ONE card: the one going off soonest (erring early, as
         // everything here does) carries the count, and the others go.
-        const key = normalizeFoodName(timer.title)
-        const said = spokenByKey.get(key)?.quantity
+        const mention = mentionOf(timer)
+        const said = mention?.quantity
         const siblings = tracked
-          .filter((other) => normalizeFoodName(other.title) === key)
+          .filter((other) => mentionOf(other) === mention && !saidOut(other))
           .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
         const counted = Number.isFinite(said) && said > 0
         if (counted && siblings.length > 1 && siblings[0] !== timer) {
@@ -253,7 +276,7 @@ export const buildTalkReview = (result, timers, templates, now, { keepUnmentione
           title: timer.title,
           // His words for it, so the report can be read back against what he
           // said — and "Not right" has something to quote. See talkRuns.js.
-          heard: spokenByKey.get(key)?.heard || '',
+          heard: mention?.heard || '',
           expiryDate: timer.expiryDate,
           timeLeft,
           ...(timeLeft.expired ? { pastDate: true } : {}),
@@ -274,17 +297,15 @@ export const buildTalkReview = (result, timers, templates, now, { keepUnmentione
     // see the top of this file. The context rides along anyway: something added
     // this morning being unmentioned is worth a second look before it goes.
     notHeard: tracked
-      .filter((timer) => {
-        const key = normalizeFoodName(timer.title)
-        return outOf.has(key) || (!spokenKeys.has(key) && !keepUnmentioned.has(key))
-      })
+      .filter((timer) => saidOut(timer) ||
+        (!mentionOf(timer) && !keepUnmentioned.has(normalizeFoodName(timer.title))))
       .map((timer) => ({
         id: timer.id,
         title: timer.title,
         remove: true,
         // An explicit "we're out of it" is a stronger statement than simply
         // not being mentioned, and the row should say which one this was.
-        saidOutOf: outOf.has(normalizeFoodName(timer.title)),
+        saidOutOf: saidOut(timer),
         addedDaysAgo: timer.createdAt ? daysSince(new Date(timer.createdAt), now) : null,
         timeLeft: computeTimeLeft(timer.expiryDate, now)
       })),
@@ -295,8 +316,9 @@ export const buildTalkReview = (result, timers, templates, now, { keepUnmentione
     // list it, then it isn't there". Only catalog foods are ever logged.
     counts: Object.fromEntries([
       ...spoken.map((row) => [normalizeFoodName(row.name), row.quantity ?? 1]),
-      ...tracked.map((timer) => normalizeFoodName(timer.title))
-        .filter((key) => !spokenKeys.has(key) && !keepUnmentioned.has(key))
+      ...tracked.filter((timer) => !mentionOf(timer))
+        .map((timer) => normalizeFoodName(timer.title))
+        .filter((key) => !keepUnmentioned.has(key))
         .map((key) => [key, 0]),
       ...[...outOf].map((key) => [key, 0])
     ]),
@@ -402,3 +424,11 @@ export function restoredTimer (timer) {
   const { id, ...record } = timer
   return record
 }
+
+// The cards, as the reader is shown them: id and name only. A card's id is
+// how the reader says "this mention is that card" (see buildTalkReview).
+export const cardsForReader = (timers = []) => (timers || [])
+  .filter((timer) => timer && timer.id && timer.title)
+  .map((timer) => ({ id: String(timer.id).slice(0, 40), title: String(timer.title).trim().slice(0, 80) }))
+  .filter((card) => card.title)
+  .slice(0, 400)

@@ -148,7 +148,7 @@ export const scanPhoto = async (photo, options) =>
  */
 // `lessons`: the household's recent corrections, as text — see talkRuns.js.
 // Sent only when there are some, so a reader without the field still works.
-export const submitTranscript = async (transcript, { url = SCAN_URL, householdKey, idToken, knownFoods = [], lessons = [], fetchImpl = fetch } = {}) => {
+export const submitTranscript = async (transcript, { url = SCAN_URL, householdKey, idToken, knownFoods = [], lessons = [], cards = [], fetchImpl = fetch } = {}) => {
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: {
@@ -158,7 +158,7 @@ export const submitTranscript = async (transcript, { url = SCAN_URL, householdKe
       // verified by a READ of the fridge, and that read requires a session.
       'X-Firebase-Token': idToken || ''
     },
-    body: JSON.stringify({ transcript, knownFoods, ...(lessons.length ? { lessons } : {}) })
+    body: JSON.stringify({ transcript, knownFoods, ...(lessons.length ? { lessons } : {}), ...(cards.length ? { cards } : {}) })
   })
 
   const body = await readBody(response)

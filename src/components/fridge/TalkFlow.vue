@@ -249,7 +249,7 @@ import {
   correctionReview, correctionCounts, addedTimerFor
 } from '@/store/fridge/talkRuns'
 import { ensureSession } from '@/firebase'
-import { buildTalkReview, talkPayload, restoredTimer } from '@/store/fridge/talkReview'
+import { buildTalkReview, talkPayload, restoredTimer, cardsForReader } from '@/store/fridge/talkReview'
 import { computeTimeLeft, formatDaySpan } from '@/store/fridge/timers'
 import { saveDraft, readDraft, clearDraft } from '@/utils/fridge/talkDraft'
 import { rememberJob, readPendingJob, clearPendingJob } from '@/utils/fridge/pendingJob'
@@ -409,6 +409,12 @@ export default {
     // Both vocabularies, not just the fridge's — see vocabulary.js. A signed-in
     // phone has the catalog; the wall tablet cannot read it at all and falls
     // back to templates alone, which is exactly what it had before.
+    // The cards the review will be built against, so the reader can say which
+    // card each mention is and Meal Hat never has to match names (2026-11-15).
+    readerCards () {
+      return cardsForReader(this.timers)
+    },
+
     knownFoods () {
       return knownFoodNames({
         templates: this.templates,
@@ -522,7 +528,7 @@ export default {
         // collect it — so the id is the receipt, and it is written down before
         // there is any chance of the page going away. See pendingJob.js.
         const lessons = lessonsForReader(await this.$store.dispatch('loadTalkLessons'))
-        const jobId = await submitTranscript(this.transcript, { ...auth, knownFoods: this.knownFoods, lessons })
+        const jobId = await submitTranscript(this.transcript, { ...auth, knownFoods: this.knownFoods, lessons, cards: this.readerCards })
         rememberJob({ id: jobId, kind: 'talk' })
 
         const result = await awaitScan(jobId, auth)
@@ -714,7 +720,7 @@ export default {
         const idToken = user ? await user.getIdToken() : ''
         const auth = { householdKey: this.householdKey, idToken }
         const lessons = lessonsForReader(await this.$store.dispatch('loadTalkLessons'))
-        const jobId = await submitTranscript(said, { ...auth, knownFoods: this.knownFoods, lessons })
+        const jobId = await submitTranscript(said, { ...auth, knownFoods: this.knownFoods, lessons, cards: this.readerCards })
         const result = await awaitScan(jobId, auth)
 
         const now = new Date()
