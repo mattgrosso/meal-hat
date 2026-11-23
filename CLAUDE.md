@@ -827,6 +827,18 @@ then skipped used to count as recent anyway, so the meals most often skipped
 were the ones the hat kept skipping. Meals with no `lastCooked` fall back to the
 drawn dates and behave exactly as before.
 
+**The row is stamped too** (1.41.0, 2026-11-23). The same atomic `update()`
+writes `cookedOn` on the schedule row (`cookedUpdates` in `schedule.js`), and
+the schedule shows a cooked night with a small green check and muted name;
+tapped, it says "Made it Sat" where the button was, so a second tick cannot
+take the meal's food out of the fridge twice. Unstamped past rows look as they
+always did — nothing nags. The date is the ROW's night once it has come
+(`cookedDateFor`), not the day of the tick, and `lastCooked` only moves
+forward. A one-off is stamped but writes no meal: its stand-in's id is the
+row id, and `meals/<that>` would be a phantom meal. `cookedOn` travels with
+the meal on a drag (`swapScheduleRows` carries every field). Enjoy Cooking
+does not stamp lesson nights yet. `tests/e2e/made-it-stamp.spec.js`.
+
 ### Names are the join, and they were broken
 
 `planMealConsumption` matches a timer to a catalog entry by **exact name**

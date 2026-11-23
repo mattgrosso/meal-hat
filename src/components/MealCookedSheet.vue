@@ -96,7 +96,7 @@
 import AppModal from '@/components/Modal.vue';
 import { trackEvent } from '@/utils/usage.js';
 import { planMealConsumption } from '@/store/fridge/consume';
-import { todayISO } from '@/store/schedule';
+import { cookedDateFor } from '@/store/schedule';
 
 const packageSizeValue = (typed) => {
   const n = Number(typed);
@@ -107,7 +107,11 @@ export default {
   name: 'MealCookedSheet',
   components: { AppModal },
   props: {
-    meal: { type: Object, required: true }
+    meal: { type: Object, required: true },
+    // The schedule row being ticked off: stamped `cookedOn`, and its date is
+    // the day the meal was cooked (cookedDateFor) — not whenever the tick
+    // happened to land.
+    row: { type: Object, default: null }
   },
   emits: ['close', 'done'],
   data () {
@@ -169,8 +173,9 @@ export default {
           mealName: this.meal.name
         });
         await this.$store.dispatch('markMealCooked', {
-          mealId: this.meal.id,
-          date: todayISO()
+          row: this.row,
+          meal: this.meal,
+          date: cookedDateFor(this.row && this.row.assignedDate)
         });
         this.$emit('done');
       } finally {

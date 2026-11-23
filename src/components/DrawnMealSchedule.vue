@@ -19,15 +19,26 @@
         @end="endDrag"
       >
         <template #item="{element}">
-          <li class="schedule-meal" :class="{'next-meal': nextMeal(element), 'hide-delete': selectedMeal.id !== element.id }" @click="toggleDeleteButton(element)">
+          <li class="schedule-meal" :class="{'next-meal': nextMeal(element), 'hide-delete': selectedMeal.id !== element.id, 'cooked': isCooked(element) }" @click="toggleDeleteButton(element)">
             <span class="">
+              <!-- A night that was cooked ("Made it", which stamps the row's
+                   cookedOn). Quiet on purpose: past nights with no stamp
+                   look exactly as before, so nothing nags. -->
+              <i v-if="isCooked(element)" class="bi bi-check-circle-fill cooked-mark" aria-label="Made it"></i>
               {{ element.meal.name }}
+            </span>
+            <!-- A cooked night shows when it was made, where the button would
+                 be. Not a button: ticking it again would take the meal's food
+                 out of the fridge a second time. -->
+            <span v-if="isCooked(element)" class="made-label">
+              Made it {{ cookedDay(element) }}
             </span>
             <!-- Revealed by tapping the row, alongside Delete. Icon-only,
                  because this row is one column of a two-column grid — it has
                  roughly half the phone's width, and two text buttons did not
                  fit in it. -->
             <button
+              v-else
               class="btn btn-sm btn-success made-button"
               title="I made this"
               aria-label="I made this"
@@ -52,7 +63,8 @@
     <MealCookedSheet
       v-if="cookingMeal"
       :meal="cookingMeal"
-      @close="cookingMeal = null"
+      :row="cookingRow"
+      @close="cookingMeal = null; cookingRow = null"
     />
 
     <!-- Bug report (2026-08-31, Carrie): "I'd like to be able to manually
@@ -153,6 +165,8 @@ export default {
       // The meal whose "made it" sheet is open, or null. Holds the MEAL, not
       // the drawn row: the plan is about the recipe's ingredients.
       cookingMeal: null,
+      // ...and the schedule row it was opened from, which gets the stamp.
+      cookingRow: null,
       // The row awaiting a delete confirm, or null.
       deletingMeal: null,
       // The "add a meal" dialog.
@@ -339,8 +353,21 @@ export default {
     openCookedSheet (drawnMeal) {
       // `element.meal` is resolved from the hat by the drawnMeals computed; a
       // drawn row whose meal has since been deleted has nothing to consume.
-      if (!drawnMeal || !drawnMeal.meal) return;
+      if (!drawnMeal || !drawnMeal.meal || this.isCooked(drawnMeal)) return;
+      this.cookingRow = { id: drawnMeal.id, assignedDate: drawnMeal.assignedDate };
       this.cookingMeal = drawnMeal.meal;
+    },
+    isCooked (drawnMeal) {
+      return Boolean(drawnMeal && toISODate(drawnMeal.cookedOn));
+    },
+    // "today", or the weekday — short, because the label shares half a
+    // phone's width with Delete and the meal's name.
+    cookedDay (drawnMeal) {
+      const iso = toISODate(drawnMeal.cookedOn);
+      if (!iso) return '';
+      if (iso === toISODate(new Date())) return 'today';
+      const date = fromISODate(iso);
+      return date ? date.toLocaleDateString('en-US', { weekday: 'short' }) : '';
     },
     async deleteMeal (drawnMeal) {
       const isoDate = toISODate(drawnMeal.assignedDate);
@@ -454,8 +481,21 @@ export default {
               padding-right: 96px;
             }
 
+            // Cooked: the name is muted, with a small green check. Stays
+            // readable — it's a record of the week, not a crossed-out line.
+            &.cooked > span:first-child {
+              color: #6c757d;
+            }
+
+            .cooked-mark {
+              color: #408558;
+              font-size: 0.8rem;
+              margin-right: 4px;
+            }
+
             &.hide-delete .delete-button,
-            &.hide-delete .made-button {
+            &.hide-delete .made-button,
+            &.hide-delete .made-label {
               width: 0;
               padding: 0;
               border: 0;
@@ -488,6 +528,32 @@ export default {
               line-height: 1;
               opacity: 1;
               overflow: hidden;
+            }
+
+            // In the made button's place on a cooked row, and wider than it,
+            // so Delete and the name's clearance move over with it.
+            .made-label {
+              position: absolute;
+              right: 10px;
+              top: 50%;
+              transform: translateY(-50%);
+              width: 76px;
+              color: #408558;
+              font-size: 0.75rem;
+              font-weight: 600;
+              line-height: 1.1;
+              text-align: right;
+              transition: all 0.10s ease-out;
+              white-space: nowrap;
+              overflow: hidden;
+            }
+
+            &.cooked:not(.hide-delete) > span:first-child {
+              padding-right: 132px;
+            }
+
+            &.cooked .delete-button {
+              right: 92px;
             }
 
             .delete-button {

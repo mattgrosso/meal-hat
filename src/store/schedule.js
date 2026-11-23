@@ -231,3 +231,45 @@ export function swapScheduleRows (a, b) {
     { ...payload(a), id: b.id, assignedDate: toISODate(b.assignedDate) }
   ];
 }
+
+/**
+ * The day a "Made it" tick says the meal was cooked.
+ *
+ * The row's own date when that night has come, because ticking Tuesday's
+ * dinner off on Thursday is a record of Tuesday. It used to be today's date
+ * whatever row was ticked, so a late tick made the meal look two days more
+ * recent than it was, and the draw held it back for longer than its cadence.
+ * A night still ahead (cooked early, plans changed) is today: a meal cannot
+ * be cooked in the future.
+ */
+export function cookedDateFor (assignedDate, now = new Date()) {
+  const today = todayISO(now);
+  const date = toISODate(assignedDate);
+  return date && date <= today ? date : today;
+}
+
+/**
+ * Everything one "Made it" writes, as hat-relative paths for ONE atomic
+ * update(): the schedule row's `cookedOn` stamp, and the meal's `lastCooked`.
+ *
+ * - The row is stamped so the schedule can show which nights were cooked,
+ *   and so the fridge cannot be used up twice by a second tick.
+ * - `lastCooked` only ever moves FORWARD. Ticking off last week's night after
+ *   this week's must not drag the meal's history backwards.
+ * - A one-off (`meal.oneOff`, the schedule's stand-in for a hand-typed night
+ *   or a Learn to Cook lesson) has no hat entry. Its stand-in's id is the
+ *   ROW's id, and writing `meals/<that>` would plant a phantom meal in the hat.
+ */
+export function cookedUpdates ({ row, meal, date }) {
+  const updates = {};
+  if (!date) return updates;
+
+  if (row && row.id) updates[`drawnMeals/${row.id}/cookedOn`] = date;
+
+  if (meal && meal.id && !meal.oneOff) {
+    const previous = toISODate(meal.lastCooked);
+    if (!previous || previous < date) updates[`meals/${meal.id}/lastCooked`] = date;
+  }
+
+  return updates;
+}

@@ -10,7 +10,9 @@ import {
   datesInRange,
   isoDaysAgo,
   DRAWN_DATES_KEPT,
-  swapScheduleRows
+  swapScheduleRows,
+  cookedDateFor,
+  cookedUpdates
 } from '../../src/store/schedule.js';
 
 describe('toISODate', () => {
@@ -302,5 +304,60 @@ describe('swapScheduleRows', () => {
   it('normalizes older date shapes on the way out', () => {
     const [first] = swapScheduleRows({ id: 'a', assignedDate: 'Fri Oct 02 2026' }, { id: 'b', mealId: 'x', assignedDate: '2026-10-03' });
     expect(first).toEqual({ id: 'a', assignedDate: '2026-10-02', mealId: 'x' });
+  });
+});
+
+describe('cookedDateFor', () => {
+  const now = new Date(2026, 10, 23, 21, 0); // Mon 23 Nov 2026, 9pm local
+
+  it("is the row's own night once that night has come", () => {
+    // Ticking Thursday's dinner off on Monday records Thursday, not Monday.
+    expect(cookedDateFor('2026-11-19', now)).toBe('2026-11-19');
+    expect(cookedDateFor('2026-11-23', now)).toBe('2026-11-23');
+  });
+
+  it('is today for a night still ahead, or no row at all', () => {
+    expect(cookedDateFor('2026-11-26', now)).toBe('2026-11-23');
+    expect(cookedDateFor(undefined, now)).toBe('2026-11-23');
+    expect(cookedDateFor('garbage', now)).toBe('2026-11-23');
+  });
+});
+
+describe('cookedUpdates', () => {
+  const row = { id: 'row-1', assignedDate: '2026-11-19' };
+
+  it('stamps the row and the meal in one set of paths', () => {
+    expect(cookedUpdates({ row, meal: { id: 'm1' }, date: '2026-11-19' })).toEqual({
+      'drawnMeals/row-1/cookedOn': '2026-11-19',
+      'meals/m1/lastCooked': '2026-11-19'
+    });
+  });
+
+  it("never moves a meal's lastCooked backwards", () => {
+    const meal = { id: 'm1', lastCooked: '2026-11-21' };
+    expect(cookedUpdates({ row, meal, date: '2026-11-19' })).toEqual({
+      'drawnMeals/row-1/cookedOn': '2026-11-19'
+    });
+    expect(cookedUpdates({ row, meal, date: '2026-11-22' })['meals/m1/lastCooked']).toBe('2026-11-22');
+  });
+
+  it('writes no meal for a one-off, whose stand-in id is the row id', () => {
+    const oneOff = { id: 'row-1', name: 'Takeout', oneOff: true };
+    expect(cookedUpdates({ row, meal: oneOff, date: '2026-11-19' })).toEqual({
+      'drawnMeals/row-1/cookedOn': '2026-11-19'
+    });
+  });
+
+  it('writes nothing without a date', () => {
+    expect(cookedUpdates({ row, meal: { id: 'm1' }, date: '' })).toEqual({});
+  });
+
+  it('carries the stamp with the meal when rows are swapped', () => {
+    const [a, b] = swapScheduleRows(
+      { id: 'r1', assignedDate: '2026-11-19', mealId: 'm1', cookedOn: '2026-11-19' },
+      { id: 'r2', assignedDate: '2026-11-20', mealId: 'm2' }
+    );
+    expect(a).toEqual({ id: 'r1', assignedDate: '2026-11-19', mealId: 'm2' });
+    expect(b).toEqual({ id: 'r2', assignedDate: '2026-11-20', mealId: 'm1', cookedOn: '2026-11-19' });
   });
 });

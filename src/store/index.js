@@ -5,7 +5,7 @@ import { db, auth, authReady, firebaseConfig } from '@/firebase';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
 import { analyzeDuplicates, findSimilar, remapMealIngredients } from './ingredients';
-import { withDrawnDate, compareByDate, isUpcoming, toISODate, isoDaysAgo, todayISO } from './schedule';
+import { withDrawnDate, compareByDate, isUpcoming, toISODate, isoDaysAgo, todayISO, cookedUpdates } from './schedule';
 import { readingsPatch, unreadingPatch, receiptPatch, prunePatch, mealUsage } from './usage';
 import { planShoppingList } from './shoppingPlan';
 import { onHandUntilFrom } from './fridge/inHouse';
@@ -1048,15 +1048,21 @@ export default createStore({
     //
     // Written per-key rather than by writing the meal back whole: meals are a
     // shared collection and someone else may be editing the same one.
-    async markMealCooked (context, { mealId, date }) {
-      if (!context.state.databaseTopKey || !mealId || !date) return;
+    //
+    // The schedule row is stamped `cookedOn` in the SAME update, so the
+    // schedule's check mark and the draw's history can never disagree. Which
+    // keys, and the date rules, are in cookedUpdates (store/schedule.js).
+    //
+    // Meals are stored as a MAP keyed by the meal's own uuid — `state.meals`
+    // is an array only because the subscription flattens it, and writing by
+    // array index would land on whatever meal sorted into that slot.
+    async markMealCooked (context, { row, meal, date }) {
+      if (!context.state.databaseTopKey || !date) return;
 
-      // Meals are stored as a MAP keyed by the meal's own uuid — `state.meals`
-      // is an array only because the subscription flattens it. Writing by array
-      // index would land on whatever meal happened to sort into that slot.
-      return update(ref(db, `${context.state.databaseTopKey}/meals/${mealId}`), {
-        lastCooked: date
-      });
+      const updates = cookedUpdates({ row, meal, date });
+      if (!Object.keys(updates).length) return;
+
+      return update(ref(db, context.state.databaseTopKey), updates);
     },
 
     async updateDBValue (context, dbEntry) {
