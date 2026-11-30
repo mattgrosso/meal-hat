@@ -42,25 +42,51 @@ const list = (value) => Array.isArray(value)
  * "the reader never heard it" apart from "Meal Hat lost it": if a food is in
  * here and not in the report, the matching dropped it.
  */
-export const readerAnswer = (result) => ({
-  items: list(result?.items).map((item) => ({
-    heard: text(item?.heard),
-    name: text(item?.name, 120),
-    knownFoodMatch: text(item?.knownFoodMatch, 120),
-    cardIds: list(item?.cardIds).map((id) => text(id, 40)).filter(Boolean),
-    quantity: Number(item?.quantity) || 1,
-    counted: item?.counted === 'pieces' ? 'pieces' : 'packages',
-    perishable: item?.perishable !== false,
-    estimatedShelfLifeDays: Number(item?.estimatedShelfLifeDays) || null
+// The whole-pantry reader's answer (talkPlan.js), kept as it came: a verdict
+// and a reason per card, and the new foods.
+const planAnswer = (result) => ({
+  kind: 'plan',
+  understanding: text(result?.understanding, 1200),
+  cards: list(result?.cards).map((row) => ({
+    id: text(row?.id, 40),
+    verdict: text(row?.verdict, 20),
+    quantity: Number(row?.quantity) || 0,
+    sameAs: text(row?.sameAs, 40),
+    heard: text(row?.heard),
+    why: text(row?.why)
   })),
-  outOf: list(result?.outOf).map((item) => ({
+  added: list(result?.added).map((item) => ({
     heard: text(item?.heard),
     name: text(item?.name, 120),
-    knownFoodMatch: text(item?.knownFoodMatch, 120),
-    cardIds: list(item?.cardIds).map((id) => text(id, 40)).filter(Boolean)
+    quantity: Number(item?.quantity) || 1,
+    perishable: item?.perishable !== false,
+    estimatedShelfLifeDays: Number(item?.estimatedShelfLifeDays) || null,
+    why: text(item?.why)
   })),
   unclear: list(result?.unclear).map((row) => ({ heard: text(row?.heard), why: text(row?.why) }))
 })
+
+export const readerAnswer = (result) => result?.kind === 'plan'
+  ? planAnswer(result)
+  : ({
+      items: list(result?.items).map((item) => ({
+        heard: text(item?.heard),
+        name: text(item?.name, 120),
+        knownFoodMatch: text(item?.knownFoodMatch, 120),
+        cardIds: list(item?.cardIds).map((id) => text(id, 40)).filter(Boolean),
+        quantity: Number(item?.quantity) || 1,
+        counted: item?.counted === 'pieces' ? 'pieces' : 'packages',
+        perishable: item?.perishable !== false,
+        estimatedShelfLifeDays: Number(item?.estimatedShelfLifeDays) || null
+      })),
+      outOf: list(result?.outOf).map((item) => ({
+        heard: text(item?.heard),
+        name: text(item?.name, 120),
+        knownFoodMatch: text(item?.knownFoodMatch, 120),
+        cardIds: list(item?.cardIds).map((id) => text(id, 40)).filter(Boolean)
+      })),
+      unclear: list(result?.unclear).map((row) => ({ heard: text(row?.heard), why: text(row?.why) }))
+    })
 
 /**
  * The report TalkFlow shows, as it can be stored. Dates become strings and
@@ -68,18 +94,21 @@ export const readerAnswer = (result) => ({
  * record "We have it" puts back.
  */
 export const storableReport = (report) => ({
+  ...(report?.understanding ? { understanding: text(report.understanding, 1200) } : {}),
   added: list(report?.added).map((row) => ({
     name: text(row.name, 120),
     heard: text(row.heard),
     readAs: text(row.readAs, 120),
     quantity: row.quantity ?? null,
     days: Number(row.days) || null,
-    shelfStable: Boolean(row.shelfStable)
+    shelfStable: Boolean(row.shelfStable),
+    why: text(row.why)
   })),
   confirmed: list(report?.confirmed).map((row) => ({
     id: row.id,
     title: text(row.title, 120),
     heard: text(row.heard),
+    why: text(row.why),
     expiryDate: row.expiryDate || null,
     quantity: row.quantity ?? null,
     pastDate: Boolean(row.pastDate)
@@ -88,8 +117,11 @@ export const storableReport = (report) => ({
     id: row.id,
     title: text(row.title, 120),
     saidOutOf: Boolean(row.saidOutOf),
+    why: text(row.why),
     record: row.record || null
   })),
+  // Cards the whole-pantry reader left alone (talkPlan.js), each with why.
+  untouched: list(report?.untouched).map((row) => ({ id: row.id, title: text(row.title, 120), why: text(row.why) })),
   unclear: list(report?.unclear).map((row) => ({ heard: text(row.heard), why: text(row.why) })),
   spoken: list(report?.spoken).map((key) => text(key, 120))
 })
@@ -119,7 +151,8 @@ export const readTalkRun = (id, stored) => {
     report,
     applied: stored.applied || { added: 0, removed: 0, failed: 0 },
     flagged: stored.flagged || {},
-    kept: stored.kept || {}
+    kept: stored.kept || {},
+    gone: stored.gone || {}
   }
 }
 

@@ -96,6 +96,13 @@ async function detail (id) {
   console.log('WHAT HE SAID\n');
   console.log(stored.transcript || '(nothing kept)');
   console.log('\nWHAT THE READER RETURNED\n');
+  // The whole-pantry reader (2026-11-30): a verdict and a reason per card.
+  if (stored.reader?.kind === 'plan') {
+    const titles = new Map([...list(report.confirmed), ...list(report.removed), ...list(report.untouched)].map((row) => [row.id, row.title]));
+    if (stored.reader.understanding) console.log(`  ${stored.reader.understanding}\n`);
+    list(stored.reader.cards).forEach((row) => console.log(`  ${String(row.verdict).padEnd(9)} ${titles.get(row.id) || row.id}${row.quantity ? ` = ${row.quantity}` : ''}${row.heard ? `  "${row.heard}"` : ''}${row.why ? ` — ${row.why}` : ''}`));
+    list(stored.reader.added).forEach((row) => console.log(`  new       ${row.name} = ${row.quantity}${row.perishable ? '' : ' (pantry)'}  "${row.heard}"${row.why ? ` — ${row.why}` : ''}`));
+  }
   list(stored.reader?.items).forEach((item) => {
     const match = item.knownFoodMatch ? ` [matched ${item.knownFoodMatch}]` : ' [no match]';
     console.log(`  + "${item.heard}" -> ${item.name} x${item.quantity} ${item.counted}${match}${item.perishable ? '' : ' (pantry)'}`);
@@ -105,6 +112,7 @@ async function detail (id) {
   console.log('\nWHAT MEAL HAT DID\n');
   list(report.added).forEach((row) => console.log(`  added ${row.name}${row.readAs ? ` (reader said ${row.readAs})` : ''}`));
   list(report.confirmed).forEach((row) => console.log(`  already had ${row.title}${row.quantity ? `, now ${row.quantity}` : ''}`));
+  list(report.untouched).forEach((row) => console.log(`  left alone ${row.title}${stored.gone?.[row.id] ? ' — then removed with Gone' : ''}`));
   list(report.removed).forEach((row) => console.log(`  removed ${row.title}${row.saidOutOf ? ' (said out of)' : ''}${stored.kept?.[row.id] ? ' — then put back with We have it' : ''}`));
   const lost = lostByMealHat(stored);
   if (lost.length) {

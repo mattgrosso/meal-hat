@@ -76,6 +76,9 @@
              what he said, so a misreading shows; "Not right" and the box at
              the bottom each leave a lesson the reader is given next time.
              See store/fridge/talkRuns.js. Only with a hat to keep them in. -->
+        <!-- The reader's own account of how it read the walk (2026-11-30). -->
+        <p v-if="report.understanding" class="understanding">{{ report.understanding }}</p>
+
         <p v-if="canCorrect" class="pile-note">
           Tap <strong>Not right</strong> on anything it got wrong, or tell it
           what it missed at the bottom. It learns from both.
@@ -87,7 +90,8 @@
             <li v-for="(row, i) in report.added" :key="'a' + i" class="seen-row">
               <span class="seen-tick" :class="{ gone: flagged[rowKey('added', row)] }">+</span>
               <span class="seen-title">
-                {{ row.name }}<span v-if="row.quantity > 1"> ×{{ row.quantity }}</span>
+                {{ row.name }}<span v-if="row.quantity && row.quantity !== 1"> ×{{ row.quantity }}</span>
+                <span v-if="row.why" class="seen-why">{{ row.why }}</span>
                 <span v-if="row.heard || canCorrect" class="seen-heard">
                   <template v-if="row.heard">“{{ row.heard }}”</template>
                   <template v-if="row.readAs"> — heard as {{ row.readAs }}</template>
@@ -117,6 +121,7 @@
               <span class="seen-tick">✓</span>
               <span class="seen-title">
                 {{ row.title }}
+                <span v-if="row.why" class="seen-why">{{ row.why }}</span>
                 <span v-if="row.heard || canCorrect" class="seen-heard">
                   <template v-if="row.heard">“{{ row.heard }}”</template>
                   <template v-if="canCorrect">
@@ -161,8 +166,8 @@
         <template v-if="report.removed.length">
           <h3 class="pile-head danger">Removed ({{ report.removed.length }})</h3>
           <p class="pile-note">
-            You didn't mention these, so they're gone. Still have one? Tap
-            We have it and it goes back exactly as it was.
+            {{ report.understanding ? 'These came off, each for the reason given.' : "You didn't mention these, so they're gone." }}
+            Still have one? Tap We have it and it goes back exactly as it was.
           </p>
           <!-- Matt, 2026-10-18: "if I could tap one and say we have that".
                Puts the same card back — same date, same count — rather than
@@ -173,6 +178,7 @@
               <span class="seen-title">
                 {{ row.title }}
                 <span v-if="row.saidOutOf && !kept[row.id]" class="seen-left">you said you’re out</span>
+                <span v-else-if="row.why && !kept[row.id]" class="seen-why">{{ row.why }}</span>
                 <span v-if="restoreFailed[row.id]" class="seen-left fail">didn’t save — try again</span>
               </span>
               <span v-if="kept[row.id]" class="seen-left">kept</span>
@@ -182,6 +188,33 @@
                 :disabled="restoring[row.id]"
                 @click="keep(row)"
               >{{ restoring[row.id] ? 'Saving…' : 'We have it' }}</button>
+            </li>
+          </ul>
+        </template>
+
+        <!-- Cards nobody mentioned that the reader had no reason to remove.
+             They stay; "Gone" takes one off. (2026-11-30: the old rule removed
+             all of these, and Matt put 25 of 52 back by hand.) -->
+        <template v-if="report.untouched && report.untouched.length">
+          <h3 class="pile-head">Left alone ({{ report.untouched.length }})</h3>
+          <p class="pile-note">
+            You didn't mention these and nothing you said settles it, so they
+            stay as they were. Tap Gone on any that aren't there.
+          </p>
+          <ul class="seen-list">
+            <li v-for="row in report.untouched" :key="'t' + row.id" class="seen-row removed-row">
+              <span class="seen-tick" :class="{ gone: gone[row.id] }">{{ gone[row.id] ? '−' : '·' }}</span>
+              <span class="seen-title">
+                {{ row.title }}
+                <span v-if="row.why && !gone[row.id]" class="seen-why">{{ row.why }}</span>
+              </span>
+              <span v-if="gone[row.id]" class="seen-left">removed</span>
+              <button
+                v-else-if="liveIds.has(row.id)"
+                class="keep-btn"
+                :disabled="removing[row.id]"
+                @click="markGone(row)"
+              >{{ removing[row.id] ? 'Removing…' : 'Gone' }}</button>
             </li>
           </ul>
         </template>
@@ -250,6 +283,8 @@ import {
 } from '@/store/fridge/talkRuns'
 import { ensureSession } from '@/firebase'
 import { buildTalkReview, talkPayload, restoredTimer, cardsForReader } from '@/store/fridge/talkReview'
+import { toISODate } from '@/store/schedule'
+import { buildPlanReview, isPlan, planInventory, planCatalog, skipsFromRuns } from '@/store/fridge/talkPlan'
 import { computeTimeLeft, formatDaySpan } from '@/store/fridge/timers'
 import { saveDraft, readDraft, clearDraft } from '@/utils/fridge/talkDraft'
 import { rememberJob, readPendingJob, clearPendingJob } from '@/utils/fridge/pendingJob'
@@ -277,7 +312,7 @@ export default {
       stage: 'talk',
       resuming: false,
       transcript: '',
-      report: { added: [], confirmed: [], removed: [], unclear: [], spoken: [] },
+      report: { added: [], confirmed: [], removed: [], untouched: [], unclear: [], spoken: [] },
       restored: false,
       restoredAt: null,
       savedAt: null,
@@ -285,6 +320,9 @@ export default {
       applied: null,
       // Removed rows put back with "We have it", by timer id.
       kept: {},
+      // Left-alone rows taken off with "Gone", by timer id.
+      gone: {},
+      removing: {},
       restoring: {},
       restoreFailed: {},
       // The kept copy of this read-through, and the corrections made to it.
@@ -362,6 +400,12 @@ export default {
     },
     // Corrections need somewhere to be kept: a signed-in phone, a hat, and
     // this read-through saved in it. The wall tablet has none of those.
+    // "Gone" needs the card to still be on the fridge (a reopened report may
+    // be about cards long since removed).
+    liveIds () {
+      return new Set((this.timers || []).map((timer) => timer.id))
+    },
+
     canCorrect () {
       return Boolean(this.runId && this.$store.state.databaseTopKey)
     },
@@ -429,10 +473,11 @@ export default {
       this.runId = this.reopen.id
       this.runAt = this.reopen.at
       this.savedTranscript = this.reopen.transcript
-      this.report = this.reopen.report
+      this.report = { untouched: [], ...this.reopen.report }
       this.applied = this.reopen.applied
       this.flagged = { ...this.reopen.flagged }
       this.kept = { ...this.reopen.kept }
+      this.gone = { ...(this.reopen.gone || {}) }
       this.stage = 'done'
       return
     }
@@ -528,7 +573,19 @@ export default {
         // collect it — so the id is the receipt, and it is written down before
         // there is any chance of the page going away. See pendingJob.js.
         const lessons = lessonsForReader(await this.$store.dispatch('loadTalkLessons'))
-        const jobId = await submitTranscript(this.transcript, { ...auth, knownFoods: this.knownFoods, lessons, cards: this.readerCards })
+        // The whole fridge goes with it, and the reader answers card by card
+        // (2026-11-30, see store/fridge/talkPlan.js). The wall tablet has no
+        // catalog and no kept runs; it sends the cards alone.
+        const catalog = Object.values(this.$store.state.groceryCatalog || {})
+        const now = new Date()
+        const jobId = await submitTranscript(this.transcript, {
+          ...auth,
+          lessons,
+          inventory: planInventory(this.timers, catalog, now),
+          catalog: planCatalog(catalog),
+          skips: skipsFromRuns(await this.$store.dispatch('loadRecentTalkRuns')),
+          today: toISODate(now)
+        })
         rememberJob({ id: jobId, kind: 'talk' })
 
         const result = await awaitScan(jobId, auth)
@@ -577,7 +634,11 @@ export default {
       // His words, from the box or (after a resume) from the saved draft —
       // taken before the draft is cleared below.
       const words = this.transcript || readDraft()?.text || ''
-      const review = buildTalkReview(result, this.timers, this.templates, now, this.reviewOptions())
+      // A plan (a verdict per card) is applied as the reader gave it; an
+      // older list of mentions still goes through the name matching.
+      const review = isPlan(result)
+        ? buildPlanReview(result, this.timers, this.templates, now, this.reviewOptions())
+        : buildTalkReview(result, this.timers, this.templates, now, this.reviewOptions())
       // Each removed card's record, taken NOW — once the removals land it is
       // gone from the fridge, and "We have it" needs it to put the card back.
       const byId = new Map(this.timers.map((timer) => [timer.id, timer]))
@@ -590,10 +651,15 @@ export default {
       await this.$store.dispatch('recordTalkUsage', { counts: review.counts })
 
       this.applied = applied
+      // A card folded into its twin went too, and can be put back the same way.
+      const merged = review.confirmed.filter((row) => row.mergedAway && row.into)
+        .map((row) => ({ id: row.id, title: row.title, why: row.why || `The same food as ${byId.get(row.into)?.title || 'another card'}.`, record: restoredTimer(byId.get(row.id)) }))
       this.report = {
+        understanding: review.understanding || '',
         added: review.newItems,
         confirmed: review.confirmed.filter((row) => !row.mergedAway),
-        removed,
+        removed: [...removed, ...merged],
+        untouched: review.untouched || [],
         unclear: review.unclear,
         spoken: Object.entries(review.counts || {}).filter(([, n]) => n > 0).map(([key]) => key)
       }
@@ -631,6 +697,24 @@ export default {
         this.restoreFailed = { ...this.restoreFailed, [row.id]: true }
       } finally {
         this.restoring = { ...this.restoring, [row.id]: false }
+      }
+    },
+
+    // "Gone" on a card the reader left alone: it comes off, like the × on
+    // the wall. Noted on the kept run so a reopened report shows it.
+    async markGone (row) {
+      if (this.removing[row.id] || this.gone[row.id]) return
+      this.removing = { ...this.removing, [row.id]: true }
+      try {
+        await this.$store.dispatch('fridge/removeTimer', { id: row.id, source: 'talk' })
+        this.gone = { ...this.gone, [row.id]: true }
+        if (this.runId) {
+          this.$store.dispatch('updateTalkRun', { id: this.runId, patch: { [`gone/${row.id}`]: true } })
+        }
+      } catch (error) {
+        console.error(`Failed to remove ${row.title}:`, error)
+      } finally {
+        this.removing = { ...this.removing, [row.id]: false }
       }
     },
 
@@ -734,6 +818,7 @@ export default {
         const confirmed = fixed.confirmed.filter((row) => !row.mergedAway)
         const confirmedIds = new Set(confirmed.map((row) => row.id))
         this.report = {
+          ...this.report,
           added: [...this.report.added, ...fixed.newItems],
           confirmed: [...this.report.confirmed.filter((row) => !confirmedIds.has(row.id)), ...confirmed],
           removed: [...this.report.removed, ...removed],
@@ -1213,6 +1298,21 @@ export default {
 .gone-meta {
   font-size: 0.78rem;
   color: var(--fr-faint);
+}
+
+.understanding {
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--fr-text);
+  margin: 0 0 0.9rem;
+}
+
+.seen-why {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--fr-muted);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .seen-heard {

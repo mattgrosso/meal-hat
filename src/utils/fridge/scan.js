@@ -148,7 +148,14 @@ export const scanPhoto = async (photo, options) =>
  */
 // `lessons`: the household's recent corrections, as text — see talkRuns.js.
 // Sent only when there are some, so a reader without the field still works.
-export const submitTranscript = async (transcript, { url = SCAN_URL, householdKey, idToken, knownFoods = [], lessons = [], cards = [], fetchImpl = fetch } = {}) => {
+// `inventory`: the whole fridge, card by card. With it the reader answers
+// with a verdict for every card (store/fridge/talkPlan.js) and `catalog`,
+// `skips` and `today` ride along; without it, it answers with a list of
+// mentions as before (a correction's few words still go that way).
+export const submitTranscript = async (transcript, { url = SCAN_URL, householdKey, idToken, knownFoods = [], lessons = [], cards = [], inventory, catalog = [], skips = [], today = '', fetchImpl = fetch } = {}) => {
+  const body = inventory
+    ? { transcript, inventory, catalog, ...(lessons.length ? { lessons } : {}), ...(skips.length ? { skips } : {}), today }
+    : { transcript, knownFoods, ...(lessons.length ? { lessons } : {}), ...(cards.length ? { cards } : {}) }
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: {
@@ -158,18 +165,18 @@ export const submitTranscript = async (transcript, { url = SCAN_URL, householdKe
       // verified by a READ of the fridge, and that read requires a session.
       'X-Firebase-Token': idToken || ''
     },
-    body: JSON.stringify({ transcript, knownFoods, ...(lessons.length ? { lessons } : {}), ...(cards.length ? { cards } : {}) })
+    body: JSON.stringify(body)
   })
 
-  const body = await readBody(response)
+  const answer = await readBody(response)
   if (!response.ok) {
     throw new ScanError(
-      body.error || 'Could not send that.',
+      answer.error || 'Could not send that.',
       { retryable: response.status === 429 || response.status >= 500 }
     )
   }
-  if (!body.jobId) throw new ScanError('That did not start properly.')
-  return body.jobId
+  if (!answer.jobId) throw new ScanError('That did not start properly.')
+  return answer.jobId
 }
 
 export const readTranscript = async (transcript, options) =>

@@ -423,6 +423,20 @@ export default createStore({
       return id ? { id, run: runs[id] } : null;
     },
 
+    // The last few kept runs, for the foods he skipped and then put back
+    // (skipsFromRuns in store/fridge/talkPlan.js). Best effort.
+    async loadRecentTalkRuns (context, { limit = 6 } = {}) {
+      const hat = context.state.databaseTopKey;
+      if (!hat) return [];
+      try {
+        const snapshot = await get(query(ref(db, `${hat}/talk-runs`), orderByKey(), limitToLast(limit)));
+        return Object.values(snapshot.val() || {});
+      } catch (error) {
+        console.error('Failed to read the kept talk-throughs:', error);
+        return [];
+      }
+    },
+
     // "Not right" and "You missed..." each leave one of these. Thrown on
     // failure, so the screen can say the correction did not save.
     async saveTalkLesson (context, { lesson } = {}) {

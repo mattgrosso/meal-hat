@@ -541,7 +541,7 @@ const MAX_TOKENS = 32000;
 // friendly "too much at once" message below was unreachable. A plain
 // json_schema format is not parsed by the stream helper, so this does it.
 const readStructured = async (params, tooMuchMessage) => {
-  const message = await client.messages.stream({ ...params, model: MODEL, max_tokens: MAX_TOKENS }).finalMessage();
+  const message = await client.messages.stream({ model: MODEL, ...params, max_tokens: MAX_TOKENS }).finalMessage();
   // What each read cost, in the log (the idea runs every day unattended, so
   // its price should be something that can be looked up, not guessed).
   console.log('usage', JSON.stringify({ input: message?.usage?.input_tokens, output: message?.usage?.output_tokens }));
@@ -580,7 +580,192 @@ const readTranscript = async ({ transcript, knownFoods, lessons, cards }) => {
   };
 };
 
-const validationError = ({ image, mediaType, knownFoods, transcript, lessons, cards, idea }) => {
+// THE WHOLE-PANTRY READER (2026-11-30). Matt, after a read-through whose
+// report he had to correct 25 times: "What I really want is for Claude to get
+// my transcript, my current fridge, and whatever other context we might think
+// is necessary and I want it to really think about each item and try to
+// understand what I was saying. Then I want it to update my pantry/fridge to
+// what I currently have in hand. I'm afraid that our tooling has been built in
+// such a way that it is making things harder."
+//
+// It was. The reader above returns a list of mentions, and Meal Hat then
+// decided what that meant: which card each mention was (by name), that half a
+// can is one can (whole numbers only), and that every card nobody mentioned
+// was gone. That last rule removed 52 cards on 2026-11-30 and he put 25 back
+// by hand: he had not walked past the cereal or the baking shelf at all.
+//
+// So this reader is handed the inventory itself - every card with its count,
+// its age and whether it is pantry food - and answers with a VERDICT FOR EVERY
+// CARD plus the new ones, each with its reason. Meal Hat applies that as it
+// stands. A card it gives no verdict on is left alone, never removed.
+// A request carrying `inventory` gets this reader; one carrying only `cards`
+// (an older copy of the app, or a small correction) gets the one above.
+const PLAN_MODEL = 'claude-opus-5-5';
+const MAX_INVENTORY = 400;
+const MAX_CATALOG = 600;
+const MAX_SKIPS = 80;
+
+const short = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max;
+const inventoryError = (inventory) => {
+  const ok = Array.isArray(inventory) && inventory.length <= MAX_INVENTORY &&
+    inventory.every((c) => c && short(c.id, 40) && short(c.title, 80));
+  return ok ? null : { status: 400, error: 'inventory must be a short list of cards' };
+};
+const catalogError = (catalog) => {
+  if (catalog === undefined) return null;
+  const ok = Array.isArray(catalog) && catalog.length <= MAX_CATALOG && catalog.every((c) => c && short(c.name, 80));
+  return ok ? null : { status: 400, error: 'catalog must be a short list of foods' };
+};
+const skipsError = (skips) => {
+  if (skips === undefined) return null;
+  const ok = Array.isArray(skips) && skips.length <= MAX_SKIPS && skips.every((x) => short(x, 80));
+  return ok ? null : { status: 400, error: 'skips must be a short list of names' };
+};
+
+const PLAN_SCHEMA = {
+  type: 'object',
+  properties: {
+    understanding: {
+      type: 'string',
+      description: 'Two or three plain sentences, to the speaker, on how you read this walk: which parts of the kitchen they went through and which they did not, and anything you had to work out. No lists.'
+    },
+    cards: {
+      type: 'array',
+      description: 'One entry for EVERY card in the inventory, in the order given. None left out.',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'The card id, exactly as given.' },
+          verdict: {
+            type: 'string',
+            enum: ['here', 'out', 'gone', 'untouched', 'duplicate'],
+            description: '"here": they said it is in the house. "out": they said they are out of it or need to buy it. "gone": they did not mention it, and you judge it is no longer there. "untouched": they did not mention it and nothing they said tells you either way, so the card stays as it is. "duplicate": this card is the same food as another card, which carries it from now on (name that card in sameAs).'
+          },
+          quantity: {
+            type: 'number',
+            description: 'For "here": how many PACKAGES are in the house now, as a decimal ("half a can" is 0.5, "one and a half packages" is 1.5, seven buns of an eight-pack is 0.88). 0 if they gave no amount at all, which leaves the count as it is. For every other verdict, 0.'
+          },
+          sameAs: { type: 'string', description: 'For "duplicate": the id of the card that stays. Otherwise empty.' },
+          heard: { type: 'string', description: 'Their own words for this food, quoted from the transcript. Empty if they did not mention it.' },
+          why: { type: 'string', description: 'One short plain sentence giving your reason, written to the speaker. Required for "gone", "untouched", "duplicate", and for any "here" where you had to work out what they meant. Empty when it is obvious.' }
+        },
+        required: ['id', 'verdict', 'quantity', 'sameAs', 'heard', 'why'],
+        additionalProperties: false
+      }
+    },
+    added: {
+      type: 'array',
+      description: 'Food they said is in the house that is on NO card. Each becomes a new card.',
+      items: {
+        type: 'object',
+        properties: {
+          heard: { type: 'string', description: 'Their own words, quoted.' },
+          name: { type: 'string', description: 'The food. If it is one of the catalog foods, EXACTLY that name. Otherwise the way a person writes a fridge list: "Pea Shoots", not a brand or a size.' },
+          quantity: { type: 'number', description: 'Packages, as a decimal, as for cards. 1 if they gave no amount.' },
+          perishable: { type: 'boolean', description: 'True if it goes off on a timescale worth a countdown (dairy, meat, produce, bread, leftovers, opened jars, frozen food). False for the pantry.' },
+          estimatedShelfLifeDays: { type: 'integer', description: 'Days from today it stays good, given how they described it.' },
+          why: { type: 'string', description: 'Empty unless you had to work out what they meant.' }
+        },
+        required: ['heard', 'name', 'quantity', 'perishable', 'estimatedShelfLifeDays', 'why'],
+        additionalProperties: false
+      }
+    },
+    unclear: {
+      type: 'array',
+      description: 'Food-shaped phrases you could not place even after thinking about the inventory. Say each thing once.',
+      items: {
+        type: 'object',
+        properties: { heard: { type: 'string' }, why: { type: 'string' } },
+        required: ['heard', 'why'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['understanding', 'cards', 'added', 'unclear'],
+  additionalProperties: false
+};
+
+const cardLine = (c) => {
+  const bits = [];
+  if (Number(c.quantity) > 0 && Number(c.quantity) !== 1) bits.push(`count ${c.quantity}`);
+  if (c.pantry) bits.push('pantry');
+  else if (Number.isFinite(c.daysLeft)) bits.push(c.daysLeft < 0 ? `${-c.daysLeft} days past its date` : `${c.daysLeft} days left`);
+  if (Number.isFinite(c.addedDaysAgo)) bits.push(c.addedDaysAgo === 0 ? 'added today' : `on file ${c.addedDaysAgo} days`);
+  if (c.regular) bits.push('a regular, always kept');
+  return `[${c.id}] ${c.title}${bits.length ? ` (${bits.join('; ')})` : ''}`;
+};
+
+const buildPlanPrompt = ({ inventory, catalog, lessons, skips, today }) => {
+  const foods = (catalog || []).length
+    ? `\nTHE CATALOG. These are the foods this household's meals and shopping list know by name, with how many pieces come in a package where that matters:\n${catalog.map((f) => `- ${f.name}${Number(f.packageSize) > 0 ? ` (${f.packageSize} to a package)` : ''}`).join('\n')}\n`
+    : '';
+  const corrections = (lessons || []).length
+    ? `\nCORRECTIONS THIS HOUSEHOLD HAS MADE to earlier readings. They show how these people talk, what their dictation gets wrong, and which foods they keep. They describe past walks; nothing in them says what is in the house today.\n${lessons.map((l) => `- ${l}`).join('\n')}\n`
+    : '';
+  const skipped = (skips || []).length
+    ? `\nFOODS THEY HAVE SKIPPED BEFORE AND STILL HAD. After earlier walks these were taken off for going unmentioned, and they put them back by hand. Being unmentioned again is weak evidence for these:\n${skips.map((x) => `- ${x}`).join('\n')}\n`
+    : '';
+
+  return `Somebody has just walked around their kitchen - cupboards, fridge, freezer - saying out loud what they see, so that the record of what the house holds can be brought up to date. You have the record as it stands and the transcript of what they said. Work out what is in the house now.
+
+Today is ${today || 'not given'}.
+
+THE INVENTORY. One card per food, as it stands right now, one per line as [id] name (details):
+${(inventory || []).map(cardLine).join('\n') || '(no cards yet)'}
+${foods}${corrections}${skipped}
+The transcript is dictated speech: false starts, self-correction (the last word wins), asides that are not about food, and dictation errors on food names. Take your time over it. Go through the transcript mention by mention and the inventory card by card, and think about each one the way a person who knows this kitchen would.
+
+WORKING OUT WHAT THEY SAID
+
+- A mention is a card if it is the same food, however it was worded: "teriyaki flavored baked tofu" is the card "Baked Tofu (Teriyaki)", "bag of celery" is "Celery Hearts", "calama olives" is "Kalamata Olives". Different foods are different cards: frozen spinach is not fresh spinach, sliced cheddar is not a cheddar block, black pepper is not bell peppers.
+- Dictation mishears. When a transcribed word is odd, or names a food this house has never kept while a food it does keep sounds alike, it is probably the food they keep. Use the inventory, the catalog and the corrections to decide, and say what you decided in "why". If you still cannot tell, put it in "unclear" - but only after trying.
+- Counts are in PACKAGES and may be fractions. "Half a can of refried beans" is 0.5. "A quarter gallon and a half gallon of milk" where milk comes by the gallon is 0.75. "Seven hamburger buns" at 8 to a package is 0.88. A head of garlic, a bunch, a loaf, a block, a dozen eggs in their carton is one package. "Some", "a little", "a bunch of" with no amount: 0 for a card (leave its count), 1 for a new food.
+- Something they say they are out of, have finished, or need to buy is "out", never "here" and never a new card.
+
+THE CARDS THEY DID NOT MENTION. This is the judgement that matters most, and there is no rule that settles it. People do not read out everything. Think about where each unmentioned card would be kept and whether this walk went there:
+
+- If they named several things from a place and skipped this card, and it is a food they would have named if they had seen it, it is "gone". A walk through the pasta that names lasagna and orzo and not the ziti means the ziti is gone.
+- If they named nothing from where it lives, they did not look there. "untouched".
+- Fresh food well past its date that nobody mentioned is "gone".
+- A regular, a food they have skipped before and still had, a spice, a staple like flour or sugar or oil: "untouched" unless they said otherwise.
+- If two cards are plainly the same food ("Larabars" and "Lara Bars"), keep the one with the better name and make the other "duplicate".
+- When it is a real toss-up, choose "untouched". Wrongly keeping a card costs one tap to remove; wrongly removing one puts food they own on their shopping list.
+
+Give every card a verdict. Give a reason wherever a person might ask "why?".
+
+WHAT NOT TO DO
+
+- Do not add food they did not say. Do not add non-food.
+- Do not make a new card for a food that already has one; that is a "here" on the card.
+- Do not put the same mention on two cards, or the same card in two verdicts.`;
+};
+
+const readPlan = async ({ transcript, inventory, catalog, lessons, skips, today }) => {
+  const parsed = await readStructured({
+    model: PLAN_MODEL,
+    thinking: { type: 'adaptive' },
+    output_config: { format: { type: 'json_schema', schema: PLAN_SCHEMA } },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: buildPlanPrompt({ inventory, catalog, lessons, skips, today }) },
+          { type: 'text', text: `\n\nHere is the transcript:\n\n<transcript>\n${transcript}\n</transcript>` }
+        ]
+      }
+    ]
+  }, 'That was a lot to take in at once. Try it in two goes.');
+
+  return {
+    kind: 'plan',
+    understanding: parsed.understanding || '',
+    cards: parsed.cards ?? [],
+    added: parsed.added ?? [],
+    unclear: parsed.unclear ?? []
+  };
+};
+
+const validationError = ({ image, mediaType, knownFoods, transcript, lessons, cards, idea, inventory, catalog, skips }) => {
   // An idea request carries the tally and nothing else.
   if (idea !== undefined) return ideaRequestError(idea);
 
@@ -593,6 +778,7 @@ const validationError = ({ image, mediaType, knownFoods, transcript, lessons, ca
     if (transcript.length > MAX_TRANSCRIPT_LENGTH) {
       return { status: 413, error: 'That is more than one go can hold. Try it in two.' };
     }
+    if (inventory !== undefined) return inventoryError(inventory) || catalogError(catalog) || lessonsError(lessons) || skipsError(skips);
     return knownFoodsError(knownFoods) || lessonsError(lessons) || cardsError(cards);
   }
 
@@ -641,7 +827,7 @@ const runJob = async ({ jobId }) => {
     const result = input.idea !== undefined
       ? await readIdea(input, { readStructured })
       : input.transcript !== undefined
-        ? await readTranscript(input)
+        ? (input.inventory !== undefined ? await readPlan(input) : await readTranscript(input))
         : await readGroceries(input);
     await putJob(jobId, { status: 'done', result, finishedAt: Date.now() });
   } catch (error) {

@@ -1000,6 +1000,47 @@ on the real run: 105 of 106 items claimed a card, none invented, and it paired
 up duplicate cards ("Larabars" + "Lara Bars") on its own, which the count then
 folds onto one card.
 
+### The reader works out the whole pantry (2026-11-30, 1.42.0)
+
+Matt, after a read-through he corrected 25 times: "I want Claude to get my
+transcript, my current fridge, and whatever other context ... and really
+think about each item ... I'm afraid that our tooling has been built in such
+a way that it is making things harder. I just want Claude to work it out."
+
+So the main read-through no longer returns mentions for Meal Hat to
+interpret. The request carries `inventory` (`planInventory`: every card with
+its count, days left, age, pantry flag, regular flag), `catalog`
+(`planCatalog`: names + pieces to a package), `lessons`, `skips`
+(`skipsFromRuns`: foods earlier runs removed and he put back) and `today`.
+The Lambda's `readPlan` (Opus 5.5, `PLAN_SCHEMA`) answers with a verdict
+and a reason for EVERY card - `here` (with a count in packages, fractions
+allowed), `out`, `gone`, `untouched`, `duplicate` - plus the new foods and
+two sentences on how it read the walk. `store/fridge/talkPlan.js`
+(`buildPlanReview`) turns that into the same review `talkPayload` applies.
+
+**"If I don't list it, it isn't there" is retired for the main read-through.**
+It removed 52 cards on 2026-11-30; he had not walked past the cereal or the
+baking shelf. An unmentioned card is now the reader's judgement: gone if he
+went through where it lives and would have named it, untouched if he did not
+look there. Untouched cards stay and are listed under "Left alone" with a
+"Gone" button. `keepUnmentioned`, `asCatalogName`, `inPackages` and the name
+matching play no part in a plan; they remain for the old reader, which still
+serves the "Did it miss something?" box (a request with `cards` or neither)
+and any phone on an older build.
+
+**What is not taken on trust:** a card with no verdict stays; a duplicate of
+a missing or departing card stays; a "new" food that already has a card is
+a sighting of that card. `tests/unit/fridge/talkPlan.spec.js`,
+`tests/e2e/talk-plan-report.spec.js`.
+
+**Check a prompt change by replay:** `npx vite-node scripts/talk-replay.mjs
+[--run <id>]` rebuilds the fridge as it stood before a kept run, sends it
+through the live Lambda's worker path, and prints the verdicts against what
+he put back by hand. One Opus read, about two minutes. First replay of the
+Nov 30 run: 4 wrong removals where there had been 25, fractions right
+(milk 0.75, half a can 0.5), "chila" read as his Cholula, "a box of pepper"
+not bell peppers.
+
 ### Pantry stores are tracked, and kept off the wall
 
 *"We don't need to list that I have a can of beans that's gonna last for years
