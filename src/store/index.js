@@ -2,6 +2,8 @@ import { createStore } from 'vuex';
 import { onValue, ref, set, get, update, push, query, orderByChild, orderByKey, limitToLast, startAt, runTransaction } from "firebase/database";
 import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
 import { db, auth, authReady, firebaseConfig } from '@/firebase';
+import { judgedRows, judgementBasis, judgementRequest, readJudgement } from './listJudgement';
+import { requestPantry } from '@/utils/fridge/pantry';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
 import { analyzeDuplicates, findSimilar, remapMealIngredients } from './ingredients';
@@ -14,6 +16,9 @@ import fridge from './fridge';
 import { buildSpokenFor, spokenForSignature } from './fridge/spokenFor';
 import { spokenForPath } from './fridge/paths';
 import { checkHatAccess, hatToFallBackTo } from './hatAccess';
+
+// One list judgement at a time, and never the same one twice (refreshListJudgement).
+let listJudgementAsk = { basis: '', asking: false, failedAt: 0 };
 
 // How far back drawnMeals is loaded.
 //
@@ -95,6 +100,11 @@ export default createStore({
     // what the meals ate). Memory only: the "Maybe add these?" box on the
     // shopping list reads it, and must write nothing until he answers.
     planEvidence: { usageLog: {}, mealUseById: {} },
+    // The reader's current judgement of the list against the fridge
+    // (store/listJudgement.js): { basis, at, rows }, or null. `listJudging`
+    // is true while one is being made.
+    listJudgement: null,
+    listJudging: false,
     shoppingList: {}, // Unified shopping list: id → { groceryId, quantity, units, aisle, location, source, mealId?, purchased }
 
     // Hats this user belongs to — backs the MealHats sharing screen.
@@ -216,6 +226,12 @@ export default createStore({
       state.drawnMeals = drawnMeals;
     },
     // NEW UNIFIED DATA MUTATIONS
+    setListJudgement (state, judgement) {
+      state.listJudgement = judgement || null;
+    },
+    setListJudging (state, value) {
+      state.listJudging = Boolean(value);
+    },
     setGroceryCatalog (state, groceryCatalog) {
       state.groceryCatalog = groceryCatalog || {};
     },
@@ -381,6 +397,62 @@ export default createStore({
         await context.dispatch('mergeDBValue', { path: 'usage-log', value: patch });
       } catch (error) {
         console.error('Failed to forget the talk-through reading:', error);
+      }
+    },
+
+    // The shopping list, judged against the fridge by the reader
+    // (store/listJudgement.js, 2026-11-30). Called when the list is open and
+    // whenever what it was judged from changes. Asks at most once per basis:
+    // a judgement another phone already made for the same list and fridge is
+    // read from the hat instead, a request in flight is not repeated, and a
+    // failure is not retried for five minutes. Quiet on failure: the rules
+    // go on deciding, as they did before there was a judgement at all.
+    async refreshListJudgement (context) {
+      const hat = context.state.databaseTopKey;
+      const key = context.state.fridge?.fridgeKey;
+      const catalog = context.state.groceryCatalog || {};
+      const timers = context.state.fridge?.timers || {};
+      const rows = context.state.shoppingList || {};
+      if (!hat || !key || !judgedRows(rows, catalog).length) return 'nothing';
+      // The emulator suite opens the list in a dozen specs; only the one that
+      // stands in for the reader may ask. (Compile-time: production has no
+      // such branch.)
+      if (process.env.VUE_APP_FIREBASE_EMULATORS && localStorage.getItem('e2e.listJudgement') !== '1') return 'nothing';
+      const basis = judgementBasis(rows, catalog, timers);
+      if (context.state.listJudgement?.basis === basis) return 'current';
+      if (listJudgementAsk.basis === basis && (listJudgementAsk.asking || Date.now() - listJudgementAsk.failedAt < 5 * 60 * 1000)) return 'waiting';
+
+      listJudgementAsk = { basis, asking: true, failedAt: 0 };
+      context.commit('setListJudging', true);
+      try {
+        const stored = (await get(ref(db, `${hat}/list-judgement`))).val();
+        if (stored?.basis === basis) {
+          context.commit('setListJudgement', stored);
+          return 'current';
+        }
+        const request = judgementRequest({
+          rows,
+          catalog,
+          drawnMeals: context.state.drawnMeals || [],
+          getMeal: (id) => context.getters.getMeal(id),
+          timers
+        });
+        const user = await authReady.then(() => auth.currentUser);
+        const idToken = user ? await user.getIdToken() : '';
+        const result = await requestPantry(request.pantry, { householdKey: key, idToken });
+        const judgement = { basis, at: new Date().toISOString(), rows: readJudgement(result, request) };
+        if (context.state.databaseTopKey !== hat) return 'left';
+        await set(ref(db, `${hat}/list-judgement`), removeNaNAndUndefined(judgement));
+        context.commit('setListJudgement', judgement);
+        return 'judged';
+      } catch (error) {
+        // Not console.error (that pages Sentry): the list works without it.
+        console.warn('The list was not checked against the kitchen:', error?.message || error);
+        listJudgementAsk.failedAt = Date.now();
+        return 'failed';
+      } finally {
+        listJudgementAsk.asking = false;
+        context.commit('setListJudging', false);
       }
     },
 

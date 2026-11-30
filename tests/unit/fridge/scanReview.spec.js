@@ -537,3 +537,24 @@ describe('buildReviewItem — pantry stores on a receipt', () => {
     expect(row.days).toBe(240);
   });
 });
+
+// The receipt read with the fridge in view (2026-11-30): the reader names the
+// card a line tops up, and the row takes that card's name and carries its id.
+describe('a receipt line the reader matched to a card', () => {
+  const now = new Date('2026-11-30T18:00:00.000Z');
+  const cards = new Map([['tofu', { id: 'tofu', title: 'Baked Tofu (Teriyaki)' }]]);
+  const line = { name: 'Teriyaki Baked Tofu', printedText: 'BKD TOFU TERIYAKI', knownFoodMatch: '', quantity: 2, printedDate: '', perishable: true, estimatedShelfLifeDays: 20, cardId: 'tofu', why: 'Your teriyaki baked tofu.' };
+
+  it('takes the card\'s name and id, and the top-up carries the id', () => {
+    const [row] = buildReviewList([{ photoKind: 'receipt', purchaseDate: '', items: [line] }], [], now, cards);
+    expect(row).toMatchObject({ name: 'Baked Tofu (Teriyaki)', cardId: 'tofu', why: 'Your teriyaki baked tofu.', quantity: 2 });
+    expect(confirmPayload([row], now).timers[0]).toMatchObject({ title: 'Baked Tofu (Teriyaki)', cardId: 'tofu', quantity: 2 });
+  });
+
+  it('ignores a card id the reader made up', () => {
+    const [row] = buildReviewList([{ photoKind: 'receipt', purchaseDate: '', items: [{ ...line, cardId: 'nope' }] }], [], now, cards);
+    expect(row.name).toBe('Teriyaki Baked Tofu');
+    expect(row.cardId).toBeUndefined();
+    expect(confirmPayload([row], now).timers[0].cardId).toBeUndefined();
+  });
+});

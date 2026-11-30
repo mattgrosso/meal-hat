@@ -32,6 +32,8 @@ const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');
 // Today's idea: a third kind of job beside the photo and the talk-through.
 // What it is and why is at the top of idea.js.
 const { MAX_TRIES_PER_DAY, ideaDay, ideaRequestError, readIdea } = require('./idea.js');
+// The shopping list's judgement, the fridge tidy and the package sizes (2026-11-30).
+const { pantryRequestError, readPantry } = require('./pantry.js');
 
 const client = new Anthropic();
 const s3 = new S3Client({});
@@ -289,12 +291,58 @@ const GROCERY_SCHEMA = {
   additionalProperties: false
 };
 
-const buildPrompt = (knownFoods) => {
+// THE RECEIPT, READ WITH THE HOUSE IN VIEW (2026-11-30). A receipt line used
+// to come back as a name, and Meal Hat then looked for a card with that name
+// to top up (topUpPlan): "BKD TOFU TERIYAKI" read as "Teriyaki Baked Tofu"
+// beside a card called "Baked Tofu (Teriyaki)" made a second card. With
+// `inventory` (the fridge's cards) and `catalog` on the request, the reader
+// says which card each line tops up and names new food the catalog's way.
+// Without them (an older build of the app) it answers as it always did.
+const houseSection = (inventory, catalog) => {
+  if (!Array.isArray(inventory)) return '';
+  const foods = (catalog || []).length
+    ? `\nTHE CATALOG, the names this household's meals and shopping list know foods by:\n${catalog.map((f) => `- ${f.name}`).join('\n')}\n`
+    : '';
+  return `
+THE HOUSE'S CARDS. This household keeps one card per food it has, and these are on file right now, one per line as [id] name (details):
+${inventory.map(cardLine).join('\n') || '(no cards yet)'}
+${foods}
+For every item, say in "cardId" which card it is, if the house already has a card for that food: the item tops that card up instead of making a second one. Judge by the food, not the spelling: the line "BKD TOFU TERIYAKI" is the card "Baked Tofu (Teriyaki)"; "GV SHRD CHDR" is not the card "Sliced Cheddar". Use what this household keeps to expand an unclear abbreviation: a line that could be two foods is more likely the one they buy every fortnight. Leave "cardId" empty for a food with no card, and then name it EXACTLY as the catalog does if the catalog has it. Give a short reason in "why" whenever the match or the expansion was not obvious; otherwise leave it empty.
+`;
+};
+
+const groceryParams = (inventory) => {
+  if (!Array.isArray(inventory)) return { schema: GROCERY_SCHEMA };
+  const item = GROCERY_SCHEMA.properties.items.items;
+  return {
+    model: PLAN_MODEL,
+    schema: {
+      ...GROCERY_SCHEMA,
+      properties: {
+        ...GROCERY_SCHEMA.properties,
+        items: {
+          ...GROCERY_SCHEMA.properties.items,
+          items: {
+            ...item,
+            properties: {
+              ...item.properties,
+              cardId: { type: 'string', description: 'The id of the house card that is this food, exactly as given. Empty string if the house has no card for it.' },
+              why: { type: 'string', description: 'One short sentence on how you matched or expanded this line, when it was not obvious. Empty otherwise.' }
+            },
+            required: [...item.required, 'cardId', 'why']
+          }
+        }
+      }
+    }
+  };
+};
+
+const buildPrompt = (knownFoods, inventory, catalog) => {
   const known = (knownFoods || []).length
     ? `\nThis household already tracks these foods, in its own words:\n${knownFoods.map((f) => `- ${f}`).join('\n')}\n\nWhen an item in the photo is the same food as one of these, put that EXACT name in "knownFoodMatch" and prefer it as the item's "name" too — "cheddar" in the photo and "Cheddar Cheese" on this list are the same food. Structural matches count (singular/plural, brand vs. generic); different foods do not (Cucumber is not Cucumbers' pickle jar).\n`
     : '';
 
-  return `This photo is ONE OF THREE THINGS. Work out which, and set "photoKind":
+  return `${houseSection(inventory, catalog)}This photo is ONE OF THREE THINGS. Work out which, and set "photoKind":
 
   "groceries" — food that was just bought: a haul spread on a counter, bags unpacked, items on a table.
   "receipt"   — a printed shop receipt listing what was bought.
@@ -765,7 +813,10 @@ const readPlan = async ({ transcript, inventory, catalog, lessons, skips, today 
   };
 };
 
-const validationError = ({ image, mediaType, knownFoods, transcript, lessons, cards, idea, inventory, catalog, skips }) => {
+const validationError = ({ image, mediaType, knownFoods, transcript, lessons, cards, idea, inventory, catalog, skips, pantry }) => {
+  // A pantry judgement carries its own kind and nothing else.
+  if (pantry !== undefined) return pantryRequestError(pantry);
+
   // An idea request carries the tally and nothing else.
   if (idea !== undefined) return ideaRequestError(idea);
 
@@ -789,19 +840,21 @@ const validationError = ({ image, mediaType, knownFoods, transcript, lessons, ca
   if (Math.floor(image.length * 0.75) > MAX_IMAGE_BYTES) {
     return { status: 413, error: 'That photo is too large. Try a smaller one.' };
   }
-  return knownFoodsError(knownFoods);
+  return knownFoodsError(knownFoods) || (inventory !== undefined ? inventoryError(inventory) || catalogError(catalog) : null);
 };
 
-const readGroceries = async ({ image, mediaType, knownFoods }) => {
+const readGroceries = async ({ image, mediaType, knownFoods, inventory, catalog }) => {
+  const { model, schema } = groceryParams(inventory);
   const parsed = await readStructured({
+    ...(model ? { model } : {}),
     thinking: { type: 'adaptive' },
-    output_config: { format: { type: 'json_schema', schema: GROCERY_SCHEMA } },
+    output_config: { format: { type: 'json_schema', schema } },
     messages: [
       {
         role: 'user',
         content: [
           { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
-          { type: 'text', text: buildPrompt(knownFoods) }
+          { type: 'text', text: buildPrompt(knownFoods, inventory, catalog) }
         ]
       }
     ]
@@ -824,7 +877,9 @@ const runJob = async ({ jobId }) => {
     input = await getInput(jobId);
     // A transcript and a photo are told apart by what was submitted, decided
     // once in validationError and re-read the same way here.
-    const result = input.idea !== undefined
+    const result = input.pantry !== undefined
+      ? await readPantry(input, { readStructured })
+      : input.idea !== undefined
       ? await readIdea(input, { readStructured })
       : input.transcript !== undefined
         ? (input.inventory !== undefined ? await readPlan(input) : await readTranscript(input))
@@ -836,7 +891,9 @@ const runJob = async ({ jobId }) => {
       status: 'failed',
       error: error?.userFacing
         ? error.message
-        : (input?.idea !== undefined
+        : (input?.pantry !== undefined
+            ? 'Could not work that out just now.'
+            : input?.idea !== undefined
             ? 'Could not come up with one just now.'
             : input?.transcript !== undefined
               ? 'Could not make sense of that. Try again.'

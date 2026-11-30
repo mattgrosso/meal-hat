@@ -51,7 +51,9 @@ const readBody = async (response) => {
  * the reading hasn't started yet. knownFoods is the household's template
  * names, so the model answers in the household's own vocabulary.
  */
-export const submitScan = async (photo, { url = SCAN_URL, householdKey, idToken, knownFoods = [], fetchImpl = fetch } = {}) => {
+// `inventory` and `catalog`: the fridge's cards and the catalog's names, so
+// the reader can say which card each receipt line tops up (2026-11-30).
+export const submitScan = async (photo, { url = SCAN_URL, householdKey, idToken, knownFoods = [], inventory, catalog = [], fetchImpl = fetch } = {}) => {
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: {
@@ -63,7 +65,7 @@ export const submitScan = async (photo, { url = SCAN_URL, householdKey, idToken,
       // verification block in aws-lambda/perishable-vision.js.
       'X-Firebase-Token': idToken || ''
     },
-    body: JSON.stringify({ image: photo.image, mediaType: photo.mediaType, knownFoods })
+    body: JSON.stringify({ image: photo.image, mediaType: photo.mediaType, knownFoods, ...(inventory ? { inventory, catalog } : {}) })
   })
 
   const body = await readBody(response)

@@ -1041,6 +1041,55 @@ Nov 30 run: 4 wrong removals where there had been 25, fractions right
 (milk 0.75, half a can 0.5), "chila" read as his Cholula, "a box of pepper"
 not bell peppers.
 
+### Three more judgements handed to the reader (2026-11-30, 1.43.0)
+
+Matt, once the read-through worked: "this sort of thoughtful interpretation
+seems like it could be useful in other places in the app." He picked four.
+`aws-lambda/pantry.js` holds three as `pantry` jobs (`kind: list | tidy |
+sizes`); the receipt is in `perishable-vision.js`. Deploy the Lambda with
+`bash scripts/deploy-scan-lambda.sh` (every `aws-lambda/*.js` goes in).
+
+**1. The shopping list is checked against the fridge by the reader**
+(`store/listJudgement.js`, `refreshListJudgement` in the store). The stored
+list is still worked out on open by `shoppingPlan.js`, at once and for free.
+Then, a few seconds later, the rows, the upcoming meals and every fridge card
+go to the `list` job, which answers have / short / need for every row, how
+many packages to buy and the sum in a sentence. `partitionStaples` takes the
+verdict in place of `rowCoverage`'s exact-name match and package arithmetic.
+- It only decides the section and the words. No row is added or deleted.
+- It is used only while CURRENT: it carries the `basis` it was made from
+  (rows, cards, the day). Anything else falls back to the rules until the
+  next one lands (about 45 seconds).
+- Ticking a row is not in the basis, so shopping never asks. Kept at
+  `<hat>/list-judgement`, so a second phone reads it instead of asking.
+- `runningLow` rows are not judged: the plan put them on because the house
+  is nearly out, and the fridge holding some is why.
+- Cards carrying the three-day placeholder date (`seenAt`) are sent as "seen
+  on <day>, no date on file". Sent as "2 days left", three cans of tomato
+  sauce were judged gone before Saturday's pasta.
+- `npx vite-node scripts/list-judgement.mjs` judges the live list and prints
+  it beside what the rules say. The e2e spec stands in for the reader with a
+  route; other specs never ask (`e2e.listJudgement` in localStorage).
+
+**2. The receipt is read with the fridge in view.** The photo request carries
+`inventory` and `catalog`; each item comes back with `cardId` (the card it
+tops up) and `why`. `buildReviewItem` takes the card's name, `confirmPayload`
+carries the id, `addOrTopUpTimer` tops up THAT card. No `inventory` (an older
+build) reads as before. `scripts/receipt-replay.mjs <photo>` reads a photo
+against the live fridge without writing.
+
+**3. Tidying the fridge.** `scripts/pantry-tidy.mjs` (dry; `--apply` backs up
+first): folds two cards for one food, renames a card to the catalog's name
+for the same food. Run 2026-11-30: 3 folded, 5 renamed ("Baked Tofu
+(Teriyaki)" -> "Teriyaki Baked Tofu", "Celery Hearts" -> "Celery"). The
+read-through folds duplicates as it goes; it does not rename yet.
+
+**4. Package sizes.** `scripts/pantry-sizes.mjs` (dry; `--apply` fills only
+what is missing; `--changes [ids]` applies a correction; `--labels` also the
+unit label). 42 of 53 meal foods were fine and one was missing (Thin bread,
+20 slices). Its other suggestions were unit LABELS ("Bottle" -> "serving" for
+oil). Not applied: `defaultUnits` is also what the list prints.
+
 ### Pantry stores are tracked, and kept off the wall
 
 *"We don't need to list that I have a can of beans that's gonna last for years

@@ -72,12 +72,18 @@ export const daysSince = (startsAt, now) => {
 // One scanned item -> one review row. The model's knownFoodMatch is trusted
 // first (it can see "cheddar" and "Cheddar Cheese" are one food); the local
 // normalize match is the fallback for when it missed one.
-export const buildReviewItem = (scanItem, templates, now, photoIndex = 0, startsAt = now) => {
+// `cards`: the fridge's cards by id. When the reader says which card a line
+// tops up (`cardId`, 2026-11-30), the row takes that card's name and carries
+// the id, and the top-up lands on that card whatever either is called. An id
+// it made up is ignored.
+export const buildReviewItem = (scanItem, templates, now, photoIndex = 0, startsAt = now, cards = new Map()) => {
+  const card = scanItem.cardId && cards.get(scanItem.cardId)
   const template =
+    (card && findTemplate(card.title, templates)) ||
     findTemplate(scanItem.knownFoodMatch, templates) ||
     findTemplate(scanItem.name, templates)
 
-  const name = template ? template.title : String(scanItem.name || '').trim()
+  const name = card ? card.title : template ? template.title : String(scanItem.name || '').trim()
   const printedDays = printedDateToDays(scanItem.printedDate, now)
   const estimateDays = Number.isInteger(scanItem.estimatedShelfLifeDays) && scanItem.estimatedShelfLifeDays > 0
     ? scanItem.estimatedShelfLifeDays
@@ -95,6 +101,8 @@ export const buildReviewItem = (scanItem, templates, now, photoIndex = 0, starts
 
   return {
     name,
+    ...(card ? { cardId: scanItem.cardId } : {}),
+    why: String(scanItem.why || '').trim().slice(0, 240),
     shelfStable: !perishable,
     // What the scan actually read, when a template renamed it. Real case from
     // testing: "SRDGH BREAD LOAF" matched the "Sandwich bread" template, which
@@ -162,7 +170,7 @@ export const renameReviewItem = (item, newName, templates) => {
 
 // Many photos -> one deduplicated review list. The same food seen in two
 // photos of the same haul is one item; the first sighting keeps its crop.
-export const buildReviewList = (scans, templates, now) => {
+export const buildReviewList = (scans, templates, now, cards = new Map()) => {
   const seen = new Map()
   const list = []
   scans.forEach((scan, photoIndex) => {
@@ -170,7 +178,7 @@ export const buildReviewList = (scans, templates, now) => {
     // go and they do not share a start date.
     const startsAt = scanStartDate(scan, now)
     for (const item of scan.items || []) {
-      const row = buildReviewItem(item, templates, now, photoIndex, startsAt)
+      const row = buildReviewItem(item, templates, now, photoIndex, startsAt, cards)
       if (!row.name) continue
       const key = normalizeFoodName(row.name)
       const existing = seen.get(key)
@@ -281,6 +289,8 @@ export const confirmPayload = (items, now) => {
         // flagged, so the wall never shows a two-year countdown. Same flag the
         // talk-through writes — one meaning, whichever door the food came in.
         ...(item.shelfStable ? { shelfStable: true } : {}),
+        // The card the reader said this tops up, if any (addOrTopUpTimer).
+        ...(item.cardId ? { cardId: item.cardId } : {}),
         // Left off at one, the same as a talk-through: a bare timer is one.
         ...(item.quantity > 1 ? { quantity: item.quantity } : {})
       }

@@ -69,6 +69,7 @@
             <span class="seen-body">
               <span class="seen-title">{{ item.name }}<span v-if="item.quantity > 1"> ×{{ item.quantity }}</span></span>
               <span v-if="item.printedText" class="seen-printed">{{ item.printedText }}</span>
+              <span v-if="item.why" class="seen-printed seen-why">{{ item.why }}</span>
             </span>
             <span class="seen-left">
               {{ item.shelfStable ? 'pantry' : formatDays(item.days) }}
@@ -94,6 +95,7 @@
 </template>
 
 <script>
+import { planInventory, planCatalog } from '@/store/fridge/talkPlan'
 import { preparePhoto } from '@/utils/fridge/photo'
 import { scanPhoto, ScanError } from '@/utils/fridge/scan'
 import { ensureSession } from '@/firebase'
@@ -246,6 +248,12 @@ export default {
         catalog: this.$store.state.groceryCatalog || {},
         shoppingList: this.$store.state.shoppingList || {}
       })
+      // The fridge and the catalog go with it, so the reader can say which
+      // card each line tops up (2026-11-30). All cards, pantry included.
+      const allTimers = Object.entries(this.$store.getters['fridge/allTimers'] || {}).map(([id, timer]) => ({ ...timer, id: timer.id || id }))
+      const catalogList = Object.values(this.$store.state.groceryCatalog || {})
+      const inventory = planInventory(allTimers, catalogList, new Date())
+      const catalog = planCatalog(catalogList)
       const scans = []
       try {
         for (const file of files) {
@@ -254,7 +262,9 @@ export default {
           const result = await scanPhoto(photo, {
             householdKey: this.householdKey,
             idToken: await this.freshIdToken(),
-            knownFoods
+            knownFoods,
+            inventory,
+            catalog
           })
           scans.push(result)
           this.photosDone += 1
@@ -287,7 +297,7 @@ export default {
         return
       }
 
-      this.reviewItems = buildReviewList(scans, this.templates, now)
+      this.reviewItems = buildReviewList(scans, this.templates, now, new Map(allTimers.map((timer) => [timer.id, timer])))
 
       // NO CONFIRMATION STEP. Read it, apply it, say what happened. Matt,
       // 2026-09-20: "I want the receipt to just get interpreted, and I'm just

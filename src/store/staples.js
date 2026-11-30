@@ -121,7 +121,11 @@ export function stapleIsDue (catalogEntry, now = new Date(), onHandUntil = {}) {
  * pulled back onto the list in one tap, so the worst case here is a row in the
  * wrong section, never a missing one.
  */
-export function partitionStaples (rows, catalog = {}, now = new Date(), onHandUntil = {}, timers = {}) {
+// `judged`: (row) => the reader's current judgement for that row, or null
+// (store/listJudgement.js). Where there is one it decides the section in
+// place of the name match and the package arithmetic below; where there is
+// not, the rules decide exactly as before.
+export function partitionStaples (rows, catalog = {}, now = new Date(), onHandUntil = {}, timers = {}, judged = () => null) {
   const list = [];
   const cupboard = [];
 
@@ -135,6 +139,13 @@ export function partitionStaples (rows, catalog = {}, now = new Date(), onHandUn
     // coverage must not move it back off the list. Add-only, by design.
     if (row.runningLow) {
       list.push(row);
+      return;
+    }
+
+    const verdict = judged(row);
+    if (verdict) {
+      if (verdict.verdict === 'have') cupboard.push({ ...row, onHand: true, judged: verdict, daysSincePurchase: daysSincePurchase(entry, now) });
+      else list.push({ ...row, judged: verdict });
       return;
     }
 

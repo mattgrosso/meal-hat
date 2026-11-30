@@ -389,8 +389,15 @@ export default {
     // The card keeps its date — the older food goes off first, and every
     // date here errs early. A card already past its date that nobody has
     // said is still here is treated as gone: the new food replaces it.
-    async addOrTopUpTimer ({ state, dispatch }, { source = 'scan', ...timer }) {
-      const plan = topUpPlan(timer, state.timers)
+    //
+    // WHICH card is the reader's call when it made one (`cardId`,
+    // 2026-11-30): the receipt is read with the fridge in view, so the top-up
+    // no longer depends on the two names being spelled alike.
+    async addOrTopUpTimer ({ state, dispatch }, { source = 'scan', cardId, ...timer }) {
+      const named = cardId && state.timers[cardId]
+      const plan = named
+        ? topUpPlan({ ...timer, title: named.title }, { [cardId]: named })
+        : topUpPlan(timer, state.timers)
       if (!plan) return dispatch('addTimer', { ...timer, source })
       try {
         await update(ref(db, `${timersPath(state.fridgeKey)}/${plan.id}`), {

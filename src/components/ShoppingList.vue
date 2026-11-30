@@ -47,6 +47,11 @@
             <template v-else-if="plannedAtLabel">Worked out at {{ plannedAtLabel }} from the schedule and the kitchen ·
               <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="planList">Refresh</button>
             </template>
+            <!-- The reader's check of the list against the fridge
+                 (store/listJudgement.js). Until it lands the rows are judged
+                 by the old rules, so nothing waits on it. -->
+            <span v-if="!planning && judgingList" class="d-block">Checking it against the kitchen…</span>
+            <span v-else-if="!planning && judgementCurrent" class="d-block">Checked against the kitchen by Claude at {{ judgedAtLabel }}</span>
           </p>
 
           <!-- Maybe add these? Foods that look like regulars but are not
@@ -111,6 +116,10 @@
                     <span v-if="ingredient.runningLow" class="staple-due-note">
                       {{ runningLowNote(ingredient.runningLow) }}
                     </span>
+                    <!-- The reader's sum: what the meals need, what is here. -->
+                    <span v-else-if="ingredient.judged && ingredient.judged.why" class="staple-due-note">
+                      {{ ingredient.judged.why }}
+                    </span>
                     <span v-else-if="ingredient.stapleDue" class="staple-due-note">
                       {{ ingredient.daysSincePurchase === null || ingredient.daysSincePurchase === undefined
                         ? 'staple — not bought yet'
@@ -126,7 +135,8 @@
                   </span>
                   <!-- Partly covered: the amount still to buy, not the whole
                        of what the meals need — the note carries the sum. -->
-                  <span v-if="ingredient.partlyOnHand && partlyText(ingredient).amount" class="text-nowrap ms-2">{{ partlyText(ingredient).amount }}</span>
+                  <span v-if="ingredient.judged && judgedBuy(ingredient)" class="text-nowrap ms-2">{{ judgedBuy(ingredient) }}</span>
+                  <span v-else-if="ingredient.partlyOnHand && partlyText(ingredient).amount" class="text-nowrap ms-2">{{ partlyText(ingredient).amount }}</span>
                   <span v-else>{{ ingredient.quantity }} {{ pluralizedUnits(ingredient) }}</span>
                 </div>
                 <!-- Second line: Aisle input and location selector -->
@@ -368,6 +378,7 @@ import Header from '@/components/Header.vue';
 // dialog. This one is the app's own hand-rolled component.
 import AppModal from '@/components/Modal.vue';
 import { partitionStaples, partlyCoveredText, formatPackages, DEFAULT_STAPLE_INTERVAL_DAYS } from '@/store/staples';
+import { judgementBasis, judgementFor, buyText } from '@/store/listJudgement';
 import { normalizeName } from '@/store/ingredients';
 import { todayISO } from '@/store/schedule';
 import { runningLowNote, packagesBought } from '@/store/usage';
@@ -431,6 +442,7 @@ export default {
   },
   async mounted () {
     this.planList();
+    this.askForJudgement();
 
     // Close suggestions when clicking outside
     this.handleDocumentClick = (e) => {
@@ -446,6 +458,7 @@ export default {
   beforeUnmount () {
     // Remove the listeners added in mounted / setupReloadProtection so they don't
     // accumulate on every visit to this page.
+    clearTimeout(this.judgementTimer);
     document.removeEventListener('click', this.handleDocumentClick);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     if (this.handleServiceWorkerMessage && 'serviceWorker' in navigator) {
@@ -464,6 +477,12 @@ export default {
     clearBusy(BUSY_REASON);
   },
   watch: {
+    // The list or the fridge changed: what the reader judged is no longer
+    // what is on screen. Ask again (debounced; ticking a row changes nothing).
+    listBasis () {
+      this.askForJudgement();
+    },
+
     // Hold off an auto-update while this screen is holding something a reload
     // would destroy. Three cases, all of them real losses:
     //
@@ -492,6 +511,30 @@ export default {
     // Is this screen holding state a reload would lose? Watched above.
     plannedAtLabel () {
       const at = this.$store.state.shoppingListPlannedAt;
+      return at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    },
+
+    // What a judgement of this list would be made from; it is used only
+    // while it matches (store/listJudgement.js).
+    listBasis () {
+      return judgementBasis(
+        this.$store.state.shoppingList || {},
+        this.$store.state.groceryCatalog || {},
+        this.$store.state.fridge.timers || {}
+      );
+    },
+
+    judgementCurrent () {
+      const judgement = this.$store.state.listJudgement;
+      return Boolean(judgement && judgement.basis === this.listBasis);
+    },
+
+    judgingList () {
+      return this.$store.state.listJudging && !this.judgementCurrent;
+    },
+
+    judgedAtLabel () {
+      const at = this.$store.state.listJudgement?.at;
       return at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
     },
 
@@ -545,7 +588,9 @@ export default {
         this.$store.getters['fridge/onHandUntil'],
         // The timers themselves, so coverage can be answered in quantities
         // rather than yes/no — see `fridge/inHouse.js`.
-        this.$store.state.fridge.timers
+        this.$store.state.fridge.timers,
+        // The reader's judgement, row by row, while it is current.
+        (row) => judgementFor(row, this.$store.state.listJudgement, this.listBasis)
       );
 
       // Anything explicitly asked for this session goes back on the list.
@@ -973,6 +1018,7 @@ export default {
       delete updated.partlyOnHand;
       delete updated.partlyShort;
       delete updated.partlyAmount;
+      delete updated.judged;
 
       this.$store.dispatch('updateDBValue', {
         path: `shopping-list/${item.id}`,
@@ -1188,11 +1234,29 @@ export default {
       return partlyCoveredText(ingredient);
     },
 
+    // Ask the reader to check the list against the fridge, a few seconds
+    // after the last change (a plan lands as a burst of row writes). The
+    // store asks at most once for any given list and fridge.
+    askForJudgement () {
+      clearTimeout(this.judgementTimer);
+      this.judgementTimer = setTimeout(() => {
+        if (!this.planning) this.$store.dispatch('refreshListJudgement');
+        else this.askForJudgement();
+      }, 4000);
+    },
+
     // Which evidence is keeping this row off the list, in the order of how
     // much it is worth trusting. "The fridge holds enough" is something
     // somebody described; "you bought one recently" is arithmetic on a date.
     // Saying which lets a wrong call be spotted rather than silently believed.
+    // "1 more can": what the reader says to buy for a judged row.
+    judgedBuy (ingredient) {
+      return buyText(ingredient.judged);
+    },
+
     cupboardReason (ingredient) {
+      // The reader's own sentence, when it is the one that decided.
+      if (ingredient.judged && ingredient.judged.why) return ingredient.judged.why;
       if (ingredient.onHand) {
         const held = ingredient.packagesOnHand
           ? `in the house — ${this.formatPackages(ingredient.packagesOnHand)}`
