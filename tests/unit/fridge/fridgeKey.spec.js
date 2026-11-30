@@ -5,8 +5,7 @@ import {
   storeFridgeKey,
   generateFridgeKey,
   extractKey,
-  isValidKey,
-  urlWithKey
+  isValidKey
 } from '../../../src/utils/fridge/fridgeKey'
 
 const GOOD_KEY = 'aB3xK9mQ2rT7wY4zC8vN1pL6sD0fG5hJ'
@@ -222,16 +221,5 @@ describe('generateFridgeKey', () => {
     generateFridgeKey({ getRandomValues })
     expect(getRandomValues).toHaveBeenCalledOnce()
     expect(getRandomValues.mock.calls[0][0]).toHaveLength(24)
-  })
-})
-
-describe('urlWithKey', () => {
-  it('replaces the key, keeps every other parameter, and lands on the fridge', () => {
-    expect(urlWithKey(GOOD_KEY, { pathname: '/', search: '?k=wrongwrongwrongwrongwrongwrongwrong&idea=0' }))
-      .toBe(`/?k=${GOOD_KEY}&idea=0#/fridge`)
-  })
-
-  it('works from a bare address', () => {
-    expect(urlWithKey(GOOD_KEY, { pathname: '/', search: '' })).toBe(`/?k=${GOOD_KEY}#/fridge`)
   })
 })

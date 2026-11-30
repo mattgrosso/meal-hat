@@ -189,13 +189,3 @@ export const adoptFridgeKey = ({
 
   return null
 }
-
-// The URL a device reloads into once it holds a key: `?k=` replaced, every
-// other parameter kept, and the route hash carried explicitly - this app
-// routes on the hash, and rebuilding the address as `pathname?query` alone
-// would land on Home.
-export const urlWithKey = (key, { pathname = '/', search = '' } = {}) => {
-  const params = new URLSearchParams(search)
-  params.set('k', key)
-  return `${pathname}?${params.toString()}#/fridge`
-}

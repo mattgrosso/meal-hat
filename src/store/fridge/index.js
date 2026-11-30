@@ -7,7 +7,7 @@
 // hat in the database is fridgeless; keeping this self-contained is what makes
 // the feature opt-in rather than a schema change landing in 13 accounts.
 
-import { ref, push, set, update, remove, get, onValue, query, limitToLast } from 'firebase/database'
+import { ref, push, set, update, remove, get, onValue, off, query, limitToLast, serverTimestamp } from 'firebase/database'
 import { db, ensureSession } from '@/firebase'
 import { sortTimers, spanInDays, formatDaySpan } from './timers'
 import { foldObservation } from './shelfLife'
@@ -18,6 +18,8 @@ import { ideaDay, tallyForIdea, recentIdeaNames, shouldAskForIdea, ideaDaysToDro
 import { requestIdea } from '@/utils/fridge/idea'
 import { reconcileShelfLives, fridgeFoodId } from './reconcile'
 import { onHandUntilFrom, topUpPlan } from './inHouse'
+import { pairingPath, isFreshPairing } from '@/utils/fridge/pairing'
+import { isValidKey } from '@/utils/fridge/fridgeKey'
 
 // Every real fridge has templates — the migration wrote them and every
 // signed-in visit republishes them — so their absence is the honest test for
@@ -300,6 +302,38 @@ export default {
       commit('CLEAR')
       commit('SET_FRIDGE_KEY', null)
       commit('SET_LOADING', false)
+    },
+
+    // The phone's half of pairing a wall display: publish this hat's key under
+    // the code the wall is showing. Only a signed-in member has the pointer,
+    // and the rules refuse the write from an anonymous session anyway.
+    async offerPairing ({ rootState }, code) {
+      const key = rootState.fridgeKeyForHat
+      if (!key) throw new Error('This account has no fridge to pair.')
+      await ensureSession()
+      await set(ref(db, pairingPath(code)), { key, createdAt: serverTimestamp() })
+    },
+
+    // The wall's half: wait at `pairings/<code>` for a phone to answer.
+    // Resolves with the key, having deleted the pairing so the code is spent
+    // the instant it is used. `cancel` detaches the listener — the screen
+    // calls it on unmount, and when a key arrives some other way first.
+    async awaitPairing (_context, code) {
+      await ensureSession()
+      const pairingRef = ref(db, pairingPath(code))
+      let settle
+      const promise = new Promise((resolve) => { settle = resolve })
+      const listener = onValue(pairingRef, (snapshot) => {
+        const record = snapshot.val()
+        if (!isFreshPairing(record, Date.now(), { isValidKey })) return
+        off(pairingRef, 'value', listener)
+        // Fire-and-forget: a pairing left behind expires by age anyway.
+        remove(pairingRef).catch(() => {})
+        settle(record.key)
+      }, (error) => {
+        console.error('Could not listen for a pairing:', error)
+      })
+      return { promise, cancel: () => off(pairingRef, 'value', listener) }
     },
 
     // Write one line to the change log. Deliberately fire-and-forget and
