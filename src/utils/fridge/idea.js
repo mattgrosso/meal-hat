@@ -48,9 +48,7 @@ export const requestIdea = async (request, options = {}) => {
 // WHETHER THIS DEVICE SHOWS (AND ASKS FOR) THE IDEA.
 //
 // On for everyone since Matt's yes (2026-11-09). `?idea=0` turns it off for a
-// device and is remembered, `?idea=1` turns it back on, exactly as `?view=`
-// works in viewMode.js and for the same reason: the wall tablet's start URL
-// is awkward to change, so one visit has to be enough.
+// device and is remembered, `?idea=1` turns it back on.
 const STORAGE_KEY = 'fridge.idea'
 export const IDEA_ON_BY_DEFAULT = true
 

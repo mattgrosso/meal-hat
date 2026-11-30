@@ -15,7 +15,7 @@
              is different in kind — it is printed text, which is the one thing
              this flow was genuinely reliable at, so it stays. -->
         <p class="pick-hint">
-          Photograph the receipt and the shopping goes on the timers, counted
+          Photograph the receipt and the shopping goes into the fridge, counted
           from the day you actually shopped. A long receipt reads better as two
           overlapping photos than one.
         </p>
@@ -170,7 +170,7 @@ export default {
       const pantry = this.reviewItems.filter((item) => item.shelfStable).length
       const fridge = n - pantry
       const parts = []
-      if (fridge) parts.push(`${fridge} on the timers`)
+      if (fridge) parts.push(`${fridge} in the fridge`)
       if (pantry) parts.push(`${pantry} in the pantry`)
       return `Added ${parts.join(' and ')}.`
     },
@@ -188,7 +188,7 @@ export default {
       const backdated = this.reviewItems.find((item) => item.daysElapsed > 0)
       if (!backdated) return 'Read as a receipt.'
       const days = backdated.daysElapsed
-      return `Read as a receipt from ${this.formatDate(backdated.startsAt)} — ${days} day${days === 1 ? '' : 's'} ago, so these timers start from then.`
+      return `Read as a receipt from ${this.formatDate(backdated.startsAt)} — ${days} day${days === 1 ? '' : 's'} ago, so these count from then.`
     }
   },
   methods: {

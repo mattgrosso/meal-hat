@@ -1,7 +1,7 @@
 <template>
-  <!-- Today's idea on the phone: the same idea the wall shows (see
-       IdeaPoster.vue and aws-lambda/idea.js), as a meal-hat card. Closed it is
-       three lines; open it is the recipe. -->
+  <!-- Today's idea (aws-lambda/idea.js), as a meal-hat card. Closed it is
+       three lines; open it is the recipe. It was first drawn for the kitchen
+       wall display, retired 2026-11-30; this card is where it shows now. -->
   <div class="idea-card mt-3" :style="{ '--swatch': swatch }">
     <button type="button" class="idea-card-head" :aria-expanded="open" @click="open = !open">
       <span class="idea-card-label">{{ today ? "Today's idea" : "Yesterday's idea" }}</span>

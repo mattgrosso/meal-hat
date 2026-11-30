@@ -21,11 +21,8 @@ import {
   entryBundleFromScripts,
   isSafeMomentForReload,
   reloadForUpdate,
-  shouldAutoAttempt,
-  cacheBustedUrl,
-  waitForNewWorker
+  shouldAutoAttempt
 } from '@/utils/appUpdate.js';
-import { resolveViewMode } from '@/utils/fridge/viewMode';
 
 // How long after opening or foregrounding the app still counts as a "fresh
 // moment" — nothing is in flight yet, so an update can simply be applied.
@@ -42,17 +39,9 @@ const QUIET_POLL_MS = 5000;
 // with no lifecycle event ever firing.
 const PERIODIC_CHECK_MS = 30 * 60 * 1000;
 
-// THE KITCHEN WALL (2026-10-11). A tablet in Fully Kiosk that is never closed,
-// never foregrounded and never touched: none of the phone triggers fire, and
-// Matt was still looking at the old wall long after a deploy. So on the wall
-// the check runs every 2 minutes, an update is applied at once (there is no
-// typing to protect), a reload that did not land is retried after 10, and the
-// page reloads itself at 4am anyway in case anything else ever goes stale.
-const WALL_CHECK_MS = 2 * 60 * 1000;
-const WALL_RETRY_MS = 10 * 60 * 1000;
-const WALL_NIGHTLY_HOUR = 4;
-const isWallDisplay = () =>
-  /^#\/fridge/.test(window.location.hash) && resolveViewMode() === 'wall';
+// How often the backstop looks at the clock. (The kitchen wall display had
+// its own faster rules here until it was retired, 2026-11-30.)
+const PERIODIC_TICK_MS = 2 * 60 * 1000;
 
 export default {
   name: 'MealHat',
@@ -109,20 +98,13 @@ export default {
       window.addEventListener(eventName, this.noteActivity, { passive: true });
     });
 
-    this.loadedAt = Date.now();
     this.lastPeriodicCheckAt = Date.now();
     setInterval(() => {
-      const wall = isWallDisplay();
-      if (wall || Date.now() - this.lastPeriodicCheckAt >= PERIODIC_CHECK_MS) {
+      if (Date.now() - this.lastPeriodicCheckAt >= PERIODIC_CHECK_MS) {
         this.lastPeriodicCheckAt = Date.now();
         this.checkForUpdate();
       }
-      // Nightly backstop for the wall: reload once in the 4am hour, if it has
-      // been up since before then.
-      if (wall && new Date().getHours() === WALL_NIGHTLY_HOUR && Date.now() - this.loadedAt > 2 * 60 * 60 * 1000) {
-        window.location.replace(cacheBustedUrl(window.location.href));
-      }
-    }, WALL_CHECK_MS);
+    }, PERIODIC_TICK_MS);
   },
   methods: {
     noteActivity () {
@@ -194,18 +176,6 @@ export default {
     armAutoUpdate () {
       const target = this.deployedBundleSeen || 'unknown';
 
-      // The wall: nobody types on it, so apply now, past any cache.
-      if (isWallDisplay()) {
-        if (!shouldAutoAttempt(target, window.sessionStorage, { retryAfterMs: WALL_RETRY_MS })) {
-          // Tried this version within the last few minutes. Look again on the
-          // next check rather than stopping for good.
-          this.$store.commit('setUpdateAvailable', false);
-          return;
-        }
-        waitForNewWorker().then(() => window.location.replace(cacheBustedUrl(window.location.href)));
-        return;
-      }
-
       if (!shouldAutoAttempt(target)) return; // once per version, never a loop
 
       // Fresh moment (just opened or just foregrounded): nothing is in flight
@@ -272,7 +242,7 @@ body {
    into white at the very top. The body is the header's navy, and the app's
    own root paints every screen white below it, so nothing else changes.
    `html body` outweighs the reboot's plain `body` whatever order the sheets
-   load in, and still loses to the wall's `body.fridge-active` black. */
+   load in. */
 html body {
   background-color: #274C77;
 }
@@ -281,11 +251,6 @@ html body {
   background-color: #fff;
   min-height: 100vh;
   min-height: 100dvh;
-}
-
-/* The wall's black has to show through the white root. */
-body.fridge-active .meal-hat {
-  background-color: transparent;
 }
 
 #app {

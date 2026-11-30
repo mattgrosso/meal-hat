@@ -2,7 +2,7 @@
   <div class="modal-overlay" @click="closeModal">
     <div class="modal-content" @click.stop>
       <div class="modal-header">
-        <h2>Add New Timer</h2>
+        <h2>Add a food</h2>
         <button class="close-btn" @click="closeModal">×</button>
       </div>
 
@@ -57,7 +57,7 @@
 
       <!-- Custom Timer Form -->
       <div class="custom-form-header">
-        <h3>{{ savedTimerTemplates.length > 0 ? 'Create New' : 'Add Timer' }}</h3>
+        <h3>{{ savedTimerTemplates.length > 0 ? 'Something new' : 'What is it?' }}</h3>
       </div>
 
       <form @submit.prevent="submitTimer" class="timer-form">
@@ -74,7 +74,7 @@
         </div>
 
         <div class="form-group">
-          <label>Expires in:</label>
+          <label>Good for about:</label>
           <div class="expiry-buttons">
             <button
               type="button"
@@ -113,7 +113,7 @@
 
         <div class="form-actions">
           <button type="button" @click="closeModal" class="cancel-btn">Cancel</button>
-          <button type="submit" class="add-btn" :disabled="!isValid">Add Timer</button>
+          <button type="submit" class="add-btn" :disabled="!isValid">Add</button>
         </div>
       </form>
     </div>

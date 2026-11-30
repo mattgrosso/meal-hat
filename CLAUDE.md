@@ -572,6 +572,40 @@ and the date helpers, `src/App.vue`'s `getUpcomingMeals` reads the feed.
 
 ## The fridge (merged in from Perishable, 2026-08-29)
 
+### The wall display is retired (2026-11-30, 1.44.0)
+
+Matt: "We're not using Perishable on the wall in the kitchen so I'm not sure
+we need any of that in the app ... Let's lose the timers for the wall."
+
+The fridge is ONE screen now, the meal-hat page a phone always got, at every
+width (900px and up used to get the wall: a black page of countdown cards).
+Gone: `viewMode.js` and the `?view=` pin, `CountdownTimer`, `AddTimerButton`,
+`IdeaWall`, `IdeaPoster`, `wallTimers`, pairing (`pairing.js`, the code on the
+not-connected screen, "Pair a wall display", the store's two actions; the
+`pairings` rule is closed), `body.fridge-active` and the dark palette, the
+wall stamp, and App.vue's wall-only update rules (2-minute checks, 4am
+reload). `appUpdate.js` keeps `retryAfterMs` and `cacheBustedUrl`; nothing
+calls them.
+
+Everything below that describes the wall, the kiosk, pairing or "do not
+change the wall's look" is HISTORY. Still true and still load-bearing: the
+capability key in the path (the Lambda verifies by it and `?k=` still
+connects a device), `.fridge-app.phone` and the `--fr-*` tokens the sheets
+are themed by, the unscoped-styles rule, and the `dvh` rule.
+
+**What a card is now.** The records are still called timers in the code and
+live at `fridge/<key>/timers`, but they are the house's inventory: a food,
+how much, and a date. Nothing shows a countdown any more except the on-hand
+list's "N days left". The words people see say "food" and "fridge", not
+"timer". Renaming the code and the database path is deliberately not done
+yet: it belongs with simplifying the card itself (dropping the learned shelf
+lives and the three-day placeholder date), and the Lambda and the cooking
+app read the same path.
+
+Today's idea is untouched (Matt: "I don't want to reevaluate that right
+now"). It shows on the fridge screen's `IdeaCard`, which is the only place
+left.
+
 Countdown timers for things that go off, on a `/fridge` route. Two surfaces:
 the **kitchen wall tablet** (a Galaxy in Fully Kiosk, glanced at from across
 the room) and the **phone** (a capture surface — camera first). Split by

@@ -256,7 +256,7 @@ export default {
       if (this.hasFridge) {
         tour.addStep({
           title: 'Click here to see what\'s in the fridge.',
-          text: 'Countdown timers for everything that goes off. Photograph your shopping — or a receipt, or the inside of the fridge — and it works out what it\'s looking at and starts the clocks.<br>The shopping list reads from here too, so a staple you can prove you still have stops appearing on it.',
+          text: 'What\'s in the house. Talk through the kitchen or photograph a receipt, and it keeps track of what you have and how much.<br>The shopping list reads from here, so food you already have stays off it.',
           attachTo: {
             element: '[data-step="7"]',
             on: 'bottom'

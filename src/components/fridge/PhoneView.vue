@@ -45,42 +45,13 @@
 
       <div class="btn-group w-100 mt-2" role="group">
         <button class="btn btn-outline-secondary" @click="$emit('history')">What's changed</button>
-        <button
-          v-if="canPair"
-          class="btn btn-outline-secondary"
-          @click="showPair = !showPair"
-        >Pair a wall display</button>
       </div>
 
       <p v-if="justAdded" class="alert alert-success mt-3 mb-0 py-2">
-        {{ justAdded }} — it's on the kitchen screen now.
+        {{ justAdded }}.
       </p>
 
-      <!-- Hand the wall its key without typing the key on the wall. The tablet
-           shows a six-digit code on its not-connected screen; this is where it
-           gets typed. Only a member with the hat's pointer can do it. -->
-      <form v-if="canPair && showPair" class="pair-form mt-3" @submit.prevent="pair">
-        <label class="form-label" for="pair-code">The code on the wall</label>
-        <div class="input-group">
-          <input
-            id="pair-code"
-            v-model="pairCode"
-            class="form-control"
-            type="text"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            placeholder="482 116"
-            :disabled="pairing"
-          >
-          <button class="btn btn-primary" type="submit" :disabled="!pairCodeValid || pairing">
-            {{ pairing ? 'Sending…' : 'Pair' }}
-          </button>
-        </div>
-        <p v-if="pairMessage" class="form-text">{{ pairMessage }}</p>
-      </form>
-
-      <!-- Today's idea, the same one the wall is showing. Under the buttons:
-           this screen is still for capture first. -->
+      <!-- Today's idea. Under the buttons: this screen is for capture first. -->
       <IdeaCard
         v-if="idea"
         :idea="idea.idea"
@@ -122,13 +93,13 @@
 
 <script>
 import { computeTimeLeft, timerStatus, formatCount } from '@/store/fridge/timers'
-import { normalizePairingCode } from '@/utils/fridge/pairing'
 import { readTalkRun } from '@/store/fridge/talkRuns'
 import Header from '@/components/Header.vue'
 import IdeaCard from './IdeaCard.vue'
 
-// The phone. A capture surface first — see utils/fridge/viewMode.js — with a
-// collapsed on-hand list underneath for the grocery store.
+// The fridge screen. A capture surface first, with a collapsed on-hand list
+// underneath for the grocery store. (Called PhoneView from when there was
+// also a wall display; that was retired 2026-11-30.)
 export default {
   name: 'PhoneView',
   components: { Header, IdeaCard },
@@ -144,27 +115,17 @@ export default {
       // Collapsed by default. The camera is why this screen exists; a list
       // opened every time would bury it.
       showOnHand: false,
-      showPair: false,
-      pairCode: '',
-      pairing: false,
-      pairMessage: '',
       loadingLastTalk: false,
       lastTalkMessage: ''
     }
   },
   computed: {
-    canPair () {
-      return Boolean(this.$store.state.fridgeKeyForHat)
-    },
     signedIn () {
       return Boolean(this.$store.state.userEmail)
     },
     // Pantry included: the idea cooks from the whole house.
     allTimers () {
       return this.$store.getters['fridge/allTimers']
-    },
-    pairCodeValid () {
-      return Boolean(normalizePairingCode(this.pairCode))
     },
     onHand () {
       // Already sorted soonest-expiring first, and pantry stores filtered
@@ -213,23 +174,6 @@ export default {
       if (status === 'warning') return 'bg-danger'
       if (status === 'caution') return 'bg-warning text-dark'
       return 'bg-success'
-    },
-
-    async pair () {
-      const code = normalizePairingCode(this.pairCode)
-      if (!code) return
-      this.pairing = true
-      this.pairMessage = ''
-      try {
-        await this.$store.dispatch('fridge/offerPairing', code)
-        this.pairMessage = 'Sent — the wall should switch over in a moment.'
-        this.pairCode = ''
-      } catch (error) {
-        console.error('Pairing failed:', error)
-        this.pairMessage = "That didn't go through. Check the code and try again."
-      } finally {
-        this.pairing = false
-      }
     }
   }
 }
