@@ -1,5 +1,7 @@
 <template>
   <div class="meal-hat">
+    <!-- The pinned strip at the top of the screen; see .top-strip below. -->
+    <div class="top-strip"></div>
     <router-view @showToast="showToast"></router-view>
     <BugReportButton/>
     <BugResolutionNotice/>
@@ -292,15 +294,17 @@ html body {
    A strip only as tall as the status bar changed nothing (1.44.2, Matt: "the
    top edge is fuzzy"), so it is now as tall as the fade itself (--band-top),
    which is the empty navy above the title anyway. On the wall tablet the
-   inset is 0, so it is switched off there. */
+   inset is 0, so it is switched off there.
+   1.44.4 drew it as a ::before with pointer-events: none, and iOS ignored
+   it: the page still showed, fuzzy, above the strip. iOS seems to pick the
+   edge colour from a real pinned element it can hit, as on the two apps
+   where this works. So: a real div, and it takes taps. */
 /* Only in the Home Screen app: that is where the fade is. */
 @media (display-mode: standalone) {
-  .meal-hat::before {
-    background: #274C77;
-    content: '';
+  .top-strip {
+    background-color: #274C77;
     height: var(--band-top);
     left: 0;
-    pointer-events: none;
     position: fixed;
     right: 0;
     top: 0;
@@ -308,7 +312,7 @@ html body {
   }
 }
 
-body.fridge-active .meal-hat::before {
+body.fridge-active .top-strip {
   display: none;
 }
 
