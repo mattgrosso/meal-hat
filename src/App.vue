@@ -283,6 +283,26 @@ html body {
   min-height: 100dvh;
 }
 
+/* A navy strip pinned behind the iPhone's clock (2026-12-01). iOS 26+ fades
+   whatever scrolls under the top edge of an installed web app. On Next Seat
+   Over and Movie Hat a solid bar pinned at the top cured it (Matt: "much
+   better"). Meal Hat's header is too tall to pin whole, so this pins only a
+   strip the height of the status bar, in the header's navy; the page scrolls
+   under it. This is the trial of the strip-only version, the one Cinema Roll
+   and the games would use. On the wall tablet the inset is 0, so the strip
+   has no height there. */
+.meal-hat::before {
+  background: #274C77;
+  content: '';
+  height: var(--safe-top);
+  left: 0;
+  pointer-events: none;
+  position: fixed;
+  right: 0;
+  top: 0;
+  z-index: 1030;
+}
+
 /* The wall's black has to show through the white root. */
 body.fridge-active .meal-hat {
   background-color: transparent;
