@@ -287,20 +287,29 @@ html body {
    whatever scrolls under the top edge of an installed web app. On Next Seat
    Over and Movie Hat a solid bar pinned at the top cured it (Matt: "much
    better"). Meal Hat's header is too tall to pin whole, so this pins only a
-   strip the height of the status bar, in the header's navy; the page scrolls
-   under it. This is the trial of the strip-only version, the one Cinema Roll
-   and the games would use. On the wall tablet the inset is 0, so the strip
-   has no height there. */
-.meal-hat::before {
-  background: #274C77;
-  content: '';
-  height: var(--safe-top);
-  left: 0;
-  pointer-events: none;
-  position: fixed;
-  right: 0;
-  top: 0;
-  z-index: 1030;
+   strip in the header's navy; the page scrolls under it. This is the trial
+   of the strip-only version, the one Cinema Roll and the games would use.
+   A strip only as tall as the status bar changed nothing (1.44.2, Matt: "the
+   top edge is fuzzy"), so it is now as tall as the fade itself (--band-top),
+   which is the empty navy above the title anyway. On the wall tablet the
+   inset is 0, so it is switched off there. */
+/* Only in the Home Screen app: that is where the fade is. */
+@media (display-mode: standalone) {
+  .meal-hat::before {
+    background: #274C77;
+    content: '';
+    height: var(--band-top);
+    left: 0;
+    pointer-events: none;
+    position: fixed;
+    right: 0;
+    top: 0;
+    z-index: 1030;
+  }
+}
+
+body.fridge-active .meal-hat::before {
+  display: none;
 }
 
 /* The wall's black has to show through the white root. */

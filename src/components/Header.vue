@@ -128,7 +128,8 @@ export default {
       opacity: 0.85;
       position: absolute;
       right: 3px;
-      top: 1px;
+      /* Below the pinned strip (App.vue), which would cover it at 1px. */
+      top: calc(var(--band-top) + 1px);
       white-space: nowrap;
     }
   }
