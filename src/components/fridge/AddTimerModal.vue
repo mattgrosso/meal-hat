@@ -2,118 +2,56 @@
   <div class="modal-overlay" @click="closeModal">
     <div class="modal-content" @click.stop>
       <div class="modal-header">
-        <h2>Add New Timer</h2>
+        <h2>Add food</h2>
         <button class="close-btn" @click="closeModal">×</button>
       </div>
 
-      <!-- Quick Add Section -->
-      <div v-if="savedTimerTemplates.length > 0" class="quick-add-section">
-        <div class="quick-add-header">
-          <h3>Quick Add</h3>
-          <button
-            type="button"
-            @click="toggleEditMode"
-            class="edit-btn"
-            :class="{ active: editMode }"
-            title="Edit templates"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="m18.5 2.5 3 3L12 15l-4 1 1-4 9.5-9.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-        </div>
-        <div class="template-buttons">
-          <div
-            v-for="template in savedTimerTemplates"
-            :key="template.title"
-            class="template-item"
-          >
-            <button
-              type="button"
-              @click="editMode ? null : createFromTemplate(template)"
-              class="template-btn"
-              :class="{ disabled: editMode }"
-            >
-              <div class="template-name">{{ template.title }}</div>
-              <div class="template-duration">{{ formatDuration(template.days) }}</div>
-            </button>
-            <button
-              v-if="editMode"
-              type="button"
-              @click="removeTemplate(template.title)"
-              class="remove-btn"
-              title="Remove template"
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="m18 6-12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="m6 6 12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-        <div class="divider"></div>
-      </div>
-
-      <!-- Custom Timer Form -->
-      <div class="custom-form-header">
-        <h3>{{ savedTimerTemplates.length > 0 ? 'Create New' : 'Add Timer' }}</h3>
-      </div>
-
-      <form @submit.prevent="submitTimer" class="timer-form">
+      <!-- No duration to pick: the date is guessed the way the read-through
+           guesses one (store/fridge/handAdd.js), and a food that already has
+           a card is topped up rather than given a second one. -->
+      <form @submit.prevent="submitFood" class="timer-form">
         <div class="form-group">
-          <label for="title">Food Item</label>
+          <label for="hand-food">Food</label>
           <input
-            id="title"
+            id="hand-food"
             v-model="form.title"
             type="text"
             placeholder="e.g. Milk, Bread, Leftovers"
+            autocomplete="off"
+            autocapitalize="words"
             required
             autofocus
           />
-        </div>
-
-        <div class="form-group">
-          <label>Expires in:</label>
-          <div class="expiry-buttons">
+          <div v-if="suggestions.length" class="suggestions">
             <button
+              v-for="name in suggestions"
+              :key="name"
               type="button"
-              :class="{ active: selectedDays === 5 }"
-              @click="selectedDays = 5"
-              class="expiry-btn"
-            >
-              5 days
-            </button>
-            <button
-              type="button"
-              :class="{ active: selectedDays === 7 }"
-              @click="selectedDays = 7"
-              class="expiry-btn"
-            >
-              1 week
-            </button>
-            <button
-              type="button"
-              :class="{ active: selectedDays === 10 }"
-              @click="selectedDays = 10"
-              class="expiry-btn"
-            >
-              10 days
-            </button>
-            <button
-              type="button"
-              :class="{ active: selectedDays === 14 }"
-              @click="selectedDays = 14"
-              class="expiry-btn"
-            >
-              2 weeks
-            </button>
+              class="suggestion"
+              @click="form.title = name"
+            >{{ name }}</button>
           </div>
         </div>
 
+        <div class="form-group">
+          <label for="hand-count">How many <span class="optional">(optional)</span></label>
+          <input
+            id="hand-count"
+            v-model="form.count"
+            type="number"
+            inputmode="decimal"
+            min="0"
+            step="any"
+            placeholder="1"
+            class="count-input"
+          />
+        </div>
+
+        <p v-if="plan" class="hand-plan">{{ planText }}</p>
+
         <div class="form-actions">
           <button type="button" @click="closeModal" class="cancel-btn">Cancel</button>
-          <button type="submit" class="add-btn" :disabled="!isValid">Add Timer</button>
+          <button type="submit" class="add-btn" :disabled="!plan">Add</button>
         </div>
       </form>
     </div>
@@ -121,84 +59,81 @@
 </template>
 
 <script>
+import { foodKey } from '@/store/fridge/foodName'
+import { handAddNames, handAddPlan, handAddTimer } from '@/store/fridge/handAdd'
+import { formatDaySpan } from '@/store/fridge/timers'
+
+const MAX_SUGGESTIONS = 6
+
+const BASIS_WORDS = {
+  yours: 'what yours usually lasts',
+  catalog: 'its usual shelf life',
+  guess: 'best guess'
+}
+
+const count = (n) => String(Math.round(n * 100) / 100)
+
 export default {
   name: 'AddTimerModal',
+  emits: ['close', 'add-food'],
   data () {
     return {
-      form: {
-        title: ''
-      },
-      selectedDays: 7,
-      editMode: false
+      form: { title: '', count: '' }
     }
   },
   computed: {
-    isValid () {
-      return this.form.title.trim() && this.selectedDays
+    sources () {
+      return {
+        timers: this.$store.state.fridge?.timers || {},
+        templates: this.$store.state.fridge?.templates || {},
+        catalog: this.$store.state.groceryCatalog || {}
+      }
     },
-    savedTimerTemplates () {
-      return this.$store.getters['fridge/templates']
+    names () {
+      return handAddNames(this.sources)
+    },
+    suggestions () {
+      const typed = this.form.title.trim().toLowerCase()
+      if (!typed) return []
+      const key = foodKey(typed)
+      // An exact match is already chosen; listing it again is noise.
+      if (this.names.some((name) => foodKey(name) === key && name.toLowerCase() === typed)) return []
+      const starts = []
+      const contains = []
+      this.names.forEach((name) => {
+        const lower = name.toLowerCase()
+        if (lower.startsWith(typed)) starts.push(name)
+        else if (lower.includes(typed)) contains.push(name)
+      })
+      return [...starts, ...contains].slice(0, MAX_SUGGESTIONS)
+    },
+    plan () {
+      return handAddPlan({ title: this.form.title, count: this.form.count }, this.sources)
+    },
+    planText () {
+      const plan = this.plan
+      if (plan.existing) {
+        return `Adds ${count(plan.quantity)} to ${plan.existing.title} (now ${count(plan.existing.quantity + plan.quantity)}).`
+      }
+      const how = plan.shelfStable
+        ? 'pantry, no countdown'
+        : `good for about ${formatDaySpan(plan.days)} (${BASIS_WORDS[plan.basis]})`
+      return `New: ${plan.title}${plan.quantity !== 1 ? ` × ${count(plan.quantity)}` : ''}, ${how}.`
     }
   },
   methods: {
     closeModal () {
       this.$emit('close')
     },
-    submitTimer () {
-      if (!this.isValid) return
-
-      const title = this.form.title.trim()
-      const days = this.selectedDays
-      const expiryDate = new Date()
-      expiryDate.setDate(expiryDate.getDate() + days)
-
-      this.$emit('add-timer', {
-        title: title,
-        expiryDate: expiryDate.toISOString()
-      })
-
-      // A number somebody typed on purpose, about this food rather than about
-      // one item of it — so it both observes AND anchors. This is the one path
-      // where a person is deliberately stating a shelf life.
-      this.$store.dispatch('fridge/saveTemplate', {
-        title: title,
-        observed: days,
-        anchor: days,
-        source: 'hand'
-      })
-
-      this.form = { title: '' }
-      this.selectedDays = 7
-    },
-    createFromTemplate (template) {
-      const expiryDate = new Date()
-      expiryDate.setDate(expiryDate.getDate() + template.days)
-
-      this.$emit('add-timer', {
-        title: template.title,
-        expiryDate: expiryDate.toISOString()
-      })
-
-      this.closeModal()
-    },
-    formatDuration (days) {
-      if (days === 7) return '1 week'
-      if (days === 14) return '2 weeks'
-      if (days === 1) return '1 day'
-      return `${days} days`
-    },
-    toggleEditMode () {
-      this.editMode = !this.editMode
-    },
-    async removeTemplate (templateTitle) {
-      if (confirm(`Remove "${templateTitle}" from quick add templates?`)) {
-        await this.$store.dispatch('fridge/removeTemplate', templateTitle)
-      }
+    submitFood () {
+      const plan = this.plan
+      if (!plan) return
+      this.$emit('add-food', { timer: handAddTimer(plan), plan })
+      this.form = { title: '', count: '' }
     }
   }
 }
 </script>
-
 <style lang="scss" scoped>
 .modal-overlay {
   position: fixed;
@@ -302,36 +237,6 @@ export default {
     }
   }
 
-  .expiry-buttons {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
-    margin-top: 0.5rem;
-
-    .expiry-btn {
-      padding: 1rem;
-      background: var(--fr-field);
-      border: 2px solid var(--fr-line);
-      border-radius: 8px;
-      color: var(--fr-text);
-      cursor: pointer;
-      font-size: 1rem;
-      font-weight: 500;
-      transition: all 0.2s;
-
-      &:hover {
-        background: var(--fr-line);
-        border-color: var(--fr-faint);
-      }
-
-      &.active {
-        background: var(--fr-accent);
-        border-color: var(--fr-accent);
-        color: var(--fr-text);
-      }
-    }
-  }
-
   .form-actions {
     display: flex;
     gap: 1rem;
@@ -373,162 +278,40 @@ export default {
   }
 }
 
-.quick-add-section {
-  margin-bottom: 2rem;
+.optional {
+  font-weight: 400;
+  color: var(--fr-muted);
+}
 
-  .quick-add-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 1rem;
+.timer-form .form-group input.count-input {
+  width: 6rem;
+}
 
-    h3 {
-      color: var(--fr-text);
-      font-size: 1.2rem;
-      font-weight: 600;
-      margin: 0;
-    }
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 
-    .edit-btn {
-      background: var(--fr-field);
-      border: 1px solid var(--fr-line);
-      border-radius: 6px;
-      color: var(--fr-text);
-      cursor: pointer;
-      padding: 0.5rem;
-      font-size: 1rem;
-      transition: all 0.2s;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 32px;
-      height: 32px;
-
-      &:hover {
-        background: var(--fr-line);
-        border-color: var(--fr-faint);
-      }
-
-      &.active {
-        background: var(--fr-text);
-        border-color: var(--fr-text);
-        color: #333;
-      }
-    }
-  }
-
-  .template-buttons {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 0.75rem;
-    margin-bottom: 1.5rem;
-    max-height: 200px;
-    overflow-y: auto;
-    padding-right: 4px;
-
-    /* Custom scrollbar styling */
-    &::-webkit-scrollbar {
-      width: 6px;
-    }
-
-    &::-webkit-scrollbar-track {
-      background: var(--fr-field);
-      border-radius: 3px;
-    }
-
-    &::-webkit-scrollbar-thumb {
-      background: var(--fr-line);
-      border-radius: 3px;
-
-      &:hover {
-        background: var(--fr-line);
-      }
-    }
-
-    .template-item {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-
-      .template-btn {
-        background: var(--fr-accent);
-        border: 2px solid var(--fr-accent);
-        border-radius: 8px;
-        padding: 0.75rem;
-        color: var(--fr-text);
-        cursor: pointer;
-        transition: all 0.2s;
-        display: flex;
-        flex-direction: column;
-        text-align: center;
-        width: 100%;
-
-        &:hover:not(.disabled) {
-          background: var(--fr-accent);
-          border-color: var(--fr-accent);
-          transform: translateY(-2px);
-        }
-
-        &:active:not(.disabled) {
-          transform: translateY(0);
-        }
-
-        &.disabled {
-          opacity: 0.6;
-          cursor: default;
-        }
-
-        .template-name {
-          font-weight: 600;
-          margin-bottom: 0.25rem;
-          font-size: 0.9rem;
-        }
-
-        .template-duration {
-          font-size: 0.75rem;
-          opacity: 0.8;
-        }
-      }
-
-      .remove-btn {
-        position: absolute;
-        top: -8px;
-        right: -8px;
-        background: var(--fr-text);
-        border: 1px solid var(--fr-line);
-        border-radius: 50%;
-        color: #333;
-        cursor: pointer;
-        width: 24px;
-        height: 24px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: all 0.2s;
-        z-index: 10;
-
-        &:hover {
-          background: var(--fr-text);
-          transform: scale(1.1);
-        }
-      }
-    }
-  }
-
-  .divider {
-    height: 1px;
-    background: var(--fr-line);
-    margin: 0;
+  .suggestion {
+    background: var(--fr-field);
+    border: 1px solid var(--fr-line);
+    border-radius: 999px;
+    color: var(--fr-text);
+    padding: 0.4rem 0.8rem;
+    font-size: 0.9rem;
+    cursor: pointer;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
-.custom-form-header {
-  h3 {
-    color: var(--fr-text);
-    margin-bottom: 1.5rem;
-    font-size: 1.2rem;
-    font-weight: 600;
-  }
+.hand-plan {
+  color: var(--fr-muted);
+  font-size: 0.95rem;
+  margin: -0.5rem 0 1.5rem;
 }
 
 @media (max-width: 480px) {
@@ -545,8 +328,5 @@ export default {
     }
   }
 
-  .quick-add-section .template-buttons {
-    grid-template-columns: 1fr 1fr;
-  }
 }
 </style>

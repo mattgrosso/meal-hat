@@ -90,7 +90,7 @@
     <AddTimerModal
       v-if="showAddForm"
       @close="showAddForm = false"
-      @add-timer="addTimer"
+      @add-food="addFood"
     />
 
     <ScanFlow
@@ -422,14 +422,14 @@ export default {
       storeFridgeKey(key);
       window.location.href = urlWithKey(key, window.location);
     },
-    addTimer (timerData) {
-      this.$store.dispatch('fridge/addTimer', {
-        title: timerData.title,
-        expiryDate: timerData.expiryDate,
-        source: 'hand'
-      });
+    // "Add by hand" (fridge/AddTimerModal.vue, store/fridge/handAdd.js): a
+    // food that already has a card is topped up, the same as a receipt line,
+    // so a hand add never makes a second card. Nothing is taught: the date
+    // is a guess, and a guess is not evidence.
+    addFood ({ timer, plan }) {
+      this.$store.dispatch('fridge/addOrTopUpTimer', { ...timer, source: 'hand' });
       this.showAddForm = false;
-      this.noteAdded(`Added ${timerData.title}`);
+      this.noteAdded(plan.existing ? `Added to ${plan.title}` : `Added ${plan.title}`);
     },
     reconnect () {
       const key = extractKey(this.pastedKey);
