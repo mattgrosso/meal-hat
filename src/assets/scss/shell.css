@@ -1,0 +1,46 @@
+/* Inside the iOS shell (ios/, ~/code/tools/ios-shell). Only Matt's iPhone Duo
+   runs it. EVERY rule here starts with html.native-shell (set by
+   utils/houseShell.js from the shell's user-agent mark), so no browser and no
+   Home Screen copy ever matches one (tests/unit/shell.spec.js fails otherwise).
+   .shell-column is on while the phone has its status column (the right
+   safe-area inset); --shell-column is its width, --shell-status how far down
+   the clock and the rest reach. */
+
+/* The page keeps clear of the column. */
+html.native-shell.shell-column body { padding-right: var(--shell-column); }
+html.native-shell.shell-column .top-strip { right: var(--shell-column); }
+/* Home is a band, so the header's icon (its way home) goes. */
+html.native-shell.shell-column .header > img { display: none; }
+
+html.native-shell .shell-column { display: none; }
+html.native-shell.shell-column .shell-column {
+  position: fixed; top: 0; right: 0; bottom: 0; width: var(--shell-column); z-index: 1040;
+  display: flex; flex-direction: column;
+  padding-top: var(--shell-status);
+  background: #16304f;
+}
+html.native-shell.shell-column .shell-column__name {
+  flex: none; padding: 4px 2px 8px; text-align: center;
+  font-weight: 800; font-size: 12px; letter-spacing: 0.02em; color: #fff;
+}
+html.native-shell.shell-column .shell-band {
+  flex: 1 1 0; min-height: 44px; width: 100%; margin: 0; padding: 4px 2px; border: 0; border-radius: 0;
+  display: flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 13px; font-weight: 700; line-height: 1.15; text-align: center;
+  background: var(--band); color: #10233a; -webkit-tap-highlight-color: transparent; cursor: pointer;
+}
+html.native-shell.shell-column .shell-band--home { --band: #a3cef1; }
+html.native-shell.shell-column .shell-band--draw { --band: #ffd166; }
+html.native-shell.shell-column .shell-band--meals { --band: #ff9f6e; }
+html.native-shell.shell-column .shell-band--list { --band: #8fd694; }
+html.native-shell.shell-column .shell-band--fridge { --band: #7fd6e0; }
+html.native-shell.shell-column .shell-band--hats { --band: #c9b3f5; }
+/* Where you are keeps its full colour; the others step back to a tint with
+   the label in that colour, so they still read. */
+html.native-shell.shell-column .shell-band:not(.is-on):not(.shell-band--back) { background: color-mix(in srgb, var(--band) 16%, #16304f); color: var(--band); }
+html.native-shell.shell-column .shell-band:active { filter: brightness(1.2); }
+html.native-shell.shell-column .shell-band--back {
+  flex: 0.8 1 0; --band: #274c77; color: #fff;
+  padding: 4px 0 calc(4px + env(safe-area-inset-bottom, 0px)); box-sizing: content-box;
+}
+html.native-shell.shell-column .shell-band--back:disabled { color: #6f8fb5; }

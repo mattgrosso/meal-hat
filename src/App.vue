@@ -5,6 +5,8 @@
     <router-view @showToast="showToast"></router-view>
     <BugReportButton/>
     <BugResolutionNotice/>
+    <!-- Only inside the iOS shell on the Duo: the phone's column is the navigation. -->
+    <ShellColumn v-if="inShell && $store.state.userEmail && !['/login', '/native-signin'].includes($route.path)"/>
     <div class="toast" role="alert" aria-live="assertive" aria-atomic="true" id="myToast">
       <div class="toast-body">
         {{toastMessage}}
@@ -17,6 +19,8 @@
 import { Toast } from 'bootstrap';
 import BugReportButton from '@/components/BugReportButton.vue';
 import BugResolutionNotice from '@/components/BugResolutionNotice.vue';
+import ShellColumn from '@/components/ShellColumn.vue';
+import { isNativeShell, onNativeForeground } from '@/utils/houseShell.js';
 import { flushStashedBugReports } from '@/utils/bugReports.js';
 import {
   entryBundleFromHtml,
@@ -60,10 +64,12 @@ export default {
   name: 'MealHat',
   components: {
     BugReportButton,
-    BugResolutionNotice
+    BugResolutionNotice,
+    ShellColumn
   },
   data () {
     return {
+      inShell: isNativeShell(),
       toastMessage: "",
       lastActivityAt: Date.now(),
       lastBecameVisibleAt: Date.now(),
@@ -104,6 +110,11 @@ export default {
       this.checkForUpdate();
     });
     window.addEventListener('focus', this.checkForUpdate);
+    // The iOS shell says when the app comes forward (its web view may not).
+    onNativeForeground(() => {
+      this.lastBecameVisibleAt = Date.now();
+      this.checkForUpdate();
+    });
 
     // Activity signals for the quiet-moment detector. Passive: these must
     // never delay a scroll on a phone.

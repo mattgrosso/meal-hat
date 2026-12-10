@@ -48,6 +48,12 @@ const routes = [
     meta: { requiresLogin: false },
   },
   {
+    // The iOS shell's sign-in hand-off, opened by the shell in the system sign-in sheet.
+    path: '/native-signin',
+    component: () => import('../components/NativeSignIn.vue'),
+    meta: { requiresLogin: false },
+  },
+  {
     path: '/',
     name: 'Home',
     component: Home,
@@ -120,7 +126,7 @@ router.beforeEach((to, from, next) => {
   // auto-update performs — never subscribed to the hat's fridgeKey pointer and
   // sat on THE FRIDGE ISN'T CONNECTED, while the same phone arriving from Home
   // worked. The kiosk has no session, so for it this is a harmless no-op.
-  const signedIn = to.path === '/login' ? false : loggedIn();
+  const signedIn = to.path === '/login' || to.path === '/native-signin' ? false : loggedIn();
   if (to.meta.requiresLogin && !signedIn) {
     next('/login');
   } else {

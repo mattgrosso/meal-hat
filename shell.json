@@ -1,0 +1,10 @@
+{
+  "name": "Meal Hat",
+  "id": "com.mattgrosso.mealhat",
+  "site": "https://mealhat.com",
+  "hosts": ["www.mealhat.com"],
+  "routing": "hash",
+  "background": "#ffffff",
+  "icon": "public/img/icons/android-chrome-512x512.png",
+  "port": 4173
+}

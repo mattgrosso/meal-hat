@@ -1,0 +1,20 @@
+{
+  "appId": "com.mattgrosso.mealhat",
+  "appName": "Meal Hat",
+  "webDir": "dist",
+  "server": {
+    "url": "https://mealhat.com",
+    "allowNavigation": [
+      "mealhat.com",
+      "www.mealhat.com"
+    ]
+  },
+  "ios": {
+    "contentInset": "never",
+    "scheme": "Meal Hat",
+    "handleApplicationNotifications": false,
+    "appendUserAgent": "HouseShell/1",
+    "limitsNavigationsToAppBoundDomains": true,
+    "backgroundColor": "#ffffff"
+  }
+}

@@ -1,6 +1,7 @@
 import { createStore } from 'vuex';
 import { onValue, ref, set, get, update, push, query, orderByChild, orderByKey, limitToLast, startAt, runTransaction } from "firebase/database";
-import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import { GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut } from "firebase/auth";
+import { isNativeShell, nativeGoogleSignIn } from '@/utils/houseShell.js';
 import { db, auth, authReady, firebaseConfig } from '@/firebase';
 import { judgedRows, judgementBasis, judgementRequest, readJudgement } from './listJudgement';
 import { requestPantry } from '@/utils/fridge/pantry';
@@ -664,7 +665,12 @@ export default createStore({
       // provider.addScope('https://www.googleapis.com/auth/calendar');
 
       try {
-        const result = await signInWithPopup(auth, provider);
+        // Inside the iOS shell Google won't sign in (it refuses web views): the
+        // shell opens the system sign-in sheet on /#/native-signin and hands
+        // back Google's tokens (utils/houseShell.js, NativeSignIn.vue).
+        const result = isNativeShell()
+          ? await nativeGoogleSignIn().then(({ idToken, accessToken }) => signInWithCredential(auth, GoogleAuthProvider.credential(idToken || null, accessToken || null)))
+          : await signInWithPopup(auth, provider);
         // const token = result.user.stsTokenManager.accessToken; // This is the Google API access token.
         // const user = result.user; // The signed-in user info.
 
@@ -685,6 +691,8 @@ export default createStore({
           }
         }
       } catch (error) {
+        // Closing the shell's sign-in sheet is a choice, not an error.
+        if (isNativeShell() && error?.code === 'auth/popup-closed-by-user') return;
         console.error(error);
       }
     },

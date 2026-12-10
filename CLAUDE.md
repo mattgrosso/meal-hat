@@ -1670,3 +1670,28 @@ If you widen the window or add another query, check the index covers it.
 
 See `BACKLOG.md`. (It replaced `FeatureIdeas.md` and `todos.md`, which had
 drifted — most of what was in them had already been built.)
+
+## The iOS shell (2026-12-10)
+
+Only on Matt's iPhone Duo: the house shell (`~/code/tools/ios-shell`; its README is the
+guide) around the live site, so the page reaches under the phone's status column.
+**Everyone else must see no difference**: everything is behind `isNativeShell()`
+(`src/utils/houseShell.js`, a house module: edit it in tools and copy it here) or
+`html.native-shell` in `src/assets/scss/shell.css` (`tests/unit/shell.spec.js` fails on a
+rule that isn't). `shell.json` holds the shell's facts; `node
+~/code/tools/ios-shell/stamp.mjs .` rewrites `ios/` and `scripts/ios.sh`; `sh
+scripts/ios.sh phone` installs. Web deploys reach the installed app on their own.
+
+- **The column is the navigation** (`components/ShellColumn.vue`, mounted by App.vue only
+  in the shell, signed in): Home, Draw, Meals, Shopping, Fridge, Hats, and Back last, each
+  always in the same place. It starts below the phone's status items wherever they reach
+  (`--shell-status`, measured by the shell; a live activity pushes them down), never at a
+  fixed height. The header's icon is hidden there (Home is a band).
+- **Sign-in**: Google refuses web views, so `login` asks the shell, which opens
+  `/#/native-signin` (`components/NativeSignIn.vue`) in the system sign-in sheet; that page
+  signs in on a second, in-memory Firebase app from a tap and hands Google's tokens to
+  `mealhat://auth`, only for the owner (`utils/shellHandoff.js`, by hash).
+- Meal Hat sends no notifications, so there is nothing to route through Apple.
+- **Not screenshotted signed in** (2026-12-10): the E2E sign-in needs the emulators, so
+  only the sign-in screen was checked in a Duo-sized browser
+  (`node ~/code/tools/ios-shell/look.mjs <dir> http://localhost:4173/#/` against `vite preview`).
