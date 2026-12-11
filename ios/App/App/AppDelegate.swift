@@ -137,10 +137,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             // Only what sits in the strip down the right edge, from the top.
             if f.midX > width - 120, f.minY < 300 { bottom = max(bottom, f.maxY) }
         }
-        let js = "window.__shellStatus = { bottom: \(Int(bottom.rounded())), regions: [\(parts.joined(separator: ","))] }; window.dispatchEvent(new Event('shell-status'));"
-        guard js != lastStatus else { return }
-        lastStatus = js
-        NSLog("\(AppDelegate.name) status regions: \(parts.joined(separator: " ")) bottom \(Int(bottom))")
+        // Sent every second; the page only acts when it differs from what it
+        // holds. Sent once on change, it was lost whenever it arrived before
+        // the page was ready or the page reloaded itself, and the column sat
+        // at its fixed fallback under a live activity until something moved
+        // (Matt, 2026-12-11, Movie Hat: "the details are covering the buttons").
+        let b = Int(bottom.rounded())
+        let js = "(function(){var s=window.__shellStatus;if(s&&s.bottom===\(b)&&s.n===\(parts.count))return;window.__shellStatus={bottom:\(b),n:\(parts.count),regions:[\(parts.joined(separator: ","))]};window.dispatchEvent(new Event('shell-status'));})()"
+        if js != lastStatus {
+            lastStatus = js
+            NSLog("\(AppDelegate.name) status regions: \(parts.joined(separator: " ")) bottom \(Int(bottom))")
+        }
         web.evaluateJavaScript(js, completionHandler: nil)
     }
 
