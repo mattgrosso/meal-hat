@@ -76,7 +76,7 @@ test.describe('the shopping list, worked out on open', () => {
     await page.setViewportSize({ width: 402, height: 874 });
     await setupAuthAndDisableTutorial(page);
     await navigateDirectly(page, '/');
-    await page.waitForSelector('.drawn-meals-schedule', { timeout: 15000 });
+    await page.waitForSelector('.tonight-screen', { timeout: 15000 });
     await seed(request);
 
     await navigateDirectly(page, '/shopping-list');
@@ -122,7 +122,7 @@ test.describe('the shopping list, worked out on open', () => {
     await page.setViewportSize({ width: 402, height: 874 });
     await setupAuthAndDisableTutorial(page);
     await navigateDirectly(page, '/');
-    await page.waitForSelector('.drawn-meals-schedule', { timeout: 15000 });
+    await page.waitForSelector('.tonight-screen', { timeout: 15000 });
 
     await put(request, `${HAT}/grocery-catalog`, {
       seltzer: { id: 'seltzer', name: 'Lime seltzer, the big twelve-pack', defaultUnits: 'Case', defaultAisle: 9 },
@@ -190,7 +190,7 @@ test.describe('the shopping list, worked out on open', () => {
     await page.setViewportSize({ width: 402, height: 874 });
     await setupAuthAndDisableTutorial(page);
     await navigateDirectly(page, '/');
-    await page.waitForSelector('.drawn-meals-schedule', { timeout: 15000 });
+    await page.waitForSelector('.tonight-screen', { timeout: 15000 });
 
     await put(request, `${HAT}/grocery-catalog`, {
       mozz: { id: 'mozz', name: 'Mozzarella', defaultUnits: 'cups', defaultAisle: 3, defaultLocation: 'downstairs', packageSize: 2 }

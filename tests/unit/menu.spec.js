@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
-import { cardCounts, cardIsHere, cookedPatch, dinnerStatus, hasSettled, jobIsLive, menuIsStale, menuNow, menuRequest, storedMenu } from '../../src/store/menu.js';
+import { buyListWrites, cardCounts, cardIsHere, cookedPatch, dinnerStatus, hasSettled, jobIsLive, menuIsStale, menuNow, menuRequest, storedMenu } from '../../src/store/menu.js';
 
 const require = createRequire(import.meta.url);
 const { buildMenuPrompt, checkMenu, menuRequestError } = require('../../aws-lambda/menu.js');
@@ -129,5 +129,40 @@ describe('what comes back is checked, not trusted', () => {
     ], buy: [] }, inventory);
     expect(menu.dinners.map((d) => d.name)).toEqual(['Pesto Pasta']);
     expect(dropped).toHaveLength(4);
+  });
+});
+
+describe('the shopping list follows the menu', () => {
+  let n = 0;
+  const newId = () => `id${++n}`;
+  const catalog = { g: { id: 'g', name: 'Garlic', defaultAisle: 4, defaultUnits: 'head' }, a: { id: 'a', name: 'Avocado' } };
+  const menu = { madeAt: 200, buy: [{ name: 'Garlic', amount: '1 head', why: 'aglio e olio' }, { name: 'Avocados', amount: '2', why: 'burgers' }, { name: 'Potato gnocchi', amount: '1 package', why: 'a new one' }] };
+  it('puts each food on the list once, adds a new food to the catalog, and clears the last menu\'s unbought rows', () => {
+    n = 0;
+    const shoppingList = {
+      mine: { id: 'mine', groceryId: 'a', source: 'manual', purchased: false },             // his own row for avocados: left, and not doubled
+      old: { id: 'old', groceryId: 'x', source: 'manual', purchased: false, menuStamp: 100 }, // last menu's, unbought: goes
+      bought: { id: 'bought', groceryId: 'y', source: 'manual', purchased: true, menuStamp: 100 } // last menu's, bought: stays
+    };
+    const { writes, added, removed } = buyListWrites(menu, { catalog, shoppingList, newId });
+    expect(removed).toBe(1);
+    expect(writes['shopping-list/old']).toBeNull();
+    expect(writes['shopping-list/bought']).toBeUndefined();
+    expect(added).toBe(2);
+    const rows = Object.values(writes).filter((w) => w && w.groceryId);
+    const gnocchi = Object.values(writes).find((w) => w && w.name === 'Potato gnocchi');
+    expect(rows.map((r) => r.groceryId).sort()).toEqual(['g', gnocchi.id].sort());
+    expect(rows.find((r) => r.groceryId === 'g')).toMatchObject({ aisle: 4, units: 'head', source: 'manual', purchased: false, menuStamp: 200, fromMenu: '1 head: aglio e olio' });
+    expect(writes[`grocery-catalog/${gnocchi.id}`]).toBe(gnocchi);
+  });
+  it('is safe to run twice: the same menu adds nothing more', () => {
+    n = 0;
+    const first = buyListWrites(menu, { catalog, shoppingList: {}, newId });
+    const list = {}; const cat = { ...catalog };
+    for (const [path, value] of Object.entries(first.writes)) (path.startsWith('shopping-list/') ? list : cat)[path.split('/')[1]] = value;
+    const second = buyListWrites(menu, { catalog: cat, shoppingList: list, newId });
+    expect(second.added).toBe(0);
+    expect(second.removed).toBe(0);
+    expect(second.writes).toEqual({});
   });
 });

@@ -49,7 +49,7 @@ test('a hat this account is not in sends it home with an explanation', async ({ 
   await expect(page.locator('.shepherd-modal-is-visible')).toHaveCount(0);
   await notice.getByRole('button', { name: 'OK' }).click();
   await expect(notice).toBeHidden();
-  await expect(page.locator('text=Draw Meals')).toBeVisible();
+  await expect(page.locator('.tonight-screen')).toBeVisible();
 
   // No refused listeners: the stop came before any of them attached.
   expect(refused).toEqual([]);

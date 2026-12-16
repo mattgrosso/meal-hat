@@ -1,0 +1,147 @@
+const { test, expect } = require('@playwright/test');
+const { setupAuthAndDisableTutorial, navigateDirectly } = require('./test-utils.js');
+
+// The revamp's home screen (Matt, 2026-12-16: "As soon as I do a fridge
+// check, the app should figure out what meals we can make ... and tell me
+// what to buy when I go shopping").
+//
+// The menu is written by Claude; here one is seeded, already current, so
+// nothing asks. Seeded after the app has created the hat, like the other
+// specs that give the tester a fridge.
+const DB = 'http://localhost:9000';
+const NS = '?ns=meal-hat-default-rtdb';
+const OWNER = { Authorization: 'Bearer owner' };
+const HAT = 'test-example-com';
+const KEY = 'tonighttonighttonighttonight1234';
+const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString();
+
+test('home is tonight: what can be cooked, by how long there is, with the shopping following the menu', async ({ page, request }) => {
+  await page.setViewportSize({ width: 402, height: 850 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+
+  const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+  const read = async (path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
+  const step = { title: 'Boil the water', text: 'Big pot, salted.' };
+  const at = Date.now();
+  await put(`${HAT}/grocery-catalog/tn-garlic`, { id: 'tn-garlic', name: 'Garlic', defaultAisle: 4 });
+  await put(`${HAT}/meals/tn-meal`, { id: 'tn-meal', name: 'TN Pesto Pasta', minDaysBetween: 7, ingredients: [{ groceryItemId: 'tn-garlic', quantity: 1 }] });
+  await put(`fridge/${KEY}`, {
+    templates: { tn: { title: 'TN Pasta', days: 300 } },
+    timers: { pasta: { title: 'TN Pasta', expiryDate: inDays(300) }, pesto: { title: 'TN Pesto', expiryDate: inDays(20) }, flour: { title: 'TN Flour', expiryDate: inDays(200) } },
+    menuWanted: at,
+    menu: {
+      madeAt: at, madeFor: at, note: 'Plenty of pasta, short on fresh food.',
+      dinners: [
+        { id: 'd1', name: 'TN Pesto Pasta', kind: 'standby', minutes: 20, line: 'Any shape.', forCarrie: '', basics: ['salt'], uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }, { cardId: 'pesto', amount: 'the jar', packages: 1 }], steps: [step, { title: 'Drop the pasta', text: 'Stir once.', timer: { label: 'Pasta', minutes: 9 } }], finish: 'Bowls.' },
+        { id: 'd2', name: 'TN Pizza', kind: 'new', minutes: 70, line: 'From the flour.', forCarrie: 'Her half has no pepperoni.', basics: [], uses: [{ cardId: 'flour', amount: '4 cups', packages: 0.25 }], steps: [step, step], finish: 'Slices.' },
+        { id: 'd3', name: 'TN Lasagna', kind: 'standby', minutes: 75, line: 'Needs ricotta.', forCarrie: '', basics: [], uses: [{ cardId: 'gone', amount: '15 oz', packages: 1 }], steps: [step, step], finish: '' }
+      ],
+      buy: [{ name: 'Garlic', amount: '1 head', why: 'brings back aglio e olio' }, { name: 'TN Gnocchi', amount: '1 package', why: 'a new one to try' }]
+    }
+  });
+  await put(`${HAT}/fridgeKey`, JSON.stringify(KEY));
+
+  await page.reload();
+  const summary = page.getByTestId('tonight-summary');
+  await expect(summary.locator('.rv-summary__headline')).toHaveText('2 dinners in the house', { timeout: 15000 });
+  await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
+  const names = () => page.getByTestId('tonight-dinners').locator('.rv-dinner__name').allTextContents();
+  expect(await names()).toEqual(['TN Pesto Pasta', 'TN Pizza']);
+  await expect(page.locator('.rv-more summary')).toHaveText("1 more once you've shopped");
+
+  // How long is there?
+  await page.getByRole('button', { name: '30 min' }).click();
+  expect(await names()).toEqual(['TN Pesto Pasta']);
+  await page.getByRole('button', { name: '45+' }).click();
+  expect(await names(), 'a long night leads with the long dinner').toEqual(['TN Pizza', 'TN Pesto Pasta']);
+  await page.screenshot({ path: 'test-results/tonight.png' });
+
+  // The shopping list follows the menu by itself.
+  await expect.poll(async () => Object.values(await read(`${HAT}/shopping-list`) || {}).filter((row) => row.menuStamp === at).length, { timeout: 8000 }).toBe(2);
+  const catalog = Object.values(await read(`${HAT}/grocery-catalog`));
+  expect(catalog.find((food) => food.name === 'TN Gnocchi'), 'a new food joins the catalog').toBeTruthy();
+
+  // A dinner's own page, and the way to cook it.
+  await page.locator('.rv-dinner', { hasText: 'TN Pizza' }).click();
+  await expect(page.locator('.rv-carrie')).toContainText('Her half has no pepperoni.');
+  await expect(page.locator('.rv-steps li')).toHaveCount(2);
+  await expect(page.getByTestId('dinner-cook')).toHaveAttribute('href', `/cook/#/kitchen?cook=${encodeURIComponent(`menu-${at}-d2`)}`);
+  await page.screenshot({ path: 'test-results/dinner.png' });
+
+  // The four places.
+  await page.getByTestId('tab-likes').click();
+  await expect(page.getByTestId('likes-list')).toContainText('TN Pesto Pasta');
+  await page.getByTestId('tab-shopping').click();
+  await expect(page).toHaveURL(/#\/shopping-list/);
+  await page.getByTestId('tab-tonight').click();
+  await expect(page.getByTestId('tonight-summary')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await put(`${HAT}/fridgeKey`, 'null');
+  await put(`fridge/${KEY}`, 'null');
+});
+
+// On Matt's iPhone Duo, inside the iOS shell, the phone's side column is the
+// navigation: the same four places as bands, and no tab bar. The shell is
+// stood in for the way ~/code/tools/ios-shell/look.mjs does it (its mark in
+// the user agent, the column forced on, since a browser has no such inset).
+test('on the Duo the side column carries the four places and the tab bar goes', async ({ browser, request }) => {
+  const context = await browser.newContext({
+    viewport: { width: 466, height: 678 },
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 HouseShell/1'
+  });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__shellStatus = { bottom: 60, regions: [] };
+    const force = () => {
+      const root = document.documentElement;
+      root.classList.add('shell-column');
+      root.style.setProperty('--shell-column', '84px');
+      root.style.setProperty('--shell-status', '60px');
+    };
+    addEventListener('DOMContentLoaded', () => { force(); setInterval(force, 200); });
+  });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+
+  const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+  const step = { title: 'Boil the water', text: 'Big pot, salted.' };
+  const at = Date.now();
+  const key = 'duoduoduoduoduoduoduoduoduoduo12';
+  await put(`fridge/${key}`, {
+    templates: { tn: { title: 'DU Pasta', days: 300 } },
+    timers: { pasta: { title: 'DU Pasta', expiryDate: inDays(300) }, dogs: { title: 'DU Hot Dogs', expiryDate: inDays(9) } },
+    menuWanted: at,
+    menu: { madeAt: at, madeFor: at, note: 'A note from the kitchen.', buy: [], dinners: [
+      { id: 'd1', name: 'DU Pesto Pasta with Asparagus and Zucchini', kind: 'twist', minutes: 20, line: 'Cavatappi for rotini, with the asparagus cooked in the pasta water.', forCarrie: '', basics: [], uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }], steps: [step, step], finish: '' },
+      { id: 'd2', name: 'DU Hot Dogs', kind: 'standby', minutes: 15, line: 'Theirs.', forCarrie: 'Veggie dogs in their own skillet.', basics: [], uses: [{ cardId: 'dogs', amount: '3', packages: 0.4 }], steps: [step, step], finish: '' }
+    ] }
+  });
+  await put(`${HAT}/fridgeKey`, JSON.stringify(key));
+  await page.reload();
+  await expect(page.getByTestId('tonight-summary').locator('.rv-summary__headline')).toHaveText('2 dinners in the house', { timeout: 15000 });
+  await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
+
+  expect(await page.locator('.shell-band').allTextContents().then((all) => all.map((t) => t.trim()))).toEqual(['Tonight', 'Shopping', 'The house', 'What we like', 'Hats', 'Back']);
+  await expect(page.locator('.shell-band.is-on')).toHaveText('Tonight');
+  await expect(page.locator('.tabbar')).toBeHidden();
+  // The page keeps clear of the column, and nothing runs under it or off the side.
+  const fits = await page.evaluate(() => {
+    const column = document.querySelector('nav.shell-column').getBoundingClientRect();
+    const cards = [...document.querySelectorAll('.rv-dinner, .rv-summary, .rv-chips')].map((el) => el.getBoundingClientRect());
+    return { clear: cards.every((r) => r.right <= column.left + 1), wide: document.documentElement.scrollWidth > window.innerWidth };
+  });
+  expect(fits).toEqual({ clear: true, wide: false });
+  await page.screenshot({ path: 'test-results/duo-tonight.png' });
+
+  await page.locator('.shell-band', { hasText: 'What we like' }).click();
+  await expect(page.locator('.likes-screen')).toBeVisible();
+  await expect(page.locator('.shell-band.is-on')).toHaveText('What we like');
+
+  await put(`${HAT}/fridgeKey`, 'null');
+  await put(`fridge/${key}`, 'null');
+  await context.close();
+});

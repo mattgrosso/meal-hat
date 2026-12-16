@@ -44,3 +44,14 @@ html.native-shell.shell-column .shell-band--back {
   padding: 4px 0 calc(4px + env(safe-area-inset-bottom, 0px)); box-sizing: content-box;
 }
 html.native-shell.shell-column .shell-band--back:disabled { color: #6f8fb5; }
+
+/* The column carries the four places, so the bottom tab bar (and the room
+   kept for it) goes. */
+html.native-shell.shell-column .tabbar { display: none; }
+html.native-shell.shell-column .meal-hat.has-tabbar { padding-bottom: 0; }
+html.native-shell.shell-column .rv-body { padding-bottom: 2rem; }
+html.native-shell.shell-column .shell-band--tonight { --band: #ffd166; }
+html.native-shell.shell-column .shell-band--shopping { --band: #8fd694; }
+html.native-shell.shell-column .shell-band--house { --band: #7fd6e0; }
+html.native-shell.shell-column .shell-band--likes { --band: #ff9f6e; }
+html.native-shell.shell-column .meal-hat.has-tabbar .bug-report-trigger { bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }

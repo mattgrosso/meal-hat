@@ -1758,12 +1758,53 @@ The new shape, and where each piece lives:
     fixed ingredient lists (`store/runway.js`, deleted the same day): it
     demanded rotini for pesto pasta. Do not bring literal matching back.
 
-**To retire once the menu has held up for a few weeks** (not yet removed):
-the draw, the dated schedule as a plan, `shoppingPlan.js`'s meal rows (the
-list becomes the menu's "to buy" plus the regulars), Today's idea (the menu
-writes new dinners from the same house), and the kitchen wall's old rules.
+### The app was rebuilt around it (2.0.0, the same evening)
 
-Asked for and not built yet (2026-12-16): the Duo's side column reworked
-around this shape (Tonight, Shopping, Fridge, Meals); and notifications
-(shop soon for Matt, time to cook for Carrie, do a read-through for Matt),
-which need a push Lambda since Meal Hat sends none today.
+Matt: "Mealhat needs a full site redesign from the ground up to make it live
+in this new world ... the whole thing was built around a concept that we are
+more or less abandoning ... Nothing is sacred. Make the app serve that
+paradigm. Don't worry about anything that it used to do." (Checked first:
+none of the other thirteen hats has more than three meals or any activity;
+this household is the only user.)
+
+**Four places** (`utils/places.js`, one list): the phone's bottom tab bar
+(`TabBar.vue`) and the Duo's side column (`ShellColumn.vue`) both draw from
+it. `tests/unit/places.spec.js`, `tests/e2e/tonight.spec.js` (both shapes).
+
+1. **Tonight** (`/`, `Tonight.vue`): "N dinners in the house", how long is
+   there (Any, 15, 30, 45+; a long night leads with the long dinners), the
+   dinners the house can make, Claude's note, what would come back after a
+   shop, "Work the menu out again". It is also where the phone notices the
+   house changed and asks for a new menu, and where the menu's "to buy" is
+   put on the shopping list (`buyListWrites`: once per menu, safe to repeat,
+   last menu's unbought rows cleared, his own rows never touched).
+   `/dinner/:id` (`DinnerDetail.vue`) is one dinner: what it uses, how it
+   goes, and "Cook it", which opens the kitchen screens on that dinner
+   (`/cook/#/kitchen?cook=<id>`; they come back here when it is finished).
+2. **Shopping** (`/shopping-list`): the list as before inside (aisles, ticks,
+   regulars), now fed by the menu and not by a schedule.
+3. **The house** (`/fridge`): the fridge check, receipts, the cards. Unchanged.
+4. **What we like** (`/likes`, `Likes.vue`): the hat's meals as the taste
+   list, a tap from editing (`/add-meal/:id`), and what was tried off the
+   menu (kept, not for us).
+
+The tab bar sits UNDER every sheet and dialog (z-index 5): the fridge's
+add-food sheet has its Save button at the very bottom and the bar once
+covered it. The bug button rides above the bar.
+
+**Removed:** the home screen, the draw, the schedule and its "Made it"
+sheet, the meals screen with its "days before repeating" and Schedule
+button, their tours, the first menu card, and the end-to-end tests of all of
+them. `/draw-meals` and `/show-meals` redirect. Everything above this
+section that describes drawing, the schedule, "Checking a meal off" or
+"Putting a meal on the schedule by hand" describes code that is gone or no
+longer reached; the store still carries their actions (`applyDraw`,
+`scheduleMeal`, `generateShoppingListFromMeals`'s meal rows, the mirror
+feed, `spokenFor`, Today's idea) and they are the next thing to delete.
+The Magic Mirror's "next three meals" has nothing to show now except a
+dinner already cooked tonight; it wants a new feed from the menu.
+
+Asked for and not built yet (2026-12-16): notifications (shop soon for
+Matt, time to cook for Carrie, do a read-through for Matt), which need a
+push Lambda since Meal Hat sends none today; and the Duo checked on the
+phone itself (the column was only checked in a Duo-shaped test browser).

@@ -179,3 +179,55 @@ export function storedMenu (result, { wanted, now = Date.now() } = {}) {
   const menu = result?.menu || {};
   return { madeAt: now, madeFor: Number(wanted) || now, note: menu.note || '', dinners: menu.dinners || [], buy: menu.buy || [] };
 }
+
+const sameFood = (a, b) => String(a || '').trim().toLowerCase().replace(/e?s$/, '') === String(b || '').trim().toLowerCase().replace(/e?s$/, '');
+
+/**
+ * The menu's "to buy" as shopping-list writes (Matt: "tell me what to buy
+ * when I go shopping"). The list IS that now, plus whatever he adds himself:
+ *   - rows an EARLIER menu put there and he has not bought go (the house
+ *     changed; so did what is worth buying)
+ *   - each food on this menu's list gets a row, unless one is already
+ *     waiting for it (his own, or this menu's)
+ *   - a food the catalog does not know is added to it
+ * Returns { writes: { path: value|null }, added, removed }, paths relative
+ * to the hat. `newId()` makes ids. Rows are `source: 'manual'` (every reader
+ * of the list already knows that kind) marked with `menuStamp` and `fromMenu`.
+ */
+export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId }) {
+  const stamp = Number(menu?.madeAt) || 0;
+  const writes = {};
+  let added = 0;
+  let removed = 0;
+  const rows = Object.entries(shoppingList || {}).filter(([, row]) => row);
+  for (const [key, row] of rows) {
+    if (row.menuStamp && row.menuStamp !== stamp && !row.purchased) { writes[`shopping-list/${key}`] = null; removed += 1; }
+  }
+  const waiting = new Set(rows.filter(([key, row]) => !row.purchased && writes[`shopping-list/${key}`] !== null).map(([, row]) => row.groceryId));
+  const foods = list(catalog).filter((entry) => entry?.id && entry?.name);
+  for (const item of list(menu?.buy)) {
+    let entry = foods.find((food) => sameFood(food.name, item.name));
+    if (!entry) {
+      entry = { id: newId(), name: String(item.name).slice(0, 80), defaultUnits: '', defaultAisle: 0 };
+      writes[`grocery-catalog/${entry.id}`] = entry;
+      foods.push(entry);
+    }
+    if (waiting.has(entry.id)) continue;
+    waiting.add(entry.id);
+    const id = newId();
+    writes[`shopping-list/${id}`] = {
+      id,
+      groceryId: entry.id,
+      quantity: 1,
+      units: entry.defaultUnits || '',
+      aisle: entry.defaultAisle || 0,
+      location: entry.defaultLocation || null,
+      source: 'manual',
+      purchased: false,
+      menuStamp: stamp,
+      fromMenu: [item.amount, item.why].filter(Boolean).join(': ').slice(0, 200)
+    };
+    added += 1;
+  }
+  return { writes, added, removed };
+}

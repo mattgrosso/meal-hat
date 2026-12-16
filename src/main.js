@@ -6,6 +6,7 @@ import { setupSentry } from './sentry';
 // Only the Bootstrap partials this app uses — see the file for the list and
 // why each is there. Was bootstrap.min.css whole (221KB raw / 30KB gzipped).
 import "./assets/scss/bootstrap.scss";
+import "./assets/scss/revamp.css"; // the revamp's screens (Tonight, a dinner, What we like)
 import "./assets/scss/shell.css"; // only inside the iOS shell on Matt's Duo (every rule behind html.native-shell)
 import "bootstrap";
 // v-calendar is NOT registered globally any more. It was app.use()'d here, so

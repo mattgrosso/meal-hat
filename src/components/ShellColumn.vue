@@ -24,13 +24,13 @@
 // always in the same spot, with Back last. The column starts below the
 // phone's status items wherever they reach (--shell-status, measured by the
 // shell: a live activity pushes them down).
+// The same four places as the phone's tab bar (utils/places.js), then the
+// hats screen (sharing, switching), with Back last.
+import { PLACES, placeFor } from '@/utils/places.js';
+
 const BANDS = [
-  { id: 'home', label: 'Home', to: '/', paths: ['/'] },
-  { id: 'draw', label: 'Draw', to: '/draw-meals', paths: ['/draw-meals'] },
-  { id: 'meals', label: 'Meals', to: '/show-meals', paths: ['/show-meals', '/add-meal'] },
-  { id: 'list', label: 'Shopping', to: '/shopping-list', paths: ['/shopping-list', '/add-groceries'] },
-  { id: 'fridge', label: 'Fridge', to: '/fridge', paths: ['/fridge'] },
-  { id: 'hats', label: 'Hats', to: '/meal-hats', paths: ['/meal-hats'] }
+  ...PLACES.map((place) => ({ id: place.id, label: place.label, to: place.to })),
+  { id: 'hats', label: 'Hats', to: '/meal-hats' }
 ];
 
 export default {
@@ -40,7 +40,8 @@ export default {
       return this.$route?.path || '/';
     },
     bands () {
-      return BANDS.map((band) => ({ ...band, on: band.paths.some((p) => (p === '/' ? this.path === '/' : this.path.startsWith(p))) }));
+      const here = placeFor(this.path) || (this.path.startsWith('/meal-hats') ? 'hats' : null);
+      return BANDS.map((band) => ({ ...band, on: band.id === here }));
     }
   },
   methods: {

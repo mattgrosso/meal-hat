@@ -119,7 +119,7 @@ async function setupAuthAndDisableTutorial (page) {
 
   // Navigate to app
   await page.goto('/');
-  await page.waitForSelector('text=Meal Hat', { timeout: 15000 });
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
 
   // Force close any tutorial that might still appear
   await dismissTutorialIfPresent(page);

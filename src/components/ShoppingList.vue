@@ -44,7 +44,7 @@
                ticks and hand-added rows are never touched. -->
           <p class="planned-line small text-muted mb-2">
             <template v-if="planning">Working out the list…</template>
-            <template v-else-if="plannedAtLabel">Worked out at {{ plannedAtLabel }} from the schedule and the kitchen ·
+            <template v-else-if="plannedAtLabel">Worked out at {{ plannedAtLabel }} from the menu and the kitchen ·
               <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="planList">Refresh</button>
             </template>
             <!-- The reader's check of the list against the fridge

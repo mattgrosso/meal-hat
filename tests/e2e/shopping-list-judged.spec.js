@@ -41,7 +41,7 @@ test('the reader\'s verdicts decide the list, once', async ({ page, request }) =
   await page.setViewportSize({ width: 402, height: 874 });
   await setupAuthAndDisableTutorial(page);
   await navigateDirectly(page, '/');
-  await page.waitForSelector('.drawn-meals-schedule', { timeout: 15000 });
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
   // Only this spec lets the list ask the reader (see refreshListJudgement).
   await page.evaluate(() => localStorage.setItem('e2e.listJudgement', '1'));
 

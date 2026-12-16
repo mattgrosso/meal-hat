@@ -1,5 +1,5 @@
 <template>
-  <div class="meal-hat">
+  <div class="meal-hat" :class="{ 'has-tabbar': showTabs }">
     <!-- The pinned strip at the top of the screen; see .top-strip below. -->
     <div class="top-strip"></div>
     <router-view @showToast="showToast"></router-view>
@@ -7,6 +7,9 @@
     <BugResolutionNotice/>
     <!-- Only inside the iOS shell on the Duo: the phone's column is the navigation. -->
     <ShellColumn v-if="inShell && $store.state.userEmail && !['/login', '/native-signin'].includes($route.path)"/>
+    <!-- Everywhere else on a phone: the four places along the bottom. Not on
+         the wall, not signed out, and not where the Duo's column has them. -->
+    <TabBar v-if="showTabs"/>
     <div class="toast" role="alert" aria-live="assertive" aria-atomic="true" id="myToast">
       <div class="toast-body">
         {{toastMessage}}
@@ -20,6 +23,7 @@ import { Toast } from 'bootstrap';
 import BugReportButton from '@/components/BugReportButton.vue';
 import BugResolutionNotice from '@/components/BugResolutionNotice.vue';
 import ShellColumn from '@/components/ShellColumn.vue';
+import TabBar from '@/components/TabBar.vue';
 import { isNativeShell, onNativeForeground } from '@/utils/houseShell.js';
 import { flushStashedBugReports } from '@/utils/bugReports.js';
 import {
@@ -65,7 +69,14 @@ export default {
   components: {
     BugReportButton,
     BugResolutionNotice,
-    ShellColumn
+    ShellColumn,
+    TabBar
+  },
+  computed: {
+    // Signed in, on a phone screen. (The wall is never signed in as a person.)
+    showTabs () {
+      return Boolean(this.$store.state.userEmail) && !['/login', '/native-signin'].includes(this.$route.path) && !isWallDisplay();
+    }
   },
   data () {
     return {

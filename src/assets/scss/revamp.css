@@ -1,0 +1,63 @@
+/* The screens of the revamp (Tonight, a dinner, What we like): one small
+   sheet they share. Same navy and Mulish as the rest of the app; type a
+   little bigger, since half of this is read in a kitchen. Everything is
+   prefixed rv- so nothing here reaches the older screens. */
+.rv-body { padding: 1rem 1rem 6.5rem; text-align: left; max-width: 44rem; margin: 0 auto; }
+.rv-card { border: 2px solid #dee2e6; border-radius: 0.75rem; padding: 1rem; margin-bottom: 1rem; }
+.rv-card--warn { border-color: #b7791f; }
+.rv-title { font-size: 1.25rem; font-weight: 800; margin: 0 0 0.5rem; }
+.rv-lead { font-size: 1.05rem; margin: 0 0 1rem; }
+.rv-muted { color: #4a5560; }
+.rv-label { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #4a5560; margin: 1.4rem 0 0.4rem; }
+
+.rv-summary { display: flex; align-items: center; gap: 0.9rem; padding: 0.8rem 0.9rem; border: 2px solid #dee2e6; border-radius: 0.75rem; margin-bottom: 0.9rem; }
+.rv-summary--good { border-color: #2f7d4f; }
+.rv-summary--soon { border-color: #b7791f; }
+.rv-summary--now { border-color: #b02a37; }
+.rv-summary__count { flex: 0 0 auto; min-width: 2.8rem; font-size: 2.8rem; font-weight: 800; line-height: 1; text-align: center; }
+.rv-summary--good .rv-summary__count { color: #2f7d4f; }
+.rv-summary--soon .rv-summary__count { color: #8a5a12; }
+.rv-summary--now .rv-summary__count { color: #b02a37; }
+.rv-summary__words { display: flex; flex-direction: column; min-width: 0; }
+.rv-summary__headline { font-size: 1.15rem; font-weight: 800; overflow-wrap: anywhere; }
+.rv-summary__sub { color: #4a5560; overflow-wrap: anywhere; }
+.rv-problem { color: #b02a37; }
+
+.rv-chips { display: flex; gap: 0.5rem; margin-bottom: 0.9rem; }
+.rv-chip { flex: 1 1 0; min-height: 44px; padding: 0.3rem 0.2rem; border: 2px solid #274c77; border-radius: 999px; background: #fff; color: #274c77; font: inherit; font-weight: 700; font-size: 0.92rem; -webkit-tap-highlight-color: transparent; }
+.rv-chip.is-on { background: #274c77; color: #fff; }
+.rv-chip:active { filter: brightness(0.92); }
+
+.rv-dinners { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.rv-dinner { display: flex; align-items: center; gap: 0.75rem; padding: 0.8rem 0.9rem; border: 2px solid #dee2e6; border-radius: 0.75rem; color: inherit; text-decoration: none; min-height: 64px; }
+.rv-dinner:active { border-color: #274c77; background: #f3f6fa; }
+.rv-dinner__main { flex: 1; min-width: 0; }
+.rv-dinner__name { font-size: 1.15rem; font-weight: 800; overflow-wrap: anywhere; }
+.rv-dinner__line { display: block; color: #4a5560; overflow-wrap: anywhere; }
+.rv-dinner__min { flex: 0 0 auto; font-size: 1.5rem; font-weight: 800; color: #274c77; text-align: right; line-height: 1; }
+.rv-dinner__min small { display: block; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; }
+.rv-tag { display: inline-block; margin-left: 0.5rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: #e3efe0; color: #1f5e36; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: middle; }
+.rv-tag--no { background: #f6dfe1; color: #8a1f2a; }
+
+.rv-empty, .rv-note { margin: 1rem 0 0; color: #4a5560; }
+.rv-note { padding: 0.8rem 0.9rem; background: #f3f6fa; border-radius: 0.75rem; color: #212529; }
+.rv-more { margin-top: 1rem; }
+.rv-more summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; color: #274c77; cursor: pointer; }
+.rv-plain { list-style: none; margin: 0; padding: 0; }
+.rv-plain li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid #eef0f2; overflow-wrap: anywhere; }
+.rv-plain li .rv-muted { flex: 0 0 auto; max-width: 55%; text-align: right; }
+.rv-foot { margin: 1.2rem 0 0; }
+.rv-link { border: 0; background: transparent; padding: 0.5rem 0; min-height: 44px; color: #274c77; text-decoration: underline; font: inherit; }
+
+.rv-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem; margin: 0 0 0.6rem; }
+.rv-facts__min { font-size: 1.6rem; font-weight: 800; color: #274c77; }
+.rv-carrie { padding: 0.7rem 0.9rem; background: #e3efe0; border-radius: 0.75rem; }
+.rv-cook { margin: 0.4rem 0 0.2rem; font-weight: 800; }
+.rv-steps { margin: 0; padding-left: 1.3rem; }
+.rv-steps li { padding: 0.35rem 0; }
+
+/* Room for the tab bar under every older screen too. */
+.meal-hat.has-tabbar { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+
+/* The bug button sits above the tab bar, not on the Tonight tab. */
+.meal-hat.has-tabbar .bug-report-trigger { bottom: calc(56px + 0.75rem + env(safe-area-inset-bottom, 0px)); }

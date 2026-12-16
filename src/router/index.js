@@ -11,10 +11,10 @@ import store from '@/store';
 // chunk fetch is a poor thing to depend on at that moment.
 import Login from '@/components/Login.vue';
 
-const Home = () => import(/* webpackChunkName: "home" */ '@/components/Home.vue');
+const Tonight = () => import('@/components/Tonight.vue');
+const DinnerDetail = () => import('@/components/DinnerDetail.vue');
+const Likes = () => import('@/components/Likes.vue');
 const AddMeal = () => import(/* webpackChunkName: "add-meal" */ '@/components/AddMeal.vue');
-const DrawMeals = () => import(/* webpackChunkName: "draw-meals" */ '@/components/DrawMeals.vue');
-const ShowMeals = () => import(/* webpackChunkName: "show-meals" */ '@/components/ShowMeals.vue');
 const ShoppingList = () => import(/* webpackChunkName: "shopping-list" */ '@/components/ShoppingList.vue');
 const MealHats = () => import(/* webpackChunkName: "meal-hats" */ '@/components/MealHats.vue');
 const Fridge = () => import(/* webpackChunkName: "fridge" */ '@/components/Fridge.vue');
@@ -54,9 +54,23 @@ const routes = [
     meta: { requiresLogin: false },
   },
   {
+    // The revamp (2026-12-16): home is what can be cooked tonight.
     path: '/',
     name: 'Home',
-    component: Home,
+    component: Tonight,
+    meta: { requiresLogin: true }
+  },
+  {
+    path: '/dinner/:id',
+    name: 'Dinner',
+    component: DinnerDetail,
+    props: true,
+    meta: { requiresLogin: true }
+  },
+  {
+    path: '/likes',
+    name: 'Likes',
+    component: Likes,
     meta: { requiresLogin: true }
   },
   {
@@ -65,16 +79,9 @@ const routes = [
     component: AddMeal,
     meta: { requiresLogin: true }
   },
-  {
-    path: '/draw-meals',
-    component: DrawMeals,
-    meta: { requiresLogin: true }
-  },
-  {
-    path: '/show-meals',
-    component: ShowMeals,
-    meta: { requiresLogin: true }
-  },
+  // The draw and the schedule are gone; old links land somewhere sensible.
+  { path: '/draw-meals', redirect: '/' },
+  { path: '/show-meals', redirect: '/likes' },
   {
     path: '/add-groceries',
     redirect: '/shopping-list'

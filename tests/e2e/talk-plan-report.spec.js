@@ -19,7 +19,7 @@ test('a plan report gives reasons, and a card it left alone can be taken off', a
   await page.setViewportSize({ width: 402, height: 850 });
   await setupAuthAndDisableTutorial(page);
   await navigateDirectly(page, '/');
-  await page.waitForSelector('.drawn-meals-schedule', { timeout: 15000 });
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
 
   const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
   const get = async (path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
