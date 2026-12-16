@@ -1695,3 +1695,46 @@ scripts/ios.sh phone` installs. Web deploys reach the installed app on their own
 - **Not screenshotted signed in** (2026-12-10): the E2E sign-in needs the emulators, so
   only the sign-in screen was checked in a Duo-sized browser
   (`node ~/code/tools/ios-shell/look.mjs <dir> http://localhost:4173/#/` against `vite preview`).
+
+## The revamp (2026-12-16)
+
+Matt: Meal Hat "hasn't been working all that well for a few months ... we end
+up eating the same 4 or 5 meals all the time because the things we have in
+the hat that are a bit more time consuming don't ever get picked", and: "I
+want you to think of this as a revamp of meal hat. Not a new app", with "full
+reign to change the meal hat app to make all of this work." He plans, shops
+and reads out the pantry; Carrie cooks, usually with 15 to 30 minutes.
+
+The new shape, and where each piece lives:
+
+- **The kitchen wall tells Carrie what to cook, by how long she has, and
+  walks her through it.** Screens in `~/code/enjoy-cooking/src/kitchen`
+  (served here at `/cook/#/kitchen`; its CLAUDE.md, "The kitchen wall", is the
+  guide), on the wall tablet inside our own Android app (`~/code/kitchen-wall`)
+  with this repo's fridge wall as its second page. This supersedes the
+  2026-10-11 "no meals on the wall".
+- **The schedule is a pool.** The day on a drawn row is when its food was
+  planned for, not a rule about when to cook it; the wall offers every drawn
+  meal not yet made, and cooking one moves its row to today.
+- **Home leads with the two things to know** (`Home.vue`): "Tonight's dinner"
+  (a link to those kitchen screens, for whoever is cooking, on any phone) and
+  the **runway** (`RunwayCard.vue`, `store/runway.js`, pure): how many of the
+  hat's meals the house can make, one after another, spending each food in
+  its own measure through `packageSize` (a 4-cup bag covers two 2-cup meals;
+  Matt: "A single package of mozzarella will last for several meals"), the
+  day to shop by (the day after the last covered dinner), the meals one food
+  short, and the regulars about to run out. Regulars are listed and never
+  move the shop day: the first version let them, and one box of crackers made
+  every runway say "shop today". A regular the arithmetic says ran out while
+  the fridge holds some is not listed. `tests/unit/runway.spec.js`,
+  `tests/e2e/runway.spec.js`. The household server (`~/code/apps-mcp`,
+  `mealhat_runway`) bundles the same file, so "what's my runway" by voice is
+  the same sum.
+
+Asked for and not built yet (2026-12-16): the Duo's side column reworked
+around this shape (Tonight, Shopping with the runway, Fridge, Meals);
+notifications (shop soon for Matt, time to cook for Carrie, do a read-through
+for Matt), which need a push Lambda since Meal Hat sends none today; and the
+wall's "Finished" taking the cooked meal's food out of the fridge the way
+"Made it" does (`planMealConsumption`, `cookedUpdates`), without which the
+runway overcounts after a dinner cooked from the wall.

@@ -23,6 +23,14 @@
           </button>
         </div>
       </div>
+      <!-- The revamp (2026-12-16): the two things to know at a glance come
+           first. What is for dinner tonight (the kitchen screens, the same
+           ones the wall tablet shows, for whoever is cooking), and how long
+           before the next shop. Both need the fridge. -->
+      <a v-if="hasFridge" href="/cook/#/kitchen" class="btn btn-primary btn-lg w-100 mb-3 tonight-link" data-testid="tonight-link">
+        Tonight's dinner
+      </a>
+      <RunwayCard v-if="hasFridge"/>
       <div class="btn-group" role="group" aria-label="Button group with nested dropdown">
         <router-link
           to="/add-meal"
@@ -95,12 +103,14 @@
 // visits never press.
 import Header from '@/components/Header.vue';
 import DrawnMealSchedule from '@/components/DrawnMealSchedule.vue';
+import RunwayCard from '@/components/RunwayCard.vue';
 
 export default {
   name: 'Home',
   components: {
     Header,
-    DrawnMealSchedule
+    DrawnMealSchedule,
+    RunwayCard
   },
   watch: {
     showTutorial (newVal) {
