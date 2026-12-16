@@ -1,0 +1,181 @@
+// The menu: every dinner the house can make right now, written by Claude
+// after each fridge check and receipt (aws-lambda/menu.js has the why, in
+// Matt's words). This file is everything the apps do with it that is plain
+// arithmetic, and it is pure: the phone, the kitchen wall
+// (~/code/enjoy-cooking/src/kitchen imports this very file) and the household
+// server all read the menu the same way.
+//
+//   fridge/<key>/menu        { madeAt, madeFor, note, dinners: [...], buy: [...] }
+//   fridge/<key>/menuWanted  a time: "the house changed, the menu is stale"
+//   fridge/<key>/menuJob     { startedAt, by }: someone is already asking
+//
+// A dinner says which CARDS it draws on and how much of each
+// (`uses: [{ cardId, amount, packages }]`). So "can this be made tonight",
+// "how many dinners are in the house" and "what does cooking it use up" are
+// sums over the fridge's cards as they stand NOW. The menu does not have to
+// be rewritten when a dinner is cooked: the cards change and the sums follow.
+
+const DAY = 86400000;
+const list = (node) => (Array.isArray(node) ? node : Object.values(node || {})).filter(Boolean);
+const iso = (date) => {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+const toDay = (value) => {
+  if (!value) return null;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  const n = Number(value);
+  const at = new Date(Number.isFinite(n) ? (n < 1e11 ? n * 1000 : n) : value);
+  return Number.isNaN(at.getTime()) ? null : iso(at);
+};
+
+/** Is this card food that is in the house? Live, or read out as still here since its date passed. */
+export function cardIsHere (timer, now = new Date()) {
+  if (!timer || !timer.title) return false;
+  const expiry = new Date(timer.expiryDate).getTime();
+  if (Number.isNaN(expiry)) return false;
+  if (expiry > now.getTime()) return true;
+  const seen = new Date(timer.seenAt).getTime();
+  return !Number.isNaN(seen) && seen >= expiry;
+}
+
+/** How many packages each card holds now: { cardId: count }. */
+export function cardCounts (timers = {}, now = new Date()) {
+  const out = {};
+  for (const [id, timer] of Object.entries(timers || {})) {
+    if (cardIsHere(timer, now)) out[id] = Number(timer.quantity) > 0 ? Number(timer.quantity) : 1;
+  }
+  return out;
+}
+
+const norm = (name) => String(name || '').trim().toLowerCase();
+
+/**
+ * What Claude is sent. `timers` are the fridge's cards by id; `meals` the
+ * hat; `recipes` the weeknight recipes (for their minutes); `log`, `tried`,
+ * `passes` and `missing` are the kitchen's own records (<hat>/cooking/kitchen).
+ */
+export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = {}, log = {}, tried = {}, passes = {}, missing = {}, now = new Date() } = {}) {
+  const today = iso(now);
+  const byName = new Map(list(catalog).filter((entry) => entry?.name).map((entry) => [norm(entry.name), entry]));
+  const inventory = Object.entries(timers || {})
+    .filter(([id, timer]) => id.length <= 40 && cardIsHere(timer, now))
+    .map(([id, timer]) => {
+      const entry = byName.get(norm(timer.title));
+      const card = { id, title: String(timer.title).slice(0, 80), quantity: Number(timer.quantity) > 0 ? Number(timer.quantity) : 1 };
+      // What one package holds, in the unit their own meals use: it is what lets "2 cups" become half a bag.
+      if (entry && Number(entry.packageSize) > 0 && entry.defaultUnits) card.unit = `${entry.packageSize} ${entry.defaultUnits}`.slice(0, 40);
+      if (timer.shelfStable) card.pantry = true;
+      else if (timer.seenAt) card.seen = toDay(timer.seenAt);
+      else card.daysLeft = Math.floor((new Date(timer.expiryDate).getTime() - now.getTime()) / DAY);
+      return card;
+    })
+    .slice(0, 400);
+
+  const lastHad = {};
+  const note = (mealId, day) => { if (mealId && day && day <= today && (!lastHad[mealId] || day > lastHad[mealId])) lastHad[mealId] = day; };
+  for (const meal of list(meals)) note(meal.id, toDay(meal.lastCooked) || toDay(meal.lastDrawn));
+  for (const entry of list(log)) note(entry.mealId, toDay(entry.date));
+
+  const hat = list(meals).filter((meal) => meal?.name).map((meal) => {
+    const out = {
+      name: String(meal.name).slice(0, 80),
+      ingredients: list(meal.ingredients).map((i) => {
+        const entry = catalog[i.groceryItemId];
+        return entry?.name ? { name: entry.name, quantity: i.quantity ?? '', units: entry.defaultUnits || '' } : null;
+      }).filter(Boolean)
+    };
+    if (recipes[meal.id]?.minutes) out.minutes = recipes[meal.id].minutes;
+    if (lastHad[meal.id]) out.lastHad = lastHad[meal.id];
+    return out;
+  }).slice(0, 80);
+
+  const since = iso(new Date(now.getTime() - 21 * DAY));
+  const line = (text) => String(text).slice(0, 300);
+  const recent = list(log).filter((entry) => entry.name && toDay(entry.date) >= since)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .map((entry) => line(`${toDay(entry.date)}: ${entry.name}${entry.tookMinutes ? ` (took ${entry.tookMinutes} minutes)` : ''}`)).slice(0, 30);
+  const keepers = list(tried).filter((t) => t.verdict === 'again' && t.name).map((t) => line(t.name)).slice(0, 30);
+  const passed = {};
+  for (const pass of list(passes)) if (pass.name && toDay(pass.date) >= since) passed[pass.name] = (passed[pass.name] || 0) + 1;
+  const declined = [
+    ...list(tried).filter((t) => t.verdict === 'no' && t.name).map((t) => line(`${t.name}: tried it, not for them`)),
+    ...Object.entries(passed).filter(([, times]) => times >= 2).map(([name, times]) => line(`${name}: passed on ${times} times lately`))
+  ].slice(0, 40);
+  const notThere = list(missing).filter((m) => m.food && toDay(m.date) >= since)
+    .map((m) => line(`${toDay(m.date)}: no ${m.food}${m.dinner ? ` (for ${m.dinner})` : ''}`)).slice(0, 30);
+
+  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, today } };
+}
+
+/** Can this dinner be made from the cards as they stand? Also what it lacks. A card within 15% of the amount counts: "about half a bag" is not a measurement. */
+export function dinnerStatus (dinner, counts = {}) {
+  const lacking = list(dinner?.uses).filter((use) => (counts[use.cardId] || 0) + 1e-6 < use.packages * 0.85);
+  return { canMake: lacking.length === 0 && list(dinner?.uses).length > 0, lacking: lacking.map((use) => use.cardId) };
+}
+
+/**
+ * The menu against the house as it is now:
+ *   dinners:  every menu dinner with `canMake`
+ *   together: how many can be made one after another, each using up its
+ *             share (the count the home screen shows: "dinners in the house")
+ */
+export function menuNow (menu, timers = {}, now = new Date()) {
+  const counts = cardCounts(timers, now);
+  const dinners = list(menu?.dinners).map((dinner) => ({ ...dinner, ...dinnerStatus(dinner, counts) }));
+  const left = { ...counts };
+  let together = 0;
+  const inOrder = [];
+  for (const dinner of dinners) {
+    if (!dinnerStatus(dinner, left).canMake) continue;
+    for (const use of dinner.uses) left[use.cardId] = Math.max(0, (left[use.cardId] || 0) - use.packages);
+    together += 1;
+    inOrder.push(dinner.name);
+  }
+  return { dinners, together, inOrder };
+}
+
+/**
+ * What cooking a dinner takes out of the fridge: a patch for
+ * `fridge/<key>/timers` ({ '<id>/quantity': n } or { '<id>': null } when a
+ * card is used up), and the same in words. Never below zero; a card already
+ * gone is skipped.
+ */
+export function cookedPatch (dinner, timers = {}, now = new Date()) {
+  const counts = cardCounts(timers, now);
+  const patch = {};
+  const used = [];
+  for (const use of list(dinner?.uses)) {
+    const have = counts[use.cardId];
+    if (have === undefined) continue;
+    const left = Math.round((have - use.packages) * 100) / 100;
+    const title = timers[use.cardId].title;
+    if (left <= 0.05) { patch[use.cardId] = null; used.push({ title, amount: use.amount, left: 0 }); } else { patch[`${use.cardId}/quantity`] = left; used.push({ title, amount: use.amount, left }); }
+  }
+  return { patch, used };
+}
+
+/** Is the menu behind the house? (No menu, or the house changed after it was made for.) */
+export function menuIsStale (menu, wanted) {
+  if (!menu || !Array.isArray(menu.dinners)) return true;
+  return Number(wanted) > Number(menu.madeFor || 0);
+}
+
+/**
+ * Has the house stopped changing? A receipt flags the menu once per item, so
+ * asking on the first flag would write a menu from half a shop and then
+ * another one. The flag has to be this old before anyone asks.
+ */
+export const SETTLE_MS = 90 * 1000;
+export const hasSettled = (wanted, now = Date.now()) => now - Number(wanted || 0) >= SETTLE_MS;
+
+/** Is somebody already asking? A marker older than `staleMs` is a request that died. */
+export function jobIsLive (job, now = Date.now(), staleMs = 6 * 60 * 1000) {
+  return Boolean(job?.startedAt) && now - Number(job.startedAt) < staleMs;
+}
+
+/** The answer from the service, as it is stored. */
+export function storedMenu (result, { wanted, now = Date.now() } = {}) {
+  const menu = result?.menu || {};
+  return { madeAt: now, madeFor: Number(wanted) || now, note: menu.note || '', dinners: menu.dinners || [], buy: menu.buy || [] };
+}

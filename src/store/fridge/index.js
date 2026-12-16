@@ -398,6 +398,9 @@ export default {
       const plan = named
         ? topUpPlan({ ...timer, title: named.title }, { [cardId]: named })
         : topUpPlan(timer, state.timers)
+      // Food came in (a receipt, mostly): the menu is behind. Flagged here,
+      // for each item; whoever rewrites it waits for the flag to settle.
+      if (source === 'scan' || source === 'receipt') dispatch('wantMenu')
       if (!plan) return dispatch('addTimer', { ...timer, source })
       try {
         await update(ref(db, `${timersPath(state.fridgeKey)}/${plan.id}`), {
@@ -658,7 +661,22 @@ export default {
         else failed += 1
       }
 
+      // The house has just been described afresh: the menu (what can be
+      // cooked from it, and what to buy) is behind until it is rewritten.
+      await dispatch('wantMenu')
       return { added, removed, failed }
+    },
+
+    // "The house changed; the menu is stale." Whichever screen is looking
+    // next (the phone's home card, the kitchen wall) asks Claude for a new
+    // one (store/menu.js, components/MenuCard.vue).
+    async wantMenu ({ state }) {
+      if (!state.fridgeKey) return
+      try {
+        await set(ref(db, `fridge/${state.fridgeKey}/menuWanted`), Date.now())
+      } catch (error) {
+        console.warn('Could not flag the menu as stale:', error)
+      }
     },
 
     // Bring the catalog and the fridge's templates back into agreement.

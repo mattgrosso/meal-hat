@@ -1,0 +1,255 @@
+// THE MENU (2026-12-16). Matt, after a day of rebuilding the kitchen wall on
+// top of the hat's fixed ingredient lists:
+//
+//   "it's not being very clever with the requirements. Pesto pasta in our
+//    meals says that it need farfalle or rotini but that's not really a hard
+//    requirement. Similarly, ham isn't a hard requirement for grilled cheese.
+//    None of our recipes should be seen as locked. I want to hand total
+//    control of our meals over to Claude and have you derive meals based on
+//    what we have. The existing meals are a good starting point of what we
+//    like and how we make them but they are not rigid, use some good sense."
+//
+//   "I want to tell Claude what we like to eat (the existing meals from the
+//    hat). I want to keep Claude apprised of what we have in the kitchen ...
+//    I want Claude to determine what meals we can make from the food we have.
+//    I want Claude to add new meals to the rotation and tell me what to buy
+//    when I go shopping. I want Claude to help Carrie cook the meals."
+//
+// So this is one read, asked after every fridge check and receipt: the house
+// (every card, with its count), what they like (the hat's meals, as taste and
+// method), what they have eaten lately and said about it. Back comes THE
+// MENU: every dinner that can be made right now, each with what it takes out
+// of which card and the steps the kitchen wall walks through, and what to
+// buy. A fourth kind of `pantry` job (pantry.js dispatches here).
+//
+// What is not taken on trust (`checkMenu`): a dinner may only draw on cards
+// that exist, for amounts above zero; one that does not is dropped, never
+// repaired. How many dinners the house holds is then worked out by code from
+// those amounts (src/store/menu.js), so it stays true as dinners are cooked
+// without asking again.
+
+const MODEL = 'claude-opus-5-5';
+const MAX_CARDS = 400;
+const MAX_MEALS = 80;
+const MAX_NOTES = 60;
+const MAX_DINNERS = 14;
+
+const short = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max;
+const isList = (value, max) => Array.isArray(value) && value.length <= max;
+
+const menuRequestError = (pantry) => {
+  const bad = (error) => ({ status: 400, error });
+  if (!isList(pantry.inventory, MAX_CARDS) || !pantry.inventory.every((c) => c && short(c.id, 40) && short(c.title, 80))) return bad('inventory must be a short list of cards');
+  if (pantry.inventory.length < 5) return bad('There is too little in the house to plan dinners from. Do a fridge check first.');
+  if (!isList(pantry.meals || [], MAX_MEALS)) return bad('meals must be a short list');
+  for (const field of ['recent', 'keepers', 'declined', 'missing']) {
+    if (!isList(pantry[field] || [], MAX_NOTES) || !(pantry[field] || []).every((line) => short(line, 300))) return bad(`${field} must be a short list of short lines`);
+  }
+  if (pantry.household !== undefined && !short(pantry.household, 1500)) return bad('household must be a short description');
+  return null;
+};
+
+const MENU_SCHEMA = {
+  type: 'object',
+  properties: {
+    note: { type: 'string', description: 'Two or three plain sentences to the person who shops: what the house can do right now and what is running thin.' },
+    dinners: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'What they would call it. A standby keeps its own name.' },
+          kind: { type: 'string', enum: ['standby', 'twist', 'new'], description: 'standby: one of their meals as they make it (with sensible swaps). twist: one of their meals with a real change or a side added. new: not one of theirs.' },
+          basedOn: { type: 'string', description: 'The name of the meal of theirs it comes from, exactly as given. Empty for a new one.' },
+          minutes: { type: 'integer', description: 'Honest minutes from walking in to food on the table, waits included.' },
+          line: { type: 'string', description: 'One short sentence: what it is, and for a twist or a swap, what is different tonight.' },
+          uses: {
+            type: 'array',
+            description: 'Every food from the house this dinner takes, each tied to its card.',
+            items: {
+              type: 'object',
+              properties: {
+                cardId: { type: 'string', description: 'The id in square brackets of the card it comes from.' },
+                amount: { type: 'string', description: 'How much, as a cook would say it: "1 lb", "2 cups shredded", "half the bag".' },
+                packages: { type: 'number', description: 'That amount as a fraction of ONE package on the card: 1 for a whole box, 0.5 for half a bag, 2 for two packs. Must not exceed the card\'s count.' }
+              },
+              required: ['cardId', 'amount', 'packages'],
+              additionalProperties: false
+            }
+          },
+          basics: { type: 'array', items: { type: 'string' }, description: 'Assumed basics it uses that are not cards: salt, pepper, water, dried spices.' },
+          forCarrie: { type: 'string', description: 'If the dinner has meat: how her meat-free portion is made. Empty otherwise.' },
+          steps: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', description: 'At most 34 characters, readable from across a kitchen: "Boil the water".' },
+                text: { type: 'string', description: 'One or two plain sentences, at most 240 characters: exactly what to do, with heat and what to look for.' },
+                timerLabel: { type: 'string', description: 'If this step ends by starting a clock: what is timed, one to three words ("Pasta", "Oven"). Empty otherwise.' },
+                timerMinutes: { type: 'number', description: 'Minutes on that clock, or 0 for none.' }
+              },
+              required: ['title', 'text', 'timerLabel', 'timerMinutes'],
+              additionalProperties: false
+            }
+          },
+          finish: { type: 'string', description: 'One line for the table: how to serve it.' }
+        },
+        required: ['name', 'kind', 'basedOn', 'minutes', 'line', 'uses', 'basics', 'forCarrie', 'steps', 'finish'],
+        additionalProperties: false
+      }
+    },
+    buy: {
+      type: 'array',
+      description: 'What to buy at the next shop, most useful first.',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'The food, as it would be written on a shopping list.' },
+          amount: { type: 'string', description: 'How much to buy: "1 lb", "2 cans", "1 bunch".' },
+          why: { type: 'string', description: 'A few words: which dinners it brings back or makes possible, or "out of it".' }
+        },
+        required: ['name', 'amount', 'why'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['note', 'dinners', 'buy'],
+  additionalProperties: false
+};
+
+const HOUSEHOLD = `Three people eat dinner. Matt plans, shops and keeps this record of the kitchen. Carrie cooks, and most nights she has 15 to 30 minutes. Carrie is vegetarian, so when a dinner has meat she needs a meat-free portion made beside it (they keep veggie patties, veggie dogs and the like for this). They eat simply and like what they like; they also want more variety than they have been getting.`;
+
+const cardLine = (c) => {
+  const bits = [`count ${Number(c.quantity) > 0 ? c.quantity : 1}`];
+  if (c.unit) bits.push(`one package is ${c.unit}`);
+  if (c.pantry) bits.push('keeps for months');
+  else if (Number.isFinite(c.daysLeft) && !c.seen) bits.push(c.daysLeft < 0 ? 'past its date' : `${c.daysLeft} days left`);
+  return `[${c.id}] ${c.title} (${bits.join('; ')})`;
+};
+
+const mealLine = (m) => {
+  const foods = (m.ingredients || []).map((i) => `${i.quantity ?? ''} ${i.units || ''} ${i.name}`.replace(/\s+/g, ' ').trim()).filter(Boolean).join(', ');
+  const bits = [foods || 'no ingredients recorded'];
+  if (m.minutes) bits.push(`about ${m.minutes} minutes`);
+  if (m.lastHad) bits.push(`last had ${m.lastHad}`);
+  return `- ${m.name}: ${bits.join('; ')}`;
+};
+
+const section = (title, lines) => (lines && lines.length ? `\n${title}\n${lines.map((line) => `- ${line}`).join('\n')}\n` : '');
+
+const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], household, today }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
+
+THE HOUSEHOLD
+${household || HOUSEHOLD}
+
+WHAT IS IN THE HOUSE
+Every food they have, one card each. This list is the truth: it was read out by someone standing in the kitchen. The count is packages (fractions are part-used ones). The id in square brackets is how you refer to a card.
+${inventory.map(cardLine).join('\n')}
+
+Also assume: salt, pepper, water, and an ordinary rack of dried spices. NOTHING ELSE is assumed. Oil, butter, flour, sugar, milk, eggs, garlic, onions: if a dinner needs one, it must be a card above.
+
+WHAT THEY LIKE, AND HOW THEY MAKE IT
+Their own meals. Read these as taste and method, not as fixed recipes: the ingredient lists are what they usually buy for it, and almost none of it is a hard requirement. Pesto pasta works with any pasta shape in the house. Grilled cheese does not need the ham. A salad can lose a topping. What makes a meal THAT meal (the hot dogs in hot dogs, the cheese in shells and cheese) is required; the rest is whatever sensible thing the house has.
+${meals.length ? meals.map(mealLine).join('\n') : '- (none recorded)'}
+${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}
+WRITE THE MENU
+
+Dinners: every dinner they could honestly cook tonight from the cards above, up to ${MAX_DINNERS}, best first.
+- Start with their own meals: every one the house can make, adapted with good sense where it is missing something inessential. Say what you swapped in "line".
+- Then make it more interesting, because they asked for variety: a twist on one of theirs (a side added from what is in the house, a different vegetable, a different finish), and two or three NEW dinners in the same spirit as what they like: simple, familiar ingredients, nothing fussy. A new dinner should be something a person who likes their meals would be glad to see.
+- Cover the clock: Carrie usually has 15 to 30 minutes, so most dinners should fit in 30 and several in 20. Include one or two longer ones only if the house suits them. Be honest about minutes; oven time counts.
+- If a dinner cannot be made without a food that is not in the house, leave it out. Do not offer a dinner that is missing the thing that makes it what it is.
+
+For each dinner:
+- "uses": every card it draws on and how much, as a fraction of one package of that card. Never more than the card's count. Two dinners may draw on the same card; the app works out how many can be made together.
+- "steps": 4 to 9 steps for someone who knows how to cook and is reading from across the kitchen. Put waits first (water on, oven on) and use the waiting time. A step with a timer ENDS at the moment the clock starts ("Drop the pasta in and stir once."), because the screen starts the timer when she taps that the step is done; what to do meanwhile goes in the next steps. Real times and temperatures (Fahrenheit).
+- If it has meat, "forCarrie" says how her portion is made, and the steps keep it apart (its own skillet or tray).
+- Plain words. Say skillet, tray or dish, never the word "pan". No dashes as punctuation. No brand names beyond what is on a card.
+
+Buy: what Matt should get at the next shop, up to 18 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now, what the dinners above will use up, and one or two things for a new dinner worth trying. Ordinary supermarket food. Do not list anything the house has plenty of.
+
+Note: two or three plain sentences to Matt about where the kitchen stands.`;
+
+const clip = (value, max) => String(value || '').trim().slice(0, max);
+
+/**
+ * The menu as it will be kept: every dinner whose `uses` all name real cards
+ * for real amounts. A dinner that does not is dropped and counted, never
+ * repaired; steps and text are trimmed to what the wall can show.
+ */
+const checkMenu = (parsed, inventory = []) => {
+  const cards = new Map(inventory.map((card) => [card.id, Number(card.quantity) > 0 ? Number(card.quantity) : 1]));
+  const dropped = [];
+  const seen = new Set();
+  const dinners = [];
+  for (const dinner of Array.isArray(parsed?.dinners) ? parsed.dinners : []) {
+    const name = clip(dinner?.name, 80);
+    const steps = (Array.isArray(dinner?.steps) ? dinner.steps : [])
+      .map((step) => {
+        const minutes = Number(step?.timerMinutes);
+        const out = { title: clip(step?.title, 40), text: clip(step?.text, 300) };
+        if (minutes > 0 && minutes <= 120 && clip(step?.timerLabel, 30)) out.timer = { label: clip(step.timerLabel, 30), minutes };
+        return out;
+      })
+      .filter((step) => step.title && step.text);
+    const uses = [];
+    let bad = '';
+    for (const use of Array.isArray(dinner?.uses) ? dinner.uses : []) {
+      const have = cards.get(use?.cardId);
+      const packages = Number(use?.packages);
+      if (have === undefined) { bad = `names a card that does not exist (${use?.cardId})`; break; }
+      if (!(packages > 0)) { bad = 'takes nothing from a card it lists'; break; }
+      // A little over the count is rounding ("the whole bag" of 0.9); more is a dinner the house cannot make.
+      if (packages > have * 1.15 + 0.05) { bad = `wants more of a card than there is (${use.cardId})`; break; }
+      uses.push({ cardId: use.cardId, amount: clip(use.amount, 60), packages: Math.min(packages, have) });
+    }
+    const minutes = Math.round(Number(dinner?.minutes));
+    if (!bad && !name) bad = 'has no name';
+    if (!bad && seen.has(name.toLowerCase())) bad = 'is on the menu twice';
+    if (!bad && !uses.length) bad = 'uses nothing from the house';
+    if (!bad && steps.length < 2) bad = 'has no steps';
+    if (!bad && !(minutes >= 3 && minutes <= 240)) bad = 'has no honest time';
+    if (bad) { dropped.push(`${name || 'A dinner'} ${bad}`); continue; }
+    seen.add(name.toLowerCase());
+    dinners.push({
+      id: `d${dinners.length + 1}`,
+      name,
+      kind: ['standby', 'twist', 'new'].includes(dinner.kind) ? dinner.kind : 'new',
+      basedOn: clip(dinner.basedOn, 80),
+      minutes,
+      line: clip(dinner.line, 240),
+      uses,
+      basics: (Array.isArray(dinner.basics) ? dinner.basics : []).map((b) => clip(b, 40)).filter(Boolean).slice(0, 12),
+      forCarrie: clip(dinner.forCarrie, 240),
+      steps: steps.slice(0, 12),
+      finish: clip(dinner.finish, 200)
+    });
+    if (dinners.length >= MAX_DINNERS) break;
+  }
+  const buy = (Array.isArray(parsed?.buy) ? parsed.buy : [])
+    .map((item) => ({ name: clip(item?.name, 80), amount: clip(item?.amount, 40), why: clip(item?.why, 160) }))
+    .filter((item) => item.name)
+    .slice(0, 24);
+  return { menu: { note: clip(parsed?.note, 600), dinners, buy }, dropped };
+};
+
+const NO_MENU = 'No dinners came together from what is in the house.';
+const readMenu = async (pantry, { readStructured }) => {
+  const parsed = await readStructured({
+    model: MODEL,
+    thinking: { type: 'adaptive' },
+    output_config: { format: { type: 'json_schema', schema: MENU_SCHEMA } },
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildMenuPrompt(pantry) }] }]
+  }, 'The menu was too long to write in one go.');
+  const { menu, dropped } = checkMenu(parsed, pantry.inventory);
+  if (dropped.length) console.log('menu: dropped', dropped.length, '-', dropped.join(' | '));
+  if (!menu.dinners.length && !menu.buy.length) {
+    const error = new Error(NO_MENU);
+    error.userFacing = true;
+    throw error;
+  }
+  return { kind: 'menu', menu, dropped: dropped.length };
+};
+
+module.exports = { MENU_SCHEMA, MAX_DINNERS, NO_MENU, buildMenuPrompt, checkMenu, menuRequestError, readMenu };

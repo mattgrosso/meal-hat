@@ -1716,25 +1716,54 @@ The new shape, and where each piece lives:
 - **The schedule is a pool.** The day on a drawn row is when its food was
   planned for, not a rule about when to cook it; the wall offers every drawn
   meal not yet made, and cooking one moves its row to today.
-- **Home leads with the two things to know** (`Home.vue`): "Tonight's dinner"
-  (a link to those kitchen screens, for whoever is cooking, on any phone) and
-  the **runway** (`RunwayCard.vue`, `store/runway.js`, pure): how many of the
-  hat's meals the house can make, one after another, spending each food in
-  its own measure through `packageSize` (a 4-cup bag covers two 2-cup meals;
-  Matt: "A single package of mozzarella will last for several meals"), the
-  day to shop by (the day after the last covered dinner), the meals one food
-  short, and the regulars about to run out. Regulars are listed and never
-  move the shop day: the first version let them, and one box of crackers made
-  every runway say "shop today". A regular the arithmetic says ran out while
-  the fridge holds some is not listed. `tests/unit/runway.spec.js`,
-  `tests/e2e/runway.spec.js`. The household server (`~/code/apps-mcp`,
-  `mealhat_runway`) bundles the same file, so "what's my runway" by voice is
-  the same sum.
+- **THE MENU** (later the same day; Matt: "None of our recipes should be seen
+  as locked. I want to hand total control of our meals over to Claude and
+  have you derive meals based on what we have. The existing meals are a good
+  starting point of what we like and how we make them but they are not
+  rigid"; "As soon as I do a fridge check, the app should figure out what
+  meals we can make and find/invent new ideas from what we have"; "I'm
+  worried that adherence to our previous iterations is going to cause
+  complexity that we don't want").
+  - `aws-lambda/menu.js`: a fourth `pantry` job, `kind: 'menu'`. One Opus
+    read of the whole house (every card and its count), the hat's meals as
+    TASTE AND METHOD, recent dinners, keepers, dislikes and foods found
+    missing. Back comes every dinner that can be made now (their meals
+    adapted with sense, twists, a few new ones), each naming the cards it
+    draws on and how much (`uses: [{ cardId, amount, packages }]`), its
+    steps for the wall, and what to buy. `checkMenu` drops any dinner that
+    names a card that is not there or wants more than there is.
+  - `src/store/menu.js` (pure; the kitchen wall imports this very file):
+    what Claude is sent (`menuRequest`), which dinners the cards can make
+    now and how many can be made one after another (`menuNow`: the "dinners
+    in the house" number), what cooking one uses up (`cookedPatch`), and
+    when the menu is behind (`menuIsStale`, `hasSettled`, `jobIsLive`).
+    Because a dinner is tied to cards, the menu needs no rewrite when
+    something is cooked: the cards change and the sums follow.
+  - Kept at `fridge/<key>/menu`. A fridge check (`applyTalk`) and a receipt
+    (`addOrTopUpTimer` from a scan) set `fridge/<key>/menuWanted`; whoever
+    looks next and finds the menu older than that, quiet for 90 seconds and
+    nobody already asking (`menuJob`) rewrites it: the phone
+    (`components/MenuCard.vue`, `utils/fridge/menu.js`) or the wall.
+  - **Home** (`Home.vue`): "Tonight's dinner" (the kitchen screens, on any
+    phone) and the menu card: "8 dinners in the house", the dinners, the
+    note, **To buy** with "Put these on the shopping list" (manual rows,
+    matched to the catalog by name, new foods added to it; nothing already
+    waiting is doubled), and "Work it out again".
+  - Measured on the first one (2026-12-16, 131 cards): 14 dinners, 8 that
+    can be made one after another, 18 things to buy; 202 seconds; about 10k
+    tokens in and 23k out, about 60 cents. `npx vite-node
+    scripts/menu-try.mjs [--apply]` asks from the live house and prints it.
+  - `tests/unit/menu.spec.js`, `tests/e2e/menu-card.spec.js`.
+  - The first try at "how long before I shop" was arithmetic over the hat's
+    fixed ingredient lists (`store/runway.js`, deleted the same day): it
+    demanded rotini for pesto pasta. Do not bring literal matching back.
+
+**To retire once the menu has held up for a few weeks** (not yet removed):
+the draw, the dated schedule as a plan, `shoppingPlan.js`'s meal rows (the
+list becomes the menu's "to buy" plus the regulars), Today's idea (the menu
+writes new dinners from the same house), and the kitchen wall's old rules.
 
 Asked for and not built yet (2026-12-16): the Duo's side column reworked
-around this shape (Tonight, Shopping with the runway, Fridge, Meals);
-notifications (shop soon for Matt, time to cook for Carrie, do a read-through
-for Matt), which need a push Lambda since Meal Hat sends none today; and the
-wall's "Finished" taking the cooked meal's food out of the fridge the way
-"Made it" does (`planMealConsumption`, `cookedUpdates`), without which the
-runway overcounts after a dinner cooked from the wall.
+around this shape (Tonight, Shopping, Fridge, Meals); and notifications
+(shop soon for Matt, time to cook for Carrie, do a read-through for Matt),
+which need a push Lambda since Meal Hat sends none today.

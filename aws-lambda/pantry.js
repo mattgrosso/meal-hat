@@ -21,6 +21,8 @@
 // This file is the part that can be read without AWS: schemas, prompts,
 // request checks. The job plumbing is in perishable-vision.js.
 
+const { menuRequestError, readMenu } = require('./menu.js');
+
 const MODEL = 'claude-opus-5-5';
 const MAX_ROWS = 300;
 const MAX_CARDS = 400;
@@ -34,6 +36,8 @@ const cardsOk = (cards) => isList(cards, MAX_CARDS) && cards.every((c) => c && s
 const pantryRequestError = (pantry) => {
   const bad = (error) => ({ status: 400, error });
   if (!pantry || typeof pantry !== 'object') return bad('pantry must be an object');
+  // The menu (menu.js): every dinner the house can make, and what to buy.
+  if (pantry.kind === 'menu') return menuRequestError(pantry);
   if (pantry.kind === 'list') {
     if (!isList(pantry.rows, MAX_ROWS) || !pantry.rows.every((r) => r && short(r.id, 80) && short(r.name, 80))) return bad('rows must be a short list of { id, name }');
     if (!cardsOk(pantry.inventory || [])) return bad('inventory must be a short list of cards');
@@ -261,6 +265,7 @@ const readSizes = async (pantry, { readStructured }) => {
 };
 
 const readPantry = async ({ pantry }, tools) => {
+  if (pantry.kind === 'menu') return readMenu(pantry, tools);
   if (pantry.kind === 'list') return readList(pantry, tools);
   if (pantry.kind === 'tidy') return readTidy(pantry, tools);
   return readSizes(pantry, tools);
