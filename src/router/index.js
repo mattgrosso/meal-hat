@@ -14,6 +14,7 @@ import Login from '@/components/Login.vue';
 const Tonight = () => import('@/components/Tonight.vue');
 const DinnerDetail = () => import('@/components/DinnerDetail.vue');
 const Likes = () => import('@/components/Likes.vue');
+const Notifications = () => import('@/components/Notifications.vue');
 const AddMeal = () => import(/* webpackChunkName: "add-meal" */ '@/components/AddMeal.vue');
 const ShoppingList = () => import(/* webpackChunkName: "shopping-list" */ '@/components/ShoppingList.vue');
 const MealHats = () => import(/* webpackChunkName: "meal-hats" */ '@/components/MealHats.vue');
@@ -65,6 +66,12 @@ const routes = [
     name: 'Dinner',
     component: DinnerDetail,
     props: true,
+    meta: { requiresLogin: true }
+  },
+  {
+    path: '/notifications',
+    name: 'Notifications',
+    component: Notifications,
     meta: { requiresLogin: true }
   },
   {

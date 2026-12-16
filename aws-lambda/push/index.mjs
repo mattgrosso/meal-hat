@@ -1,0 +1,115 @@
+// Lambda `meal-hat-push`: every 15 minutes it looks at each hat that has
+// anyone signed up for notices, asks plan.mjs what is due, and sends it.
+//
+// The house recipe (cinemaroll-push and the rest): a service-account sign-in
+// with node crypto, declarative web-push payloads for Home Screen copies, and
+// Apple directly (apnsSend, a house file) for the iOS shell on Matt's Duo.
+// Subscriptions that have died are pruned as they are found.
+//
+//   <hat>/push/<uid> = { wants: { cook, shop, check }, subscriptions: { <id>: web sub | { apns, sandbox } }, label }
+//   <hat>/push/state = what was last said (plan.mjs), written here
+//
+// Env: FIREBASE_SA, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT,
+// APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC (com.mattgrosso.mealhat).
+import crypto from 'node:crypto';
+import webpush from 'web-push';
+import apns from './apnsSend.cjs';
+import { dueNotices, recipients } from './plan.mjs';
+
+const DATABASE_URL = 'https://meal-hat-default-rtdb.firebaseio.com';
+const APP_URL = 'https://mealhat.com';
+// Top-level nodes that are not hats.
+const NOT_HATS = new Set(['bugReports', 'bugReportResolutions', 'fridge', 'mirrorFeed', 'pairings', 'usage', 'siteUsage']);
+
+let token = { value: null, expires: 0 };
+const b64 = (value) => Buffer.from(value).toString('base64url');
+async function dbToken () {
+  if (token.value && Date.now() < token.expires - 60000) return token.value;
+  const sa = JSON.parse(process.env.FIREBASE_SA);
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = `${b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/firebase.database', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }))}`;
+  const signature = crypto.sign('RSA-SHA256', Buffer.from(unsigned), sa.private_key).toString('base64url');
+  const res = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${unsigned}.${signature}` });
+  if (!res.ok) throw new Error(`OAuth token exchange failed: ${res.status}`);
+  const data = await res.json();
+  token = { value: data.access_token, expires: Date.now() + (data.expires_in || 3600) * 1000 };
+  return token.value;
+}
+async function db (path, { method = 'GET', body, query = '' } = {}) {
+  const res = await fetch(`${DATABASE_URL}/${path}.json?${query}`, { method, headers: { Authorization: `Bearer ${await dbToken()}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!res.ok) throw new Error(`database ${method} ${path}: ${res.status}`);
+  const text = await res.text();
+  return text && text !== 'null' ? JSON.parse(text) : null;
+}
+
+let vapid = false;
+const payloadFor = (notice) => JSON.stringify({ web_push: 8030, notification: { title: notice.title, body: notice.body, navigate: `${APP_URL}/#${notice.path}`, tag: `meal-hat-${notice.kind}`, app_badge: notice.badge } });
+
+async function send (hat, uid, subscriptions, payload) {
+  if (!vapid) { webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:mattgrosso@gmail.com', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); vapid = true; }
+  let delivered = 0;
+  await Promise.all(Object.entries(subscriptions || {}).map(async ([id, sub]) => {
+    const drop = () => db(`${hat}/push/${uid}/subscriptions/${id}`, { method: 'DELETE' }).catch(() => {});
+    if (apns.isShellRow(sub)) {
+      const result = await apns.sendToShell(sub, payload);
+      if (result.delivered) delivered += 1;
+      else if (result.dead) await drop();
+      else console.error(`shell push to ${uid}/${id} failed:`, result.status, result.reason);
+      return;
+    }
+    if (!sub?.endpoint || !sub.keys) return;
+    try {
+      await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, payload, { TTL: 6 * 3600, urgency: 'normal', contentType: 'application/json' });
+      delivered += 1;
+    } catch (error) {
+      if (error.statusCode === 404 || error.statusCode === 410) await drop();
+      else console.error(`push to ${uid}/${id} failed:`, error.statusCode || error.message);
+    }
+  }));
+  return delivered;
+}
+
+async function sweepHat (hat, now) {
+  const push = await db(`${hat}/push`);
+  if (!push) return 0;
+  // A just-enabled device asks for a hello: it is the delivery test.
+  let sent = 0;
+  for (const [uid, person] of Object.entries(push)) {
+    if (uid === 'state' || !person?.hello) continue;
+    const only = person.subscriptions?.[person.hello] ? { [person.hello]: person.subscriptions[person.hello] } : null;
+    if (only) sent += await send(hat, uid, only, payloadFor({ kind: 'hello', title: 'Meal Hat', body: 'Notifications are on for this device.', path: '/', badge: 0 }));
+    await db(`${hat}/push/${uid}/hello`, { method: 'DELETE' }).catch(() => {});
+  }
+  const anyone = ['cook', 'shop', 'check'].some((kind) => recipients(push, kind).length);
+  if (!anyone) return sent;
+
+  const fridgeKey = await db(`${hat}/fridgeKey`);
+  if (!fridgeKey) return sent;
+  const [menu, timers, log, lastRun, list] = await Promise.all([
+    db(`fridge/${fridgeKey}/menu`), db(`fridge/${fridgeKey}/timers`),
+    db(`${hat}/cooking/kitchen/log`, { query: 'orderBy="$key"&limitToLast=10' }),
+    db(`${hat}/talk-runs`, { query: 'orderBy="$key"&limitToLast=1' }),
+    db(`${hat}/shopping-list`)
+  ]);
+  const lastCheckAt = Date.parse(Object.values(lastRun || {})[0]?.at || '') || 0;
+  const listCount = Object.values(list || {}).filter((row) => row && !row.purchased).length;
+  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, state: push.state || {}, now });
+  // Said first, then sent: a send that fails must not be repeated every 15 minutes.
+  if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
+  for (const notice of notices) {
+    for (const person of recipients(push, notice.kind)) sent += await send(hat, person.uid, person.subscriptions, payloadFor(notice));
+  }
+  if (notices.length) console.log(`${hat}: ${notices.map((n) => n.kind).join(', ')}`);
+  return sent;
+}
+
+export async function handler () {
+  const now = new Date();
+  const root = await db('', { query: 'shallow=true' });
+  const hats = Object.keys(root || {}).filter((key) => !NOT_HATS.has(key));
+  let sent = 0;
+  for (const hat of hats) {
+    try { sent += await sweepHat(hat, now); } catch (error) { console.error(`sweep of ${hat} failed:`, error.message); }
+  }
+  return { hats: hats.length, sent };
+}

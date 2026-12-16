@@ -61,3 +61,6 @@
 
 /* The bug button sits above the tab bar, not on the Tonight tab. */
 .meal-hat.has-tabbar .bug-report-trigger { bottom: calc(56px + 0.75rem + env(safe-area-inset-bottom, 0px)); }
+
+.rv-foot { display: flex; flex-wrap: wrap; gap: 0.2rem 1.4rem; align-items: center; }
+a.rv-link { display: inline-flex; align-items: center; }

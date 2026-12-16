@@ -1804,7 +1804,43 @@ feed, `spokenFor`, Today's idea) and they are the next thing to delete.
 The Magic Mirror's "next three meals" has nothing to show now except a
 dinner already cooked tonight; it wants a new feed from the menu.
 
-Asked for and not built yet (2026-12-16): notifications (shop soon for
-Matt, time to cook for Carrie, do a read-through for Matt), which need a
-push Lambda since Meal Hat sends none today; and the Duo checked on the
-phone itself (the column was only checked in a Duo-shaped test browser).
+### Notifications (2.1.0, the same evening)
+
+Matt: "notifications that prompt me to shop and her to cook" and "a prompt
+to tell me to do a read through of the food in the house." Meal Hat sent
+none before; this is the house push recipe (Punchlist's is the model).
+
+- Three notices, each one a person turns on for themselves at
+  `/notifications` (`Notifications.vue`, linked from Tonight), and
+  notifications turned on per device: a Home Screen copy holds a web-push
+  subscription, the Duo's shell registers with Apple (`utils/push.js`). Kept
+  at `<hat>/push/<uid>` = `{ wants: { cook, shop, check }, subscriptions,
+  label }`.
+- **When each is sent** is `aws-lambda/push/plan.mjs` (pure,
+  `tests/unit/pushPlan.spec.js`), in Eastern time:
+  - `cook`: once a day between 4:30 and 7:30 pm, naming a dinner the house
+    can make that fits a weeknight ("Stir Fry Night, 20 min. Or 4 others.").
+    Not if dinner is already logged today.
+  - `shop`: when the dinners in the house run down to two, said ONCE (news,
+    not state) and not again until the house has been restocked past four.
+  - `check`: when the last fridge check (`talk-runs`) is a week old, once
+    per lapse.
+- Lambda **`meal-hat-push`** (`aws-lambda/push/index.mjs`; profile
+  `personal`, role `cinemaroll-push-role`, EventBridge `meal-hat-push-sweep`
+  every 15 minutes) sweeps every hat with a `push` node. It bundles
+  `src/store/menu.js`, so "how many dinners" is the app's own sum. What was
+  last said is `<hat>/push/state`, written BEFORE sending so a failed send
+  is not repeated every 15 minutes. A newly enabled device gets a hello on
+  the next sweep (`hello`): the delivery test. Dead subscriptions are pruned.
+  `bash scripts/deploy-push-lambda.sh` ships code; its keys were set once
+  with `scripts/push-setup.mjs` (web-push pair in `~/.config/meal-hat/push.json`,
+  public half in `src/utils/pushKey.js`; Apple's key copied from
+  punchlist-push's settings).
+- Payloads are declarative web push (`web_push: 8030`), which iOS shows
+  without any service-worker code; the worker here has none. A browser that
+  needs a `push` handler (desktop Chrome) would show nothing.
+- **Not confirmed on a phone:** nobody has turned one on yet. The Lambda runs
+  and finds no subscribers.
+
+Not done (2026-12-16): the Duo checked on the phone itself (the column was
+only checked in a Duo-shaped test browser).

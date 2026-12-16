@@ -1,0 +1,99 @@
+// Notifications on this device (the house recipe: Punchlist's `lib/push.js`
+// is the model). A Home Screen copy holds a web-push subscription; the iOS
+// shell on Matt's Duo has no Push API, so it registers with Apple and its
+// row is `{ apns, sandbox }`. Either way the row sits at
+// <hat>/push/<uid>/subscriptions/<id>, beside what that person asked to be
+// told (`wants`), and the meal-hat-push Lambda does the rest.
+import { isNativeShell, nativeDevice, nativePushAvailable, requestNativePush } from './houseShell.js';
+import { VAPID_PUBLIC_KEY } from './pushKey.js';
+
+const shell = isNativeShell();
+const NATIVE_ON = 'mealHat.nativePush';
+const nativeOn = () => { try { return localStorage.getItem(NATIVE_ON) === '1'; } catch { return false; } };
+const rememberNative = (on) => { try { if (on) localStorage.setItem(NATIVE_ON, '1'); else localStorage.removeItem(NATIVE_ON); } catch { /* fine */ } };
+
+export const KINDS = [
+  { id: 'cook', label: 'Time to cook', detail: 'Late afternoon: what the house can make tonight.' },
+  { id: 'shop', label: 'Time to shop', detail: 'When the dinners in the house run down to two.' },
+  { id: 'check', label: 'Read out the kitchen', detail: 'When nobody has done a fridge check for a week.' }
+];
+
+export function pushSupport () {
+  if (shell) return { supported: nativePushAvailable(), needsInstall: false, permission: nativeDevice()?.permission || 'default' };
+  const standalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  return { supported, needsInstall: isIOS && !standalone, permission: 'Notification' in window ? Notification.permission : 'unsupported' };
+}
+
+/** djb2 of the endpoint: the same device always saves over its own row. */
+export function subscriptionId (endpoint) {
+  let hash = 5381;
+  for (let i = 0; i < endpoint.length; i += 1) hash = ((hash << 5) + hash + endpoint.charCodeAt(i)) >>> 0;
+  return `sub-${hash.toString(36)}`;
+}
+export const nativeSubscriptionId = (token) => `sub-apns-${String(token).slice(0, 24).toLowerCase()}`;
+
+const keyBytes = (base64) => {
+  const padded = (base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from([...window.atob(padded)].map((char) => char.charCodeAt(0)));
+};
+
+export async function deviceSubscribed () {
+  try {
+    if (shell) return nativeOn() && nativeDevice()?.permission === 'granted';
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    return Boolean(subscription) && Notification.permission === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Turn notifications on for this device. MUST run inside a tap. Resolves to
+ * { id, record } to save; throws a sentence the screen shows as it is.
+ */
+export async function subscribeThisDevice () {
+  const support = pushSupport();
+  if (!support.supported) {
+    throw new Error(support.needsInstall
+      ? 'Add Meal Hat to your Home Screen first. An iPhone only allows notifications for apps on the Home Screen.'
+      : 'This browser cannot receive notifications.');
+  }
+  if (shell) {
+    const device = await requestNativePush();
+    rememberNative(true);
+    return { id: nativeSubscriptionId(device.token), record: { apns: device.token, sandbox: Boolean(device.sandbox), ua: navigator.userAgent, savedAt: Date.now() } };
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') throw new Error('Notifications are turned off for Meal Hat in this device\'s settings.');
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = (await registration.pushManager.getSubscription()) ||
+    (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) }));
+  const json = subscription.toJSON();
+  return { id: subscriptionId(json.endpoint), record: { endpoint: json.endpoint, keys: json.keys, ua: navigator.userAgent, savedAt: Date.now() } };
+}
+
+/** This device's row id if it is subscribed, else null (to remove it, or to keep it fresh on open). */
+export async function thisDeviceId () {
+  try {
+    if (shell) { const device = nativeDevice(); return nativeOn() && device?.token ? nativeSubscriptionId(device.token) : null; }
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    return subscription ? subscriptionId(subscription.endpoint) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function unsubscribeThisDevice () {
+  const id = await thisDeviceId();
+  if (shell) { rememberNative(false); return id; }
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    await subscription?.unsubscribe();
+  } catch { /* the row still goes */ }
+  return id;
+}

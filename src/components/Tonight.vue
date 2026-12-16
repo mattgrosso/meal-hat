@@ -62,6 +62,7 @@
 
           <p class="rv-foot">
             <button type="button" class="rv-link" :disabled="writing" @click="rewrite(true)">Work the menu out again</button>
+            <router-link to="/notifications" class="rv-link rv-link--next" data-testid="tonight-notify">Notifications</router-link>
           </p>
         </template>
       </template>
