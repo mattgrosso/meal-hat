@@ -23,6 +23,7 @@
 
 import { predictRunOut, sortedEntries, RUNNING_LOW_HORIZON_DAYS } from './usage.js';
 import { isOnHand } from './staples.js';
+import { shopsFor } from './listTalk.js';
 import { toISODate, fromISODate, todayISO } from './schedule.js';
 
 // A "no" keeps it quiet for about two months.
@@ -75,6 +76,8 @@ export function suggestRegulars ({
   const found = [];
   Object.entries(catalog || {}).forEach(([groceryId, entry]) => {
     if (!entry || !entry.name || entry.staple || entry.fridgeOnly) return;
+    // Taught in conversation: bought elsewhere, or left off this week (listTalk.js).
+    if (!shopsFor(entry, now)) return;
     if (listed.has(groceryId) || recentlyDeclined(entry, now)) return;
 
     const log = usageLog?.[groceryId] || {};

@@ -42,7 +42,7 @@ const menuRequestError = (pantry) => {
   if (!isList(pantry.inventory, MAX_CARDS) || !pantry.inventory.every((c) => c && short(c.id, 40) && short(c.title, 80))) return bad('inventory must be a short list of cards');
   if (pantry.inventory.length < 5) return bad('There is too little in the house to plan dinners from. Do a fridge check first.');
   if (!isList(pantry.meals || [], MAX_MEALS)) return bad('meals must be a short list');
-  for (const field of ['recent', 'keepers', 'declined', 'missing']) {
+  for (const field of ['recent', 'keepers', 'declined', 'missing', 'shopping']) {
     if (!isList(pantry[field] || [], MAX_NOTES) || !(pantry[field] || []).every((line) => short(line, 300))) return bad(`${field} must be a short list of short lines`);
   }
   if (pantry.household !== undefined && !short(pantry.household, 1500)) return bad('household must be a short description');
@@ -151,7 +151,7 @@ const mealLine = (m) => {
 
 const section = (title, lines) => (lines && lines.length ? `\n${title}\n${lines.map((line) => `- ${line}`).join('\n')}\n` : '');
 
-const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], household, today }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
+const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], household, today }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
 
 THE HOUSEHOLD
 ${household || HOUSEHOLD}
@@ -165,7 +165,7 @@ Also assume: salt, pepper, water, and an ordinary rack of dried spices. NOTHING 
 WHAT THEY LIKE, AND HOW THEY MAKE IT
 Their own meals. Read these as taste and method, not as fixed recipes: the ingredient lists are what they usually buy for it, and almost none of it is a hard requirement. Pesto pasta works with any pasta shape in the house. Grilled cheese does not need the ham. A salad can lose a topping. What makes a meal THAT meal (the hot dogs in hot dogs, the cheese in shells and cheese) is required; the rest is whatever sensible thing the house has.
 ${meals.length ? meals.map(mealLine).join('\n') : '- (none recorded)'}
-${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}
+${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}${section('WHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules for "buy"; a food they get elsewhere never goes in it)', shopping)}
 WRITE THE MENU
 
 Dinners: every dinner they could honestly cook tonight from the cards above, up to ${MAX_DINNERS}, best first.

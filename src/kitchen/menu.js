@@ -97,7 +97,8 @@ export async function ensureMenu ({ hat, fridgeKey, menu, wanted, job, data }) {
   await dbPut(`fridge/${fridgeKey}/menuJob`, { startedAt: Date.now(), by: device });
   try {
     const kitchen = await dbGet(`${hat}/cooking/kitchen`).catch(() => null);
-    const request = menuRequest({ timers: data.timers, catalog: data.catalog, meals: data.meals, recipes: data.recipes || {}, log: kitchen?.log, tried: kitchen?.tried, passes: kitchen?.passes, missing: kitchen?.missing });
+    const lessons = await dbGet(`${hat}/list-lessons`).catch(() => null);
+    const request = menuRequest({ timers: data.timers, catalog: data.catalog, meals: data.meals, recipes: data.recipes || {}, log: kitchen?.log, tried: kitchen?.tried, passes: kitchen?.passes, missing: kitchen?.missing, lessons: lessons || {} });
     const started = await fetch(SCAN_URL, { method: 'POST', headers, body: JSON.stringify(request) });
     const { jobId, error } = await started.json().catch(() => ({}));
     if (!started.ok || !jobId) throw new Error(error || `the menu service answered ${started.status}`);

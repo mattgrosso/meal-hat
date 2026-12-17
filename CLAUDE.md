@@ -1944,3 +1944,33 @@ Today's idea job (`aws-lambda/idea.js`; nothing asks for it now),
 they come out empty), the `pairings` rules, and the enjoy-cooking copy of
 the kitchen. Not checked on the phone itself: the Duo column, the tab bar,
 notifications.
+
+### Talking about the list, and what it learns (2026-12-17)
+
+Matt: "tap a button and then chat with Claude ... about what's on the list and
+why, so that I can modify the list in conversation, and then the app should be
+able to learn from the things I teach it ... the app added eggs to the list,
+but we get our eggs from a delivery service." Also: the tick circles are on
+the RIGHT of each row ("I'm right-handed ... easier to reach them with my
+thumb when I'm at the store").
+
+- "Talk about the list" on Shopping opens `ListTalk.vue` (type or dictate with
+  the keyboard's mic). Each turn is the `talk` pantry job (aws-lambda/pantry.js:
+  reply, changes, lessons, forget), applied in one write by
+  `src/store/listTalk.js` `applyTalk`. Kept at `<hat>/list-talks`.
+- **Lessons** live at `<hat>/list-lessons/<id>` `{ text, effect: never|note, foods }`.
+  A "never" lesson sets `notShopped` on the catalog food. Taking a row the app
+  added off (a regular's, the menu's) sets `skippedUntil` a week out, or it
+  would come straight back on the next open.
+- **Everything that adds food on its own asks first** (`shopsFor`): the
+  regulars (`regularDue` in shoppingPlan.js), the menu's buy list
+  (`buyListWrites`, an inline copy because menu.js imports nothing: the push
+  Lambda bundles it), and "Maybe add these?" (regularSuggestions.js). A food he
+  adds by hand still goes on.
+- Lesson texts ride along as standing rules with the list check (`notes`) and
+  every menu (`shopping`), on the phone and the kitchen wall.
+- Food matching (`foodNamed`): same name first, else the ONE food whose name
+  holds it as whole words. Never the reverse: "oat milk" is not "Milk".
+- Tests: tests/unit/listTalk.spec.js, tests/e2e/list-talk.spec.js (the eggs
+  case, at the Duo's folded and open shapes). Live dry run on the real list:
+  9 s, eggs off, one "never" lesson; a "why" question changed nothing.

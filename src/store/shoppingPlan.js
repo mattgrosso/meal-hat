@@ -47,6 +47,7 @@ import { withPreservedPurchases } from './purchases.js';
 import { predictRunOut, RUNNING_LOW_HORIZON_DAYS } from './usage.js';
 import { stapleIsDue, daysSincePurchase, DEFAULT_STAPLE_INTERVAL_DAYS } from './staples.js';
 import { toISODate, todayISO } from './schedule.js';
+import { shopsFor } from './listTalk.js';
 
 export const mealRowId = (groceryId) => `meal-${groceryId}`;
 export const stockRowId = (groceryId) => `stock-${groceryId}`;
@@ -72,6 +73,8 @@ export const packageUnits = (units) => (PACKAGE_WORDS.test(String(units || '').t
  */
 export function regularDue (entry, log = {}, now = new Date(), onHandUntil = {}, mealUse = []) {
   if (!entry || !entry.staple || entry.fridgeOnly) return null;
+  // Taught in conversation: bought elsewhere, or left off this week (listTalk.js).
+  if (!shopsFor(entry, now)) return null;
 
   const prediction = predictRunOut(log || {}, now, mealUse);
   if (prediction) {

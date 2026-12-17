@@ -69,7 +69,7 @@ export const judgementBasis = (rows = {}, catalog = {}, timers = {}, now = new D
  * cost tokens and are easy to get a character wrong in. `rowIds` and `cardIds`
  * map the answer back.
  */
-export const judgementRequest = ({ rows = {}, catalog = {}, drawnMeals = [], getMeal = () => null, timers = {}, now = new Date() } = {}) => {
+export const judgementRequest = ({ rows = {}, catalog = {}, drawnMeals = [], getMeal = () => null, timers = {}, notes = [], now = new Date() } = {}) => {
   const today = toISODate(now)
   const asked = judgedRows(rows, catalog)
   const cards = cardsOf(timers)
@@ -96,6 +96,8 @@ export const judgementRequest = ({ rows = {}, catalog = {}, drawnMeals = [], get
     pantry: {
       kind: 'list',
       today,
+      // Standing rules he taught the list in conversation (listTalk.js).
+      ...(notes.length ? { notes: notes.slice(0, 60).map((n) => text(n, 300)) } : {}),
       rows: asked.map((row, i) => {
         const entry = catalog[row.groceryId]
         return {

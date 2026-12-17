@@ -32,6 +32,12 @@
         </template>
       </p>
 
+      <!-- Talking about the list (ListTalk.vue, store/listTalk.js). -->
+      <button type="button" class="rv-pill shop-talk" @click="talking = true">
+        <i class="bi bi-chat-dots" aria-hidden="true"/> Talk about the list
+      </button>
+      <ListTalk v-if="talking" @close="talking = false"/>
+
       <!-- Regulars it noticed you keep buying (regularSuggestions.js). -->
       <section v-if="regularSuggestions.length" class="shop-regulars">
         <h2 class="rv-label">Maybe add these?</h2>
@@ -46,17 +52,19 @@
         </ul>
       </section>
 
-      <!-- The list, aisle by aisle. A tap on the circle and it's in the cart. -->
+      <!-- The list, aisle by aisle. A tap on the circle and it's in the cart.
+           The circle is on the RIGHT (Matt, 2026-12-17: "I'm right-handed, it'll
+           be easier to reach them with my thumb when I'm at the store"). -->
       <section v-for="group in aisleGroups" :key="group.label" class="shop-group">
         <h2 class="rv-label">{{ group.label }}</h2>
         <ul class="shop-items">
           <li v-for="ingredient in group.items" :key="ingredient.id" class="shop-item">
-            <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
               <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
             </button>
             <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
+            <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
           </li>
         </ul>
       </section>
@@ -158,6 +166,7 @@ import Header from '@/components/Header.vue';
 // Aliased: `Modal` in this file is already Bootstrap's, used by the quick-add
 // dialog. This one is the app's own hand-rolled component.
 import AppModal from '@/components/Modal.vue';
+import ListTalk from '@/components/ListTalk.vue';
 import { partitionStaples, partlyCoveredText, formatPackages, DEFAULT_STAPLE_INTERVAL_DAYS } from '@/store/staples';
 import { judgementBasis, judgementFor, buyText } from '@/store/listJudgement';
 import { normalizeName } from '@/store/ingredients';
@@ -174,10 +183,13 @@ export default {
   name: 'ShoppingList',
   components: {
     Header,
-    AppModal
+    AppModal,
+    ListTalk
   },
   data () {
     return {
+      // The "Talk about the list" sheet is open.
+      talking: false,
       // Quick add functionality
       quickAddInput: '',
       showSuggestions: false,
@@ -951,6 +963,7 @@ export default {
 .shop-suggest button:active { background: #f3f6fa; }
 
 .shop-status { margin: 0 0 0.4rem; }
+.shop-talk { width: 100%; margin: 0.2rem 0 0.9rem; }
 .shop-status__count { color: #212529; }
 
 .shop-regulars .rv-plain li { align-items: center; }
@@ -959,7 +972,7 @@ export default {
 
 .shop-items { list-style: none; margin: 0; padding: 0; }
 .shop-item { display: flex; align-items: center; gap: 0.5rem; min-height: 56px; border-bottom: 1px solid #eef0f2; }
-.shop-item__tick { flex: 0 0 auto; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; }
+.shop-item__tick { flex: 0 0 auto; width: 48px; height: 48px; margin-right: -6px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; }
 .shop-item__tick span { width: 26px; height: 26px; border: 2px solid #274c77; border-radius: 50%; }
 .shop-item__tick:active span { background: #274c77; }
 .shop-item__main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0.4rem 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; }

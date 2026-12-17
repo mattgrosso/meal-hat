@@ -1,0 +1,118 @@
+import { describe, it, expect } from 'vitest';
+import { shopsFor, foodNamed, talkRequest, applyTalk, lessonLines, SKIP_DAYS } from '@/store/listTalk.js';
+import { regularDue } from '@/store/shoppingPlan.js';
+import { buyListWrites } from '@/store/menu.js';
+import { suggestRegulars } from '@/store/regularSuggestions.js';
+
+const now = new Date('2026-12-17T15:00:00');
+const catalog = {
+  eggs: { id: 'eggs', name: 'Eggs', staple: true },
+  milk: { id: 'milk', name: 'Milk' },
+  feta: { id: 'feta', name: 'Feta' },
+  cheez: { id: 'cheez', name: 'Cheezits' }
+};
+const shoppingList = {
+  'stock-eggs': { id: 'stock-eggs', groceryId: 'eggs', quantity: 1, source: 'stock', runningLow: '2026-12-19', purchased: false },
+  m1: { id: 'm1', groceryId: 'feta', quantity: 1, source: 'manual', menuStamp: 99, purchased: false },
+  h1: { id: 'h1', groceryId: 'cheez', quantity: 1, source: 'manual', purchased: false },
+  done: { id: 'done', groceryId: 'milk', quantity: 1, source: 'manual', purchased: true }
+};
+let n = 0;
+const newId = () => `new${++n}`;
+
+describe('talking about the list', () => {
+  it('sends the open rows with why each is there, the foods it knows and the lessons', () => {
+    const request = talkRequest({ shoppingList, catalog, lessons: { l1: { id: 'l1', text: 'We buy the big tub of yogurt.' } }, message: 'We get eggs delivered', now });
+    expect(request.pantry.kind).toBe('talk');
+    expect(request.pantry.rows.map((r) => [r.name, r.source])).toEqual([['Cheezits', 'manual'], ['Feta', 'menu'], ['Eggs', 'stock']]);
+    expect(request.rowKeys).toEqual(['h1', 'm1', 'stock-eggs']);
+    expect(request.pantry.foods).toContain('Milk');
+    expect(request.pantry.lessons).toEqual([{ id: 'l1', text: 'We buy the big tub of yogurt.' }]);
+  });
+
+  it('"we get eggs delivered": eggs come off now and never go back on', () => {
+    const request = talkRequest({ shoppingList, catalog, message: 'We get eggs delivered', now });
+    const result = {
+      reply: "Got it, I've taken eggs off and won't add them again.",
+      changes: [{ op: 'remove', row: 'r2', food: '', quantity: 0 }],
+      lessons: [{ text: 'Eggs come from a delivery service; never put them on the list.', effect: 'never', foods: ['eggs'] }],
+      forget: []
+    };
+    const { writes, done } = applyTalk(result, request, { shoppingList, catalog, lessons: {}, newId, now });
+    expect(writes['shopping-list/stock-eggs']).toBeNull();
+    expect(writes['grocery-catalog/eggs/notShopped']).toBe(true);
+    const lesson = Object.entries(writes).find(([k]) => k.startsWith('list-lessons/'))[1];
+    expect(lesson).toMatchObject({ effect: 'never', foods: ['eggs'] });
+    expect(done).toEqual(['Took Eggs off', 'Will remember: Eggs come from a delivery service; never put them on the list.']);
+
+    // And every place that adds food on its own now leaves eggs alone.
+    const learned = { ...catalog, eggs: { ...catalog.eggs, notShopped: true } };
+    expect(shopsFor(learned.eggs, now)).toBe(false);
+    expect(regularDue(learned.eggs, {}, now)).toBeNull();
+    const menuWrites = buyListWrites({ madeAt: 5, buy: [{ name: 'Eggs', amount: '1 dozen' }] }, { catalog: learned, shoppingList: {}, newId });
+    expect(Object.values(menuWrites).filter((w) => w && w.groceryId === 'eggs')).toHaveLength(0);
+  });
+
+  it('a one-off removal of a row the app added keeps it off for a week, not for good', () => {
+    const request = talkRequest({ shoppingList, catalog, message: "we don't need feta this week", now });
+    const { writes } = applyTalk({ reply: 'Done', changes: [{ op: 'remove', row: 'r1', food: '', quantity: 0 }], lessons: [], forget: [] }, request, { shoppingList, catalog, lessons: {}, newId, now });
+    expect(writes['shopping-list/m1']).toBeNull();
+    expect(writes['grocery-catalog/feta/skippedUntil']).toBe('2026-12-24');
+    expect(shopsFor({ skippedUntil: '2026-12-24' }, now)).toBe(false);
+    expect(shopsFor({ skippedUntil: '2026-12-24' }, new Date('2026-12-25T09:00:00'))).toBe(true);
+    expect(SKIP_DAYS).toBe(7);
+  });
+
+  it('a row he added by hand just goes; adding a new food puts it in the catalog', () => {
+    const request = talkRequest({ shoppingList, catalog, message: 'no cheezits, but add 2 oat milks', now });
+    const { writes, done } = applyTalk({
+      reply: 'Done',
+      changes: [{ op: 'remove', row: 'r0', food: '', quantity: 0 }, { op: 'add', row: '', food: 'oat milk', quantity: 2 }],
+      lessons: [],
+      forget: []
+    }, request, { shoppingList, catalog, lessons: {}, newId, now });
+    expect(writes['shopping-list/h1']).toBeNull();
+    expect(writes['grocery-catalog/cheez/skippedUntil']).toBeUndefined();
+    const food = Object.entries(writes).find(([k, v]) => k.startsWith('grocery-catalog/') && v && v.name)[1];
+    expect(food.name).toBe('Oat milk');
+    const row = Object.entries(writes).find(([k, v]) => k.startsWith('shopping-list/') && v && v.groceryId === food.id)[1];
+    expect(row).toMatchObject({ quantity: 2, source: 'manual', purchased: false });
+    expect(done).toEqual(['Took Cheezits off', 'Added Oat milk']);
+  });
+
+  it('ignores rows and lessons it was never shown', () => {
+    const request = talkRequest({ shoppingList, catalog, message: 'x', now });
+    const { writes } = applyTalk({ reply: '', changes: [{ op: 'remove', row: 'r9', food: '', quantity: 0 }, { op: 'quantity', row: 'r0', food: '', quantity: 0 }], lessons: [], forget: ['nope'] }, request, { shoppingList, catalog, lessons: {}, newId, now });
+    expect(writes).toEqual({});
+  });
+
+  it('forgetting a "never" lesson lets the food back on, unless another lesson still says never', () => {
+    const lessons = {
+      a: { id: 'a', text: 'Eggs are delivered.', effect: 'never', foods: ['eggs'] },
+      b: { id: 'b', text: 'Never buy milk, we have a cow.', effect: 'never', foods: ['milk'] },
+      c: { id: 'c', text: 'Milk comes from the farm stand.', effect: 'never', foods: ['milk'] }
+    };
+    const request = talkRequest({ shoppingList, catalog, lessons, message: 'we buy eggs and milk again now', now });
+    const { writes } = applyTalk({ reply: 'OK', changes: [], lessons: [], forget: ['a', 'b'] }, request, { shoppingList, catalog, lessons, newId, now });
+    expect(writes['list-lessons/a']).toBeNull();
+    expect(writes['grocery-catalog/eggs/notShopped']).toBeNull();
+    expect(writes['grocery-catalog/milk/notShopped']).toBeUndefined(); // lesson c still covers milk
+    expect(lessonLines(lessons)).toHaveLength(3);
+  });
+
+  it('finds foods by meaning-ish names', () => {
+    expect(foodNamed(catalog, 'eggs').id).toBe('eggs');
+    expect(foodNamed(catalog, 'EGG').id).toBe('eggs');
+    expect(foodNamed(catalog, 'cheezits').id).toBe('cheez');
+    expect(foodNamed(catalog, 'butter')).toBeNull();
+    expect(foodNamed(catalog, 'oat milk')).toBeNull();
+    expect(foodNamed({ f: { id: 'f', name: 'Crumbled feta' } }, 'feta').id).toBe('f');
+    expect(foodNamed({ a: { id: 'a', name: 'Chocolate Milk' }, b: { id: 'b', name: 'Oat Milk' } }, 'milk')).toBeNull();
+  });
+
+  it('"Maybe add these?" leaves out a food he said never to buy', () => {
+    const cat = { yog: { id: 'yog', name: 'Yogurt', notShopped: true } };
+    const usageLog = { yog: { '2026-11-01': { bought: 'manual' }, '2026-11-15': { bought: 'manual' }, '2026-12-01': { bought: 'manual' } } };
+    expect(suggestRegulars({ catalog: cat, usageLog, shoppingList: {}, timers: {}, now })).toEqual([]);
+  });
+});

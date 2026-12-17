@@ -5,6 +5,7 @@ import { isNativeShell, nativeGoogleSignIn } from '@/utils/houseShell.js';
 import { db, auth, authReady, firebaseConfig } from '@/firebase';
 import { judgedRows, judgementBasis, judgementRequest, readJudgement } from './listJudgement';
 import { requestPantry } from '@/utils/fridge/pantry';
+import { talkRequest, applyTalk, lessonLines } from './listTalk';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
 import { analyzeDuplicates, findSimilar, remapMealIngredients } from './ingredients';
@@ -101,6 +102,9 @@ export default createStore({
     // is true while one is being made.
     listJudgement: null,
     listJudging: false,
+    // What he has taught the list in conversation (store/listTalk.js):
+    // <hat>/list-lessons, id -> { id, text, effect, foods, at }.
+    listLessons: {},
     shoppingList: {}, // Unified shopping list: id → { groceryId, quantity, units, aisle, location, source, mealId?, purchased }
 
     // Hats this user belongs to — backs the MealHats sharing screen.
@@ -218,6 +222,9 @@ export default createStore({
       state.drawnMeals = drawnMeals;
     },
     // NEW UNIFIED DATA MUTATIONS
+    setListLessons (state, lessons) {
+      state.listLessons = lessons || {};
+    },
     setListJudgement (state, judgement) {
       state.listJudgement = judgement || null;
     },
@@ -423,7 +430,8 @@ export default createStore({
           catalog,
           drawnMeals: context.state.drawnMeals || [],
           getMeal: (id) => context.getters.getMeal(id),
-          timers
+          timers,
+          notes: lessonLines(context.state.listLessons)
         });
         const user = await authReady.then(() => auth.currentUser);
         const idToken = user ? await user.getIdToken() : '';
@@ -442,6 +450,56 @@ export default createStore({
         listJudgementAsk.asking = false;
         context.commit('setListJudging', false);
       }
+    },
+
+    // Talking about the list (store/listTalk.js has the why, in Matt's words).
+    async loadListLessons (context) {
+      const hat = context.state.databaseTopKey;
+      if (!hat) return {};
+      const lessons = (await get(ref(db, `${hat}/list-lessons`)).catch(() => null))?.val() || {};
+      context.commit('setListLessons', lessons);
+      return lessons;
+    },
+    /**
+     * One turn of the conversation: sends what he said with the list, the
+     * lessons and the turns so far; applies the answer in one write. Resolves
+     * to { reply, done }. Throws with a message he can read.
+     */
+    async talkAboutList (context, { message, history = [] } = {}) {
+      const hat = context.state.databaseTopKey;
+      const key = context.state.fridge?.fridgeKey;
+      if (!hat || !key) throw new Error('The household is not loaded yet.');
+      const lessons = await context.dispatch('loadListLessons');
+      // The list as it is in the database right now, not as this tab last saw it.
+      const shoppingList = (await get(ref(db, `${hat}/shopping-list`))).val() || {};
+      const catalog = context.state.groceryCatalog || {};
+      const request = talkRequest({ shoppingList, catalog, judgement: context.state.listJudgement, lessons, history, message });
+      const user = await authReady.then(() => auth.currentUser);
+      const idToken = user ? await user.getIdToken() : '';
+      const result = await requestPantry(request.pantry, { householdKey: key, idToken });
+      if (context.state.databaseTopKey !== hat) throw new Error('The household changed while that was being worked out.');
+      const { writes, done, reply } = applyTalk(result, request, { shoppingList, catalog, lessons, newId: uuidv4 });
+      if (Object.keys(writes).length) {
+        await update(ref(db, hat), removeNaNAndUndefined(writes));
+        await context.dispatch('loadListLessons');
+      }
+      // Kept, like the talk-throughs, so a wrong turn can be looked at later.
+      push(ref(db, `${hat}/list-talks`), removeNaNAndUndefined({ at: new Date().toISOString(), message, reply, done, writes: Object.keys(writes) })).catch(() => {});
+      return { reply, done };
+    },
+    /** Taking a lesson back by hand (the list's "What it has learned"). */
+    async forgetListLesson (context, id) {
+      const hat = context.state.databaseTopKey;
+      const lessons = context.state.listLessons || {};
+      const lesson = lessons[id];
+      if (!hat || !lesson) return;
+      const writes = { [`list-lessons/${id}`]: null };
+      const stillNever = new Set(Object.values(lessons).filter((l) => l && l.id !== id && l.effect === 'never').flatMap((l) => l.foods || []));
+      for (const foodId of lesson.foods || []) {
+        if (!stillNever.has(foodId)) writes[`grocery-catalog/${foodId}/notShopped`] = null;
+      }
+      await update(ref(db, hat), writes);
+      await context.dispatch('loadListLessons');
     },
 
     // Each talk-through is KEPT now (2026-11-01): his words, what the reader

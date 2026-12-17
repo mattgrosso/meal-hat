@@ -55,7 +55,7 @@ const norm = (name) => String(name || '').trim().toLowerCase();
  * hat; `recipes` the weeknight recipes (for their minutes); `log`, `tried`,
  * `passes` and `missing` are the kitchen's own records (<hat>/cooking/kitchen).
  */
-export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = {}, log = {}, tried = {}, passes = {}, missing = {}, now = new Date() } = {}) {
+export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = {}, log = {}, tried = {}, passes = {}, missing = {}, lessons = {}, now = new Date() } = {}) {
   const today = iso(now);
   const byName = new Map(list(catalog).filter((entry) => entry?.name).map((entry) => [norm(entry.name), entry]));
   const inventory = Object.entries(timers || {})
@@ -106,7 +106,10 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
   const notThere = list(missing).filter((m) => m.food && toDay(m.date) >= since)
     .map((m) => line(`${toDay(m.date)}: no ${m.food}${m.dinner ? ` (for ${m.dinner})` : ''}`)).slice(0, 30);
 
-  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, today } };
+  // What he has taught the shopping list in conversation (listTalk.js), so
+  // the menu's "buy" never asks for what they get elsewhere.
+  const shopping = list(lessons).filter((l) => l && l.text).map((l) => String(l.text).slice(0, 300)).slice(0, 40);
+  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(shopping.length ? { shopping } : {}), today } };
 }
 
 /** Can this dinner be made from the cards as they stand? Also what it lacks. A card within 15% of the amount counts: "about half a bag" is not a measurement. */
@@ -181,6 +184,8 @@ export function storedMenu (result, { wanted, now = Date.now() } = {}) {
   return { madeAt: now, madeFor: Number(wanted) || now, note: menu.note || '', dinners: menu.dinners || [], buy: menu.buy || [] };
 }
 
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const leftOff = (entry, now = new Date()) => Boolean(entry?.notShopped) || Boolean(entry?.skippedUntil && String(entry.skippedUntil).slice(0, 10) >= localDay(now));
 const sameFood = (a, b) => String(a || '').trim().toLowerCase().replace(/e?s$/, '') === String(b || '').trim().toLowerCase().replace(/e?s$/, '');
 
 /**
@@ -214,6 +219,9 @@ export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId })
       foods.push(entry);
     }
     if (waiting.has(entry.id)) continue;
+    // Taught in conversation: bought elsewhere, or left off this week
+    // (listTalk.js shopsFor; repeated here because this file imports nothing).
+    if (leftOff(entry)) continue;
     waiting.add(entry.id);
     const id = newId();
     writes[`shopping-list/${id}`] = {

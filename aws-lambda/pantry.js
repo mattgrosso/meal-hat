@@ -17,6 +17,14 @@
 //          the meals and the list know it by).
 //   sizes  the catalog's `packageSize` and unit labels, checked against how
 //          the meals actually use each food ("28 cans" that are 28 ounces).
+//   talk   (2026-12-17) a conversation about the list. Matt: "tap a button and
+//          then chat with Claude ... about what's on the list and why, so that
+//          I can modify the list in conversation, and then the app should be
+//          able to learn from the things I teach it ... the app added eggs to
+//          the list, but we get our eggs from a delivery service." Answers with
+//          a reply, changes to the list, and lessons to keep. The app applies
+//          them (src/store/listTalk.js); the lessons ride along with every
+//          later list check and menu.
 //
 // This file is the part that can be read without AWS: schemas, prompts,
 // request checks. The job plumbing is in perishable-vision.js.
@@ -33,6 +41,8 @@ const short = (value, max) => typeof value === 'string' && value.length > 0 && v
 const isList = (value, max) => Array.isArray(value) && value.length <= max;
 const cardsOk = (cards) => isList(cards, MAX_CARDS) && cards.every((c) => c && short(c.id, 40) && short(c.title, 80));
 
+const notesOk = (notes) => isList(notes || [], 60) && (notes || []).every((n) => short(n, 300));
+
 const pantryRequestError = (pantry) => {
   const bad = (error) => ({ status: 400, error });
   if (!pantry || typeof pantry !== 'object') return bad('pantry must be an object');
@@ -42,6 +52,15 @@ const pantryRequestError = (pantry) => {
     if (!isList(pantry.rows, MAX_ROWS) || !pantry.rows.every((r) => r && short(r.id, 80) && short(r.name, 80))) return bad('rows must be a short list of { id, name }');
     if (!cardsOk(pantry.inventory || [])) return bad('inventory must be a short list of cards');
     if (!isList(pantry.meals || [], MAX_MEALS)) return bad('meals must be a short list');
+    if (!notesOk(pantry.notes)) return bad('notes must be a short list of short lines');
+    return null;
+  }
+  if (pantry.kind === 'talk') {
+    if (!isList(pantry.rows, MAX_ROWS) || !pantry.rows.every((r) => r && short(r.id, 80) && short(r.name, 80))) return bad('rows must be a short list of { id, name }');
+    if (!isList(pantry.foods || [], MAX_FOODS) || !(pantry.foods || []).every((f) => short(f, 80))) return bad('foods must be a short list of names');
+    if (!isList(pantry.lessons || [], 60) || !(pantry.lessons || []).every((l) => l && short(l.id, 40) && short(l.text, 300))) return bad('lessons must be a short list of { id, text }');
+    if (!isList(pantry.history || [], 12) || !(pantry.history || []).every((t) => t && ['you', 'claude'].includes(t.role) && short(t.text, 2000))) return bad('history must be a short list of turns');
+    if (!short(pantry.message, 2000)) return bad('Say something first.');
     return null;
   }
   if (pantry.kind === 'tidy') {
@@ -106,7 +125,9 @@ const rowLine = (r) => {
 
 const mealLine = (m) => `${m.date} ${m.name}: ${(m.ingredients || []).map((i) => `${i.quantity ?? ''} ${i.units || ''} ${i.name}`.replace(/\s+/g, ' ').trim()).join(', ') || '(no ingredients listed)'}`;
 
-const buildListPrompt = ({ rows, meals, inventory, today }) => `A household plans its dinners a week or two ahead and keeps a record of the food in the house. You have the shopping list as it stands, the meals it was built from, and the record of what is in the house. For every row of the list, work out whether they need to buy it.
+const notesSection = (notes) => (notes && notes.length ? `\nWHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules; follow them):\n${notes.map((n) => `- ${n}`).join('\n')}\n` : '');
+
+const buildListPrompt = ({ rows, meals, inventory, today, notes }) => `A household plans its dinners a week or two ahead and keeps a record of the food in the house. You have the shopping list as it stands, the meals it was built from, and the record of what is in the house. For every row of the list, work out whether they need to buy it.
 
 Today is ${today || 'not given'}.
 
@@ -118,7 +139,7 @@ ${(meals || []).map(mealLine).join('\n') || '(none scheduled)'}
 
 WHAT IS IN THE HOUSE, one card per food as [id] name (details). Counts are in packages and may be fractions: 0.5 is half a package.
 ${(inventory || []).map(cardLine).join('\n') || '(nothing on record)'}
-
+${notesSection(notes)}
 HOW TO JUDGE A ROW
 
 - Find the food in the house yourself. Names will not match exactly: the list says "Mozzarella", a card says "Mozzarella Pearls" (a different food) and another says "Mozzarella" (the same). "Cheddar Cheese" on the list and "Sliced Cheddar" in the house are different forms; think about whether the meal could use it, and if you count it, say so. Two cards can be the same food; add them up.
@@ -264,8 +285,92 @@ const readSizes = async (pantry, { readStructured }) => {
   return { kind: 'sizes', foods: parsed.foods ?? [] };
 };
 
+// --- talking about the list (2026-12-17) ---------------------------------------
+
+const TALK_SCHEMA = {
+  type: 'object',
+  properties: {
+    reply: { type: 'string', description: 'What you say back: one to three short plain sentences, as a person would. Say what you changed and anything you will remember. No lists, no markdown.' },
+    changes: {
+      type: 'array',
+      description: 'Changes to the list that they asked for or plainly meant. Empty if none.',
+      items: {
+        type: 'object',
+        properties: {
+          op: { type: 'string', enum: ['remove', 'add', 'quantity'], description: '"remove" takes a row off this trip. "add" puts a food on. "quantity" changes how many of a row to buy.' },
+          row: { type: 'string', description: 'For remove and quantity: the row id exactly as given. Empty for add.' },
+          food: { type: 'string', description: 'For add: the food, using their own name for it from THEIR FOODS when it is one of those. Empty otherwise.' },
+          quantity: { type: 'number', description: 'For add and quantity: how many to buy. 0 for remove.' }
+        },
+        required: ['op', 'row', 'food', 'quantity'],
+        additionalProperties: false
+      }
+    },
+    lessons: {
+      type: 'array',
+      description: 'Standing things to remember for every list from now on: only what they said that holds beyond this trip ("we get eggs delivered", "we always buy the big tub of yogurt", "never buy store-brand pasta"). Not one-off wishes for this trip. Empty if none.',
+      items: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'The lesson as one short plain sentence, in their terms: "Eggs come from a delivery service; never put them on the list."' },
+          effect: { type: 'string', enum: ['never', 'note'], description: '"never": these foods must never go on the shopping list (they get them elsewhere, or never buy them). "note": guidance about how they shop, for whoever builds the list.' },
+          foods: { type: 'array', items: { type: 'string' }, description: 'For "never": the foods it covers, by their own names from THEIR FOODS where possible. Empty for a general note.' }
+        },
+        required: ['text', 'effect', 'foods'],
+        additionalProperties: false
+      }
+    },
+    forget: { type: 'array', items: { type: 'string' }, description: 'Ids of lessons from WHAT YOU ALREADY KNOW that they have now said are wrong or no longer true. Empty if none.' }
+  },
+  required: ['reply', 'changes', 'lessons', 'forget'],
+  additionalProperties: false
+};
+
+const talkRowLine = (r) => {
+  const bits = [];
+  const amount = `${r.quantity ?? ''} ${r.units || ''}`.trim();
+  if (amount) bits.push(amount);
+  bits.push(r.source === 'meal' ? 'for a planned meal' : r.source === 'stock' ? 'a regular they keep in; the app thinks they are running low' : r.source === 'menu' ? 'the menu wants it for dinners it suggested' : 'added by hand');
+  if (r.why) bits.push(r.why);
+  return `[${r.id}] ${r.name} (${bits.join('; ')})`;
+};
+
+const buildTalkPrompt = ({ rows, foods = [], lessons = [], history = [], message, today }) => `You look after a household's shopping list in a grocery app. The person who does the shopping is talking to you about the list: why something is on it, taking things off, adding things, and telling you how they shop so the app learns. Today is ${today || 'today'}.
+
+THE LIST AS IT STANDS, one row per line as [id] food (amount; why it is there):
+${rows.map(talkRowLine).join('\n') || '(the list is empty)'}
+
+THEIR FOODS (names the app already knows; use these names when they mean one of them):
+${foods.join(', ') || '(none)'}
+
+WHAT YOU ALREADY KNOW ABOUT HOW THEY SHOP, as [id] lesson:
+${lessons.map((l) => `[${l.id}] ${l.text}`).join('\n') || '(nothing yet)'}
+
+${history.length ? `THE CONVERSATION SO FAR:\n${history.map((t) => `${t.role === 'you' ? 'Them' : 'You'}: ${t.text}`).join('\n')}\n\n` : ''}THEY SAY NOW:
+${message}
+
+HOW TO ANSWER
+
+- If they ask why something is on the list, answer from the row's reason. Do not invent reasons.
+- Change the list only as far as they asked or plainly meant. "We get eggs delivered" means eggs come off the list now AND a lesson that eggs never go on it ("never", with the food). "We don't need milk this week" is a removal and no lesson.
+- A lesson is only for what holds from now on. Do not repeat a lesson you already know; if they correct one, put its id in "forget" and give the corrected lesson.
+- Match foods by meaning, not spelling: "eggs" is the row "Eggs"; "the cheese for the tacos" is whichever cheese row is for a meal.
+- If what they said is unclear, change nothing and ask one short question in "reply".
+- Talk like a helpful person in a shop, briefly. No lists or markdown in "reply".`;
+
+const readTalk = async (pantry, { readStructured }) => {
+  const parsed = await readStructured({
+    model: MODEL,
+    thinking: { type: 'adaptive' },
+    output_config: { format: { type: 'json_schema', schema: TALK_SCHEMA } },
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildTalkPrompt(pantry) }] }]
+  }, 'That was too much to work through in one go.');
+  return { kind: 'talk', reply: String(parsed?.reply || ''), changes: parsed?.changes ?? [], lessons: parsed?.lessons ?? [], forget: parsed?.forget ?? [] };
+};
+
 const readPantry = async ({ pantry }, tools) => {
   if (pantry.kind === 'menu') return readMenu(pantry, tools);
+  if (pantry.kind === 'talk') return readTalk(pantry, tools);
   if (pantry.kind === 'list') return readList(pantry, tools);
   if (pantry.kind === 'tidy') return readTidy(pantry, tools);
   return readSizes(pantry, tools);
@@ -277,7 +382,9 @@ module.exports = {
   buildListPrompt,
   buildTidyPrompt,
   buildSizesPrompt,
+  buildTalkPrompt,
   LIST_SCHEMA,
+  TALK_SCHEMA,
   TIDY_SCHEMA,
   SIZES_SCHEMA
 };
