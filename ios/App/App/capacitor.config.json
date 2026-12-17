@@ -1,17 +1,19 @@
 {
   "appId": "com.mattgrosso.mealhat",
-  "appName": "Meal Hat",
+  "appName": "Suppergood",
   "webDir": "dist",
   "server": {
-    "url": "https://mealhat.com",
+    "url": "https://suppergood.com",
     "allowNavigation": [
+      "suppergood.com",
+      "www.suppergood.com",
       "mealhat.com",
       "www.mealhat.com"
     ]
   },
   "ios": {
     "contentInset": "never",
-    "scheme": "Meal Hat",
+    "scheme": "Suppergood",
     "handleApplicationNotifications": false,
     "appendUserAgent": "HouseShell/1",
     "limitsNavigationsToAppBoundDomains": true,

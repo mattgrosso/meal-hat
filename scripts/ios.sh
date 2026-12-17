@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build Meal Hat's iOS shell (ios/) and put it on a device or simulator.
+# Build Suppergood's iOS shell (ios/) and put it on a device or simulator.
 # Stamped from ~/code/tools/ios-shell (edit the template there, then re-stamp).
 #
 #   sh scripts/ios.sh phone          build, sign and install on Matt's iPhone Duo over Wi-Fi
@@ -7,7 +7,7 @@
 #   sh scripts/ios.sh sim local      the same, but loading http://localhost:4173 (a served build)
 #   sh scripts/ios.sh sim live /route    a third word is a route to open
 #
-# The shell only loads https://mealhat.com, so this is needed ONLY when something
+# The shell only loads https://suppergood.com, so this is needed ONLY when something
 # under ios/ changes; web deploys reach the installed app on their own.
 # Never run `npx cap sync`: it repoints the Capacitor package at GitHub, and
 # Xcode's checkout of that hangs on this Mac.

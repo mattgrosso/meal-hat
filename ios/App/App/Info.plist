@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Meal Hat</string>
+	<string>Suppergood</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -34,7 +34,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ShellSite</key>
-	<string>https://mealhat.com</string>
+	<string>https://suppergood.com</string>
 	<key>ShellRouting</key>
 	<string>hash</string>
 	<key>ShellSignInPath</key>
@@ -80,6 +80,8 @@
 	</array>
 	<key>WKAppBoundDomains</key>
 	<array>
+		<string>suppergood.com</string>
+		<string>www.suppergood.com</string>
 		<string>mealhat.com</string>
 		<string>www.mealhat.com</string>
 	</array>
