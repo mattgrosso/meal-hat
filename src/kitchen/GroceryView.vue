@@ -5,9 +5,12 @@
         <p class="glist__date">{{ dateLine }}</p>
         <h1 class="glist__title">Grocery list</h1>
       </div>
-      <div class="glist__count" :aria-label="`${rows.length} things on the list`">
-        <span class="glist__count-n">{{ rows.length }}</span>
-        <span class="glist__count-u">{{ rows.length === 1 ? 'thing' : 'things' }}</span>
+      <div class="glist__side">
+        <div class="glist__count" :aria-label="`${rows.length} things on the list`">
+          <span class="glist__count-n">{{ rows.length }}</span>
+          <span class="glist__count-u">{{ rows.length === 1 ? 'thing' : 'things' }}</span>
+        </div>
+        <button type="button" class="glist__link glist__dinner" @click="$emit('dinner')">Dinner &rsaquo;</button>
       </div>
     </header>
 
@@ -60,7 +63,6 @@
         <i class="bi" :class="listening ? 'bi-soundwave' : 'bi-mic-fill'" aria-hidden="true"></i>
         <span class="glist__btn-text">{{ listening ? (heard || 'Listening…') : 'Say it' }}</span>
       </button>
-      <button type="button" class="glist__link glist__dinner" @click="$emit('dinner')">Dinner &rsaquo;</button>
     </footer>
   </main>
 </template>
@@ -268,7 +270,7 @@ onBeforeUnmount(() => {
 }
 
 /* ---- the top ---- */
-.glist__top { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; }
+.glist__top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .glist__heading { min-width: 0; }
 .glist__date { font-size: var(--k-xs); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--g-soft); margin-bottom: 0.35em; }
 .glist__title {
@@ -325,8 +327,8 @@ onBeforeUnmount(() => {
 .glist__note { font-size: var(--k-sm); font-weight: 700; text-align: center; color: var(--g-produce); }
 
 /* ---- buttons ---- */
-.glist__actions { display: grid; grid-template-columns: 2fr 1fr auto; align-items: center; gap: clamp(12px, 2.5vw, 22px); padding-right: 60px; }
-.glist__actions--solo { grid-template-columns: 1fr auto; }
+.glist__actions { display: grid; grid-template-columns: 3fr 2fr; align-items: center; gap: clamp(12px, 2.5vw, 22px); padding-right: 60px; }
+.glist__actions--solo { grid-template-columns: 1fr; }
 .glist__btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.45em; min-width: 0;
   min-height: 60px; padding: 0.45em 1em; border-radius: 18px;
@@ -345,7 +347,8 @@ onBeforeUnmount(() => {
   font: inherit; font-size: var(--k-xs); font-weight: 700; color: var(--g-soft);
   text-decoration: underline; text-underline-offset: 0.25em; cursor: pointer;
 }
-.glist__dinner { white-space: nowrap; }
+.glist__side { flex: none; display: flex; flex-direction: column; align-items: center; }
+.glist__dinner { white-space: nowrap; min-height: 40px; padding-bottom: 0; }
 
 /* ---- adding ---- */
 .glist__add { display: flex; flex-direction: column; gap: clamp(10px, 2vw, 16px); }
