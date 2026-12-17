@@ -88,9 +88,24 @@ onAuthStateChanged(auth, (user) => markAuthReady(user));
 //
 // ONLY the fridge may call this. A signed-out phone on a normal meal-hat route
 // must reach the Login screen, not quietly acquire an anonymous session.
+//
+// And never on a person's phone (2026-12-16): a device where someone signed
+// in (Meal Hat keeps their email) and that is not a wall (no fridge key or
+// wall pin in its address) gets no stand-in. On Matt's Duo one took the place
+// of his Google session and his own hat refused him as a stranger.
+const isPersonsDevice = () => {
+  try {
+    const query = new URLSearchParams(window.location.search);
+    return Boolean(window.localStorage.getItem('mealHatUserEmail')) && !query.has('k') && !query.has('kd') && query.get('view') !== 'wall';
+  } catch {
+    return false;
+  }
+};
+
 export const ensureSession = async () => {
   const user = await authReady;
   if (user) return user;
+  if (isPersonsDevice()) return null;
 
   const { signInAnonymously } = await import('firebase/auth');
   const credential = await signInAnonymously(auth);

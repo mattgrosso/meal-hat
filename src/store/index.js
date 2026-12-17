@@ -763,8 +763,16 @@ export default createStore({
       // localStorage says signed in, Firebase disagrees — the session really has
       // lapsed. Say so and send them to log in again, rather than leaving an
       // app that looks logged in and quietly reads nothing.
-      if (!authUser) {
-        console.warn('Stored session has no Firebase user; signing out.');
+      //
+      // A stand-in session counts as no session (2026-12-16, Matt on his Duo:
+      // "It's telling me that I don't have the right account"). The fridge
+      // screen signs in ANONYMOUSLY when it finds nobody (that is for the
+      // wall), and the kitchen wall has its own account; either one on a
+      // person's phone took the place of their Google sign-in, and the hat
+      // then refused it as a stranger. Only a real account with an email may
+      // open a hat; anything else signs out and goes to log in.
+      if (!authUser || authUser.isAnonymous || !authUser.email) {
+        console.warn('Stored session has no Firebase user with an email; signing out.');
         context.dispatch('logout');
         router.push('/login');
         return;
