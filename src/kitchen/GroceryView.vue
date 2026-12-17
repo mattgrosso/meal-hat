@@ -224,7 +224,8 @@ onBeforeUnmount(() => {
 
 .glist__note { font-size: var(--k-sm); color: var(--k-good); text-align: center; }
 
-.glist__actions { display: grid; grid-template-columns: 2fr 1fr; gap: clamp(12px, 2.5vw, 24px); }
+/* Clear of the house bug button in the bottom-right corner. */
+.glist__actions { display: grid; grid-template-columns: 2fr 1fr; gap: clamp(12px, 2.5vw, 24px); padding-right: 64px; }
 .glist__actions--solo { grid-template-columns: 1fr; }
 .glist__actions .kbtn { width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .glist__listening { border-color: var(--k-accent); color: var(--k-accent); }
