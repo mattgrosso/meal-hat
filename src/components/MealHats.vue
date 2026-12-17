@@ -172,16 +172,14 @@ export default {
     }
   },
   methods: {
-    // Two writes, in this order: the key first, then the feed itself. The
-    // publish reads the key back out of state, so generating it and publishing
-    // in parallel would publish nothing on the very first press.
+    // The key only: the feed itself is written by the server (meal-hat-push,
+    // every 15 minutes) from the menu, since Meal Hat 2 has no schedule.
     async enableMirrorFeed () {
       this.mirrorFeedError = null;
       this.enablingMirrorFeed = true;
 
       try {
         await this.$store.dispatch('ensureMirrorFeedKey');
-        await this.$store.dispatch('publishMirrorFeed');
       } catch (error) {
         this.mirrorFeedError = 'Could not turn the mirror feed on. Try again in a moment.';
       } finally {

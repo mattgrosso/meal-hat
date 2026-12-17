@@ -8,14 +8,11 @@ import { requestPantry } from '@/utils/fridge/pantry';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
 import { analyzeDuplicates, findSimilar, remapMealIngredients } from './ingredients';
-import { withDrawnDate, compareByDate, isUpcoming, toISODate, isoDaysAgo, todayISO, cookedUpdates } from './schedule';
+import { compareByDate, isUpcoming, toISODate, isoDaysAgo } from './schedule';
 import { readingsPatch, unreadingPatch, receiptPatch, prunePatch, mealUsage } from './usage';
 import { planShoppingList } from './shoppingPlan';
 import { onHandUntilFrom } from './fridge/inHouse';
-import { buildMirrorFeed, feedSignature } from '../assets/javascript/mirrorFeed';
 import fridge from './fridge';
-import { buildSpokenFor, spokenForSignature } from './fridge/spokenFor';
-import { spokenForPath } from './fridge/paths';
 import { checkHatAccess, hatToFallBackTo } from './hatAccess';
 
 // One list judgement at a time, and never the same one twice (refreshListJudgement).
@@ -44,9 +41,6 @@ const hatChecks = new Map();
 // Detach for the hat's `fridgeKey` pointer listener. Sign-out closes it before
 // the session ends (the rules would revoke it), and switching hats replaces it.
 let fridgeKeyPointerOff = null;
-// The last "spoken for" answer checked against the fridge (publishSpokenFor),
-// so an unchanged week costs no read and no write.
-let spokenForChecked = null;
 const detachFridgeKeyPointer = () => {
   if (fridgeKeyPointerOff) fridgeKeyPointerOff();
   fridgeKeyPointerOff = null;
@@ -125,10 +119,6 @@ export default createStore({
     // every guarded navigation.
     mirrorFeedSubscribedFor: null,
 
-    // What the mirror was last checked against, as feedSignature() of the
-    // upcoming schedule this device holds. Lets every drawnMeals snapshot ask
-    // "did the mirror's three weeks change?" without a database read.
-    mirrorFeedCheckedSignature: null,
 
     // This hat's fridge key, or null if the hat has no fridge. Per-hat, so
     // clearState drops it, and paired with its own subscribed-for marker for
@@ -267,9 +257,6 @@ export default createStore({
     setMirrorFeedSubscribedFor (state, hat) {
       state.mirrorFeedSubscribedFor = hat || null;
     },
-    setMirrorFeedCheckedSignature (state, signature) {
-      state.mirrorFeedCheckedSignature = signature || null;
-    },
     setFridgeKeyForHat (state, key) {
       state.fridgeKeyForHat = key || null;
       state.fridgeKeyLoaded = true;
@@ -289,7 +276,6 @@ export default createStore({
       state.mealHatsList = null;
       state.mirrorFeedKey = null;
       state.mirrorFeedSubscribedFor = null;
-      state.mirrorFeedCheckedSignature = null;
       state.fridgeKeyForHat = null;
       state.fridgeKeySubscribedFor = null;
       state.fridgeKeyLoaded = false;
@@ -886,9 +872,6 @@ export default createStore({
 
           // Commit the fetched meals to the state.
           context.commit('setMeals', mealsArray);
-          // A renamed meal reads differently on the mirror too.
-          context.dispatch('mirrorScheduleChanged');
-          context.dispatch('publishSpokenFor');
         });
       }
 
@@ -933,8 +916,6 @@ export default createStore({
             // Commit the fetched drawnMealsWithHistory and drawnMeals to the state.
             context.commit('setDrawnMealsWithHistory', sortedByDate);
             context.commit('setDrawnMeals', futureDates);
-            context.dispatch('mirrorScheduleChanged');
-            context.dispatch('publishSpokenFor');
           });
         };
         subscribeDrawnMeals();
@@ -990,8 +971,6 @@ export default createStore({
       if (Object.keys(context.state.groceryCatalog).length === 0) {
         listenToHat(ref(db, `${context.state.databaseTopKey}/grocery-catalog`), (snapshot) => {
           context.commit('setGroceryCatalog', snapshot.val());
-          // A packageSize changes how much of a food the week's meals use.
-          context.dispatch('publishSpokenFor');
         });
       }
 
@@ -1025,7 +1004,6 @@ export default createStore({
           // `subscribe` is guarded on its own subscribedTo, so dispatching it
           // on every guarded navigation costs nothing.
           if (key) context.dispatch('fridge/subscribe', key);
-          if (key) context.dispatch('publishSpokenFor');
         });
       }
 
@@ -1044,119 +1022,15 @@ export default createStore({
         context.commit('setMirrorFeedSubscribedFor', context.state.databaseTopKey);
         listenToHat(ref(db, `${context.state.databaseTopKey}/mirrorFeedKey`), (snapshot) => {
           context.commit('setMirrorFeedKey', snapshot.val());
-          context.dispatch('publishMirrorFeedIfStale');
-          context.dispatch('mirrorScheduleChanged');
         });
       }
     },
 
-    // Republish on app open, at most every six hours.
-    //
-    // Drawing already republishes, and that covers the schedule CHANGING. This
-    // covers the schedule merely getting older: the feed carries a fixed window
-    // of days, so without a periodic refresh a hat that is drawn a month ahead
-    // and then left alone would watch the mirror empty out from the front.
-    async publishMirrorFeedIfStale (context) {
-      if (!context.state.mirrorFeedKey) return;
-
-      const stamp = `mealHat.mirrorFeed.lastPublish.${context.state.databaseTopKey}`;
-      const last = Number(window.localStorage.getItem(stamp) || 0);
-      if (Date.now() - last < 6 * 60 * 60 * 1000) return;
-
-      // Written BEFORE the publish, not after. A hat whose publish keeps
-      // failing (rules, offline, a half-open socket) would otherwise retry on
-      // every snapshot callback for the whole session.
-      window.localStorage.setItem(stamp, String(Date.now()));
-      await context.dispatch('publishMirrorFeed');
-    },
-    // Bug report (2026-11-02, Matt): the mirror said pesto pasta tonight while
-    // the app said tortellini soup. Only a draw and a hand-placed meal used to
-    // republish, so a swap or delete on the schedule — or Enjoy Cooking moving
-    // a night for a lesson, or another phone doing any of those — left the
-    // mirror on the old plan for up to six hours, or until the next draw.
-    //
-    // So every drawnMeals (and meals) snapshot lands here, whoever wrote it.
-    // It costs nothing unless the next three weeks as THIS device holds them
-    // differ from the last ones checked; then publishMirrorFeed compares with
-    // the live feed and writes only if the mirror would show something else.
-    async mirrorScheduleChanged (context) {
-      if (!context.state.mirrorFeedKey || !context.state.meals || !context.state.drawnMeals) return;
-
-      const signature = feedSignature(buildMirrorFeed(context.state.drawnMeals, context.state.meals));
-      if (signature === context.state.mirrorFeedCheckedSignature) return;
-
-      context.commit('setMirrorFeedCheckedSignature', signature);
-      await context.dispatch('publishMirrorFeed');
-    },
-    // Tell the fridge what the coming week's meals will use, so Today's idea
-    // (made by the wall, which cannot read the schedule) leaves that food
-    // alone. See store/fridge/spokenFor.js.
-    //
-    // Runs on every meals, drawnMeals and catalog snapshot, so it is cheap
-    // unless something changed: it works from this device's state (drawnMeals
-    // is a trailing window, so it holds every night ahead), skips the write
-    // when the answer matches the last one checked, and on the first check of
-    // a session compares with what the fridge already holds. A late echo of a
-    // draw lands as one more snapshot and simply runs it again.
-    async publishSpokenFor (context) {
-      const key = context.state.fridgeKeyForHat;
-      const { meals, drawnMeals, groceryCatalog } = context.state;
-      // A half-loaded hat would publish "nothing is planned" and free up the
-      // whole week, so wait for all three.
-      if (!key || !auth.currentUser || !meals || !drawnMeals || !Object.keys(groceryCatalog || {}).length) return;
-
-      const days = buildSpokenFor({
-        drawnMeals,
-        getMeal: (id) => context.getters.getMeal(id),
-        catalog: groceryCatalog
-      });
-      const signature = `${key}|${spokenForSignature(days)}`;
-      if (signature === spokenForChecked) return;
-      spokenForChecked = signature;
-
-      try {
-        // Spelled out rather than through spokenForPath: the whole-hat read
-        // guard (no-root-database-reads.spec.js) reads paths off the source.
-        const live = await get(ref(db, `fridge/${key}/spokenFor/days`));
-        if (`${key}|${spokenForSignature(live.val())}` === signature) return;
-        if (!auth.currentUser || context.state.fridgeKeyForHat !== key) return;
-        await set(ref(db, spokenForPath(key)), { days, publishedAt: new Date().toISOString() });
-      } catch (error) {
-        // Allowed to try again on the next snapshot.
-        spokenForChecked = null;
-        console.warn('Could not tell the fridge what the week\'s meals need:', error?.message || error);
-      }
-    },
     async setDBValue (context, dbEntry) {
       const timestamp = Date.now();
       const uuid = uuidv4();
       const valueWithId = { ...dbEntry.value, id: `${timestamp}-${uuid}` };
       return set(ref(db, `${context.state.databaseTopKey}/${dbEntry.path}/${timestamp}-${uuid}`), removeNaNAndUndefined(valueWithId));
-    },
-    // Record that a meal was ACTUALLY cooked, not merely drawn.
-    //
-    // The draw weights by how overdue a meal is, and it used to read the drawn
-    // date — a plan, not an event. A meal drawn onto Tuesday and then not made
-    // still counted as recent and stayed unlikely for its whole interval, so
-    // the meals most often skipped were the ones the hat kept skipping.
-    //
-    // Written per-key rather than by writing the meal back whole: meals are a
-    // shared collection and someone else may be editing the same one.
-    //
-    // The schedule row is stamped `cookedOn` in the SAME update, so the
-    // schedule's check mark and the draw's history can never disagree. Which
-    // keys, and the date rules, are in cookedUpdates (store/schedule.js).
-    //
-    // Meals are stored as a MAP keyed by the meal's own uuid — `state.meals`
-    // is an array only because the subscription flattens it, and writing by
-    // array index would land on whatever meal sorted into that slot.
-    async markMealCooked (context, { row, meal, date }) {
-      if (!context.state.databaseTopKey || !date) return;
-
-      const updates = cookedUpdates({ row, meal, date });
-      if (!Object.keys(updates).length) return;
-
-      return update(ref(db, context.state.databaseTopKey), updates);
     },
 
     async updateDBValue (context, dbEntry) {
@@ -1188,94 +1062,6 @@ export default createStore({
      * keys named here — sibling meals and anyone else's concurrent edits are
      * left alone, which set() on a parent node could not promise.
      */
-    async applyDraw (context, { assignments }) {
-      if (!context.state.databaseTopKey || !assignments?.length) return;
-
-      const updates = {};
-
-      // Several days can land on the SAME meal within one draw, so accumulate
-      // the meal's drawnDates across the batch instead of deriving each one from
-      // the original record — otherwise the last write would drop the others.
-      const mealsInFlight = {};
-
-      assignments.forEach(({ meal, isoDate }) => {
-        if (!meal?.id || !isoDate) return;
-
-        const drawnMealId = `${Date.now()}-${uuidv4()}`;
-        updates[`drawnMeals/${drawnMealId}`] = {
-          id: drawnMealId,
-          mealId: meal.id,
-          assignedDate: isoDate
-        };
-
-        const current = mealsInFlight[meal.id] || meal;
-        mealsInFlight[meal.id] = withDrawnDate(current, isoDate);
-      });
-
-      Object.values(mealsInFlight).forEach((meal) => {
-        updates[`meals/${meal.id}`] = removeNaNAndUndefined({ ...meal });
-      });
-
-      if (!Object.keys(updates).length) return;
-
-      await update(ref(db, context.state.databaseTopKey), updates);
-
-      // A draw is the moment the schedule changes, so it is the moment the
-      // mirror's copy of it goes stale. No throttle here — this is the event
-      // the feed exists to carry. No-ops unless the hat has a feed key.
-      await context.dispatch('publishMirrorFeed');
-    },
-
-    /**
-     * Put one meal on one date, by hand.
-     *
-     * Bug report (2026-08-31, Carrie): "I'd like to be able to manually enter
-     * a meal." The schedule could reorder and delete, but the only way to get
-     * anything ONTO it was the random draw — so there was no way to say "we're
-     * having chili on Thursday", and no way to record a night the hat has no
-     * opinion about (takeout, leftovers, dinner at someone else's).
-     *
-     * Two shapes, one action:
-     *   - a meal from the hat -> { mealId }, and the meal's drawnDates gains
-     *     the date, exactly as a draw would, so the overdue weighting keeps
-     *     counting it (a hand-placed meal you just ate should not immediately
-     *     come up again).
-     *   - a one-off -> { name } and NO mealId. Nothing is added to the hat:
-     *     "we're getting pizza" is not a meal you want drawn later.
-     *
-     * Same atomic update() as applyDraw, for the same reason.
-     */
-    async scheduleMeal (context, { meal, isoDate, oneOffName } = {}) {
-      if (!context.state.databaseTopKey || !isoDate) return null;
-
-      const name = String(oneOffName || '').trim().slice(0, 80);
-      if (!meal?.id && !name) return null;
-
-      const drawnMealId = `${Date.now()}-${uuidv4()}`;
-      const updates = {};
-
-      updates[`drawnMeals/${drawnMealId}`] = meal?.id
-        ? { id: drawnMealId, mealId: meal.id, assignedDate: isoDate }
-        // `manual: true` is not read anywhere yet. It is stored because a
-        // one-off is otherwise indistinguishable from a drawn meal whose hat
-        // entry was deleted, and those deserve different treatment the day
-        // anything wants to tell them apart.
-        : { id: drawnMealId, name, assignedDate: isoDate, manual: true };
-
-      if (meal?.id) {
-        updates[`meals/${meal.id}`] = removeNaNAndUndefined({ ...withDrawnDate(meal, isoDate) });
-      }
-
-      await update(ref(db, context.state.databaseTopKey), updates);
-
-      // A hand-placed hat meal brings its ingredients with it; a one-off has
-      // none, and aggregateMealIngredients skips it. Regenerating either way
-      // costs one read and keeps the list honest.
-      await context.dispatch('generateShoppingListFromMeals');
-      await context.dispatch('publishMirrorFeed');
-
-      return drawnMealId;
-    },
 
     // ------------------------------------------------------------------
     // Magic Mirror feed. See src/assets/javascript/mirrorFeed.js for why this
@@ -1302,81 +1088,6 @@ export default createStore({
       return key;
     },
 
-    async publishMirrorFeed (context) {
-      const topKey = context.state.databaseTopKey;
-      const secret = context.state.mirrorFeedKey;
-      if (!topKey || !secret || !auth.currentUser) return;
-
-      // Publish from what the database holds, not from this device's state:
-      // a draw that just landed may not have echoed back through onValue yet,
-      // which would publish a schedule shorter than the real one.
-      //
-      // Today onward only. The feed never carries the past, and this now runs
-      // on every schedule change rather than only on a draw, so reading every
-      // night ever drawn would be paying for history nobody shows. The range
-      // query needs ISO dates, so an unmigrated hat is still read whole.
-      const feedRef = ref(db, `mirrorFeed/${topKey}/${secret}`);
-      let drawnMeals = null;
-      let meals = null;
-      let published = null;
-
-      try {
-        const drawnRef = ref(db, `${topKey}/drawnMeals`);
-        const marker = await get(ref(db, `${topKey}/schema/drawnMealsDateFormat`));
-        const drawnSource = marker.val() === DRAWN_MEALS_SCHEMA
-          ? query(drawnRef, orderByChild('assignedDate'), startAt(todayISO()))
-          : drawnRef;
-
-        const [drawnSnapshot, mealsSnapshot, feedSnapshot] = await Promise.all([
-          get(drawnSource),
-          get(ref(db, `${topKey}/meals`)),
-          get(feedRef).catch(() => null)
-        ]);
-        drawnMeals = drawnSnapshot.val();
-        meals = mealsSnapshot.val();
-        published = feedSnapshot ? feedSnapshot.val() : null;
-      } catch (error) {
-        console.error('Could not read the schedule to publish the mirror feed: ', error);
-        return;
-      }
-
-      const feed = buildMirrorFeed(drawnMeals, meals);
-
-      // The mirror already shows exactly this — nothing to send.
-      if (published && feedSignature(published) === feedSignature(feed)) return;
-
-      // Signed out while the schedule was being read (Sentry, 2026-10-20):
-      // the publish would only be refused, and the refusal is an error event.
-      if (!auth.currentUser || context.state.databaseTopKey !== topKey) return;
-
-      try {
-        await set(feedRef, feed);
-      } catch (error) {
-        // A mirror showing a stale schedule is not worth interrupting
-        // anyone's draw over.
-        console.error('Could not publish the mirror feed: ', error);
-      }
-    },
-
-    /**
-     * Rewrite any legacy `assignedDate` on this hat to ISO, once.
-     *
-     * Needed before drawnMeals can be range-queried: Firebase orders by the
-     * stored string, and the old toDateString() form ("Wed Aug 19 2026") sorts
-     * alphabetically — "Fri" before "Mon" before "Sat" — which is nonsense as a
-     * date order. Reads elsewhere tolerate both formats; the QUERY cannot.
-     *
-     * Gated on a per-hat marker so the app can switch to the query in the same
-     * release that ships the migration, instead of waiting for every device to
-     * have visited once. A hat that hasn't been migrated is read in full (as it
-     * always was), repaired, and marked; after that it is queried.
-     *
-     * Idempotent, and one atomic write. Records whose date cannot be parsed are
-     * left alone rather than nulled — but the marker is still set, because
-     * retrying forever would be worse than one unparseable row.
-     *
-     * Returns true once the hat is known to be ISO-only.
-     */
     // See the shoppingListStale listener in initializeDB. Claims the flag in a
     // transaction first, so two open devices don't both rebuild at once and
     // double the list; waits (briefly) for the meals and catalog the rebuild
@@ -1461,32 +1172,6 @@ export default createStore({
      * meals' drawnDates recorded another — and since drawnDates drives
      * minDaysBetween, that quietly changes what can be drawn next time.
      */
-    async reassignDrawnMeals (context, { rows = [], meals = [] }) {
-      if (!context.state.databaseTopKey) return;
-
-      const updates = {};
-
-      rows.forEach((row) => {
-        if (!row?.id) return;
-        updates[`drawnMeals/${row.id}`] = row.value === null
-          ? null
-          : removeNaNAndUndefined({ ...row });
-      });
-
-      meals.forEach((meal) => {
-        if (!meal?.id) return;
-        updates[`meals/${meal.id}`] = removeNaNAndUndefined({ ...meal });
-      });
-
-      if (!Object.keys(updates).length) return;
-
-      await update(ref(db, context.state.databaseTopKey), updates);
-
-      // A swap or a delete changes what is for dinner just as a draw does, and
-      // the mirror must hear about it straight away (the 2026-11-02 report was
-      // a swap the mirror never saw). No-ops unless the hat has a feed key.
-      await context.dispatch('publishMirrorFeed');
-    },
 
     // Does a hat with this name already exist?
     //

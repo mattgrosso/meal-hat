@@ -86,11 +86,14 @@
 // keeps them from both asking), and where the menu's "to buy" is put onto
 // the shopping list.
 import { v4 as uuidv4 } from 'uuid';
-import { get, ref } from 'firebase/database';
+import { get, ref, set } from 'firebase/database';
 import { auth, db } from '@/firebase';
 import Header from '@/components/Header.vue';
 import { buyListWrites, hasSettled, menuIsStale, menuNow } from '@/store/menu.js';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
+import { refreshThisDevice } from '@/utils/push.js';
+
+let refreshedThisOpen = false;
 
 export const TIMES = [{ label: 'Any time', minutes: 0 }, { label: '15 min', minutes: 20 }, { label: '30 min', minutes: 35 }, { label: '45+', minutes: 999 }];
 
@@ -132,6 +135,13 @@ export default {
     fridgeKey: { immediate: true, handler () { this.look(); } }
   },
   mounted () {
+    // Once per app open: if notices are on for this device, save its current
+    // subscription again (utils/push.js refreshThisDevice).
+    if (!refreshedThisOpen && this.hat && auth.currentUser) {
+      refreshedThisOpen = true;
+      const mine = `${this.hat}/push/${auth.currentUser.uid}/subscriptions`;
+      refreshThisDevice((id, record) => set(ref(db, `${mine}/${id}`), record));
+    }
     // A fridge check on this phone flags the menu; this is what notices.
     this.poll = setInterval(() => { if (document.visibilityState === 'visible') this.look(); }, 30000);
   },

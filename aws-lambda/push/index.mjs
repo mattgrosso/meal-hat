@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import webpush from 'web-push';
 import apns from './apnsSend.cjs';
 import { dueNotices, recipients } from './plan.mjs';
+import { mirrorMenuFeed, sameMirrorFeed } from '../../src/store/menu.js';
 
 const DATABASE_URL = 'https://meal-hat-default-rtdb.firebaseio.com';
 const APP_URL = 'https://mealhat.com';
@@ -69,7 +70,20 @@ async function send (hat, uid, subscriptions, payload) {
   return delivered;
 }
 
+// The Magic Mirror's panel, from the menu (store/menu.js mirrorMenuFeed).
+// Written here, by the server, so it stays current with nobody's phone open.
+async function publishMirror (hat, now) {
+  const [fridgeKey, secret] = await Promise.all([db(`${hat}/fridgeKey`), db(`${hat}/mirrorFeedKey`)]);
+  if (!fridgeKey || !secret) return;
+  const [menu, timers, published] = await Promise.all([db(`fridge/${fridgeKey}/menu`), db(`fridge/${fridgeKey}/timers`), db(`mirrorFeed/${hat}/${secret}`)]);
+  if (!menu) return;
+  const feed = mirrorMenuFeed(menu, timers || {}, now);
+  if (sameMirrorFeed(published, feed)) return;
+  await db(`mirrorFeed/${hat}/${secret}`, { method: 'PUT', body: { ...feed, updatedAt: now.getTime() } });
+}
+
 async function sweepHat (hat, now) {
+  await publishMirror(hat, now).catch((error) => console.error(`mirror feed for ${hat} failed:`, error.message));
   const push = await db(`${hat}/push`);
   if (!push) return 0;
   // A just-enabled device asks for a hello: it is the delivery test.

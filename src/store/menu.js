@@ -231,3 +231,26 @@ export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId })
   }
   return { writes, added, removed };
 }
+
+/**
+ * What the Magic Mirror shows (mirrorFeed/<hat>/<secret>, published by the
+ * meal-hat-push Lambda on its 15-minute sweep): how many dinners the house
+ * holds and a few that can be made tonight, quick ones first. No schedule:
+ * there is none any more. The old `upcoming` list is sent empty so a mirror
+ * on old code shows nothing rather than a stale week.
+ */
+export function mirrorMenuFeed (menu, timers = {}, now = new Date()) {
+  const view = menuNow(menu, timers, now);
+  const makeable = view.dinners.filter((dinner) => dinner.canMake);
+  const quickFirst = [...makeable.filter((d) => d.minutes <= 35), ...makeable.filter((d) => d.minutes > 35)];
+  return {
+    upcoming: [],
+    tonight: {
+      count: view.together,
+      dinners: quickFirst.slice(0, 4).map((dinner) => ({ id: dinner.id, name: dinner.name, minutes: dinner.minutes }))
+    }
+  };
+}
+
+/** Is the published feed already this one? (updatedAt aside) */
+export const sameMirrorFeed = (a, b) => JSON.stringify(a?.tonight || null) === JSON.stringify(b?.tonight || null) && (a?.upcoming || []).length === (b?.upcoming || []).length;

@@ -97,3 +97,33 @@ export async function unsubscribeThisDevice () {
   } catch { /* the row still goes */ }
   return id;
 }
+
+/**
+ * Keep this device's row fresh: run once per app open. A subscription can
+ * change under us (iOS rotates the Apple token; a browser renews its
+ * endpoint) and the server only knows the row it was last given. If notices
+ * are on here, the current one is saved again; a row it replaces is left for
+ * the server to prune when it bounces. Returns the id saved, or null.
+ */
+export async function refreshThisDevice (save) {
+  try {
+    if (!(await deviceSubscribed())) return null;
+    if (shell) {
+      const device = nativeDevice();
+      if (!device?.token) return null;
+      const id = nativeSubscriptionId(device.token);
+      await save(id, { apns: device.token, sandbox: Boolean(device.sandbox), ua: navigator.userAgent, savedAt: Date.now() });
+      return id;
+    }
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    if (!subscription) return null;
+    const json = subscription.toJSON();
+    const id = subscriptionId(json.endpoint);
+    await save(id, { endpoint: json.endpoint, keys: json.keys, ua: navigator.userAgent, savedAt: Date.now() });
+    return id;
+  } catch (error) {
+    console.warn('Could not refresh this device\'s notifications:', error);
+    return null;
+  }
+}

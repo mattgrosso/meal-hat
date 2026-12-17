@@ -159,8 +159,9 @@ describe('the wiring', () => {
     expect(fridgeStore).toMatch(/loaded: state\.ideasLoaded && state\.spokenForLoaded/)
   })
 
-  it('the signed-in app republishes on every schedule, meal and catalog change', () => {
-    const calls = store.match(/dispatch\('publishSpokenFor'\)/g) || []
-    expect(calls.length).toBeGreaterThanOrEqual(4)
+  // Meal Hat 2 (2026-12-16) has no schedule, so the app no longer publishes
+  // spokenFor; a stale publish frees its food by itself once its days pass.
+  it('the signed-in app no longer publishes it', () => {
+    expect(store).not.toMatch(/publishSpokenFor/)
   })
 })

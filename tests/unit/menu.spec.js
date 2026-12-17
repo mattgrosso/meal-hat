@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
-import { buyListWrites, cardCounts, cardIsHere, cookedPatch, dinnerStatus, hasSettled, jobIsLive, menuIsStale, menuNow, menuRequest, storedMenu } from '../../src/store/menu.js';
+import { buyListWrites, mirrorMenuFeed, sameMirrorFeed, cardCounts, cardIsHere, cookedPatch, dinnerStatus, hasSettled, jobIsLive, menuIsStale, menuNow, menuRequest, storedMenu } from '../../src/store/menu.js';
 
 const require = createRequire(import.meta.url);
 const { buildMenuPrompt, checkMenu, menuRequestError } = require('../../aws-lambda/menu.js');
@@ -164,5 +164,22 @@ describe('the shopping list follows the menu', () => {
     expect(second.added).toBe(0);
     expect(second.removed).toBe(0);
     expect(second.writes).toEqual({});
+  });
+});
+
+describe('the Magic Mirror', () => {
+  it('shows how many dinners the house holds and a few that can be made, quick ones first', () => {
+    const later = new Date(Date.now() + 30 * 86400000).toISOString();
+    const timers = { a: { title: 'A', expiryDate: later }, b: { title: 'B', expiryDate: later } };
+    const step = { title: 's', text: 't' };
+    const menu = { dinners: [
+      { id: 'd1', name: 'Pizza', minutes: 70, uses: [{ cardId: 'a', packages: 0.2 }], steps: [step] },
+      { id: 'd2', name: 'Hot Dogs', minutes: 15, uses: [{ cardId: 'b', packages: 0.5 }], steps: [step] },
+      { id: 'd3', name: 'Lasagna', minutes: 75, uses: [{ cardId: 'gone', packages: 1 }], steps: [step] }
+    ] };
+    const feed = mirrorMenuFeed(menu, timers);
+    expect(feed).toEqual({ upcoming: [], tonight: { count: 2, dinners: [{ id: 'd2', name: 'Hot Dogs', minutes: 15 }, { id: 'd1', name: 'Pizza', minutes: 70 }] } });
+    expect(sameMirrorFeed({ ...feed, updatedAt: 5 }, feed)).toBe(true);
+    expect(sameMirrorFeed(null, feed)).toBe(false);
   });
 });
