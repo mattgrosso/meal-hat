@@ -93,9 +93,21 @@ const MENU_SCHEMA = {
               additionalProperties: false
             }
           },
-          finish: { type: 'string', description: 'One line for the table: how to serve it.' }
+          finish: { type: 'string', description: 'One line for the table: how to serve it.' },
+          ahead: {
+            type: 'object',
+            description: 'Work that can be done earlier in the day so that dinner itself is quick. minutes 0 when there is none.',
+            properties: {
+              minutes: { type: 'integer', description: 'Hands-on minutes of the early work, at most 15. 0 for none.' },
+              what: { type: 'string', description: 'What to do, as a short instruction: "Put the tofu in the marinade and the fridge." Empty for none.' },
+              hoursBefore: { type: 'number', description: 'How many hours before dinner it must be done at the latest (marinate 4 hours: 4). 1 if it only needs doing before she starts.' },
+              thenMinutes: { type: 'integer', description: 'Honest minutes at dinner time once the early work is done.' }
+            },
+            required: ['minutes', 'what', 'hoursBefore', 'thenMinutes'],
+            additionalProperties: false
+          }
         },
-        required: ['name', 'kind', 'basedOn', 'minutes', 'line', 'uses', 'basics', 'forCarrie', 'steps', 'finish'],
+        required: ['name', 'kind', 'basedOn', 'minutes', 'line', 'uses', 'basics', 'forCarrie', 'steps', 'finish', 'ahead'],
         additionalProperties: false
       }
     },
@@ -166,6 +178,7 @@ For each dinner:
 - "uses": every card it draws on and how much, as a fraction of one package of that card. Never more than the card's count. Two dinners may draw on the same card; the app works out how many can be made together.
 - "steps": 4 to 9 steps for someone who knows how to cook and is reading from across the kitchen. Put waits first (water on, oven on) and use the waiting time. A step with a timer ENDS at the moment the clock starts ("Drop the pasta in and stir once."), because the screen starts the timer when she taps that the step is done; what to do meanwhile goes in the next steps. Real times and temperatures (Fahrenheit).
 - If it has meat, "forCarrie" says how her portion is made, and the steps keep it apart (its own skillet or tray).
+- "ahead": the longer dinners are the ones they never get to, so help with those. When a dinner runs past about 35 minutes, or has a wait in it (marinating, thawing, soaking, a dough rising, a slow oven), and up to 15 minutes of work earlier in the day would leave a dinner that takes 30 minutes or less, say what that work is, how many hours before dinner it must be done by, and the minutes left at dinner. Make sure two or three such dinners are on the menu when the house allows. For every other dinner, minutes 0 and empty text. When a dinner has ahead work, its FIRST step is that work, titled starting "Ahead:", so the cook can tap past it if it is done.
 - Plain words. Say skillet, tray or dish, never the word "pan". No dashes as punctuation. No brand names beyond what is on a card.
 
 Buy: what Matt should get at the next shop, up to 18 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now, what the dinners above will use up, and one or two things for a new dinner worth trying. Ordinary supermarket food. Do not list anything the house has plenty of.
@@ -173,6 +186,19 @@ Buy: what Matt should get at the next shop, up to 18 items, most useful first. T
 Note: two or three plain sentences to Matt about where the kitchen stands.`;
 
 const clip = (value, max) => String(value || '').trim().slice(0, max);
+
+/**
+ * The early work, kept only when it is real: a few hands-on minutes, a
+ * deadline within the day, and a dinner that is quicker for it.
+ */
+const aheadOf = (ahead, minutes) => {
+  const work = Math.round(Number(ahead?.minutes));
+  const then = Math.round(Number(ahead?.thenMinutes));
+  const hours = Number(ahead?.hoursBefore);
+  const what = clip(ahead?.what, 200);
+  if (!what || !(work >= 2 && work <= 20) || !(then >= 5 && then < minutes) || !(hours >= 0.5 && hours <= 10)) return {};
+  return { ahead: { minutes: work, what, hoursBefore: Math.round(hours * 2) / 2, thenMinutes: then } };
+};
 
 /**
  * The menu as it will be kept: every dinner whose `uses` all name real cards
@@ -224,7 +250,8 @@ const checkMenu = (parsed, inventory = []) => {
       basics: (Array.isArray(dinner.basics) ? dinner.basics : []).map((b) => clip(b, 40)).filter(Boolean).slice(0, 12),
       forCarrie: clip(dinner.forCarrie, 240),
       steps: steps.slice(0, 12),
-      finish: clip(dinner.finish, 200)
+      finish: clip(dinner.finish, 200),
+      ...aheadOf(dinner.ahead, minutes)
     });
     if (dinners.length >= MAX_DINNERS) break;
   }

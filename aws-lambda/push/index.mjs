@@ -94,7 +94,7 @@ async function sweepHat (hat, now) {
     if (only) sent += await send(hat, uid, only, payloadFor({ kind: 'hello', title: 'Suppergood', body: 'Notifications are on for this device.', path: '/', badge: 0 }));
     await db(`${hat}/push/${uid}/hello`, { method: 'DELETE' }).catch(() => {});
   }
-  const anyone = ['cook', 'shop', 'check'].some((kind) => recipients(push, kind).length);
+  const anyone = ['cook', 'shop', 'check', 'prep'].some((kind) => recipients(push, kind).length);
   if (!anyone) return sent;
 
   const fridgeKey = await db(`${hat}/fridgeKey`);

@@ -12,6 +12,11 @@
 //          restocked past four
 //   check  when nobody has read out the kitchen for a week: the menu is
 //          working from old information. Once per lapse.
+//   prep   now and then, earlier in the day: "ten minutes now and the
+//          longer dinner is quick tonight" (Matt, 2026-12-17). Only for a
+//          dinner the menu says has early work (dinner.ahead), timed so the
+//          work is done by its deadline, at most twice a week, never two
+//          days running, and not the same dinner twice in ten days.
 import { menuNow } from '../../src/store/menu.js';
 
 export const ZONE = 'America/New_York';
@@ -22,6 +27,20 @@ export const DAY_UNTIL = 20 * 60;
 export const SHOP_AT = 2;                 // dinners left that mean "shop soon"
 export const SHOP_REARM = 4;              // restocked past this, it may be said again
 export const CHECK_AFTER_DAYS = 7;
+export const DINNER_AT = 18 * 60;         // the prep deadline is counted back from 6 pm
+export const PREP_FROM = 9 * 60;          // never before 9 am
+export const PREP_SLACK = 45;             // sent this long before the work is due
+export const PREP_WINDOW = 75;            // and only within this long after that
+export const PREP_PER_WEEK = 2;
+export const PREP_SAME_DINNER_DAYS = 10;
+
+const dayNumber = (day) => Math.round(Date.parse(`${day}T12:00:00Z`) / DAY);
+
+/** When the prep notice for a dinner goes: minutes of the day it opens. */
+export function prepOpensAt (ahead) {
+  const lead = Math.max(60, Math.round(Number(ahead?.hoursBefore || 0) * 60));
+  return Math.max(PREP_FROM, DINNER_AT - lead - PREP_SLACK);
+}
 
 const DAY = 86400000;
 const list = (node) => (Array.isArray(node) ? node : Object.values(node || {})).filter(Boolean);
@@ -47,14 +66,43 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
   const view = menu ? menuNow(menu, timers, now) : null;
   const makeable = view ? view.dinners.filter((dinner) => dinner.canMake) : [];
 
+  const cookedToday = list(log).some((entry) => entry.date === day);
+
+  // prep: a few minutes now for a longer dinner tonight, now and then.
+  if (view && !cookedToday && state.prepDay !== day) {
+    const today = dayNumber(day);
+    const recentDays = list(state.prepDays).filter((d) => today - dayNumber(d) < 7);
+    const yesterday = recentDays.some((d) => today - dayNumber(d) === 1);
+    const lately = (name) => {
+      const told = state.prepNames?.[name.toLowerCase()];
+      return told && today - dayNumber(told) < PREP_SAME_DINNER_DAYS;
+    };
+    if (recentDays.length < PREP_PER_WEEK && !yesterday) {
+      const pick = makeable.find((dinner) => dinner.ahead && !lately(dinner.name) &&
+        minute >= prepOpensAt(dinner.ahead) && minute < prepOpensAt(dinner.ahead) + PREP_WINDOW);
+      if (pick) {
+        const { ahead } = pick;
+        next.prepDay = day;
+        next.prepDays = [...recentDays, day];
+        next.prepNames = { ...Object.fromEntries(Object.entries(state.prepNames || {}).filter(([, told]) => today - dayNumber(told) < PREP_SAME_DINNER_DAYS)), [pick.name.toLowerCase()]: day };
+        next.prepFor = { day, name: pick.name, thenMinutes: ahead.thenMinutes };
+        out.push({ kind: 'prep', title: `${ahead.minutes} minutes now?`, body: clip(`${ahead.what.replace(/[.\s]+$/, '')}, and ${pick.name} is a ${ahead.thenMinutes} minute dinner tonight.`, 140), path: `/dinner/${pick.id}`, badge: 1 });
+      }
+    }
+  }
+
   // cook: once a day, in its window, unless dinner is already made.
   if (minute >= COOK_AT && minute < COOK_UNTIL && state.cookDay !== day) {
-    const cookedToday = list(log).some((entry) => entry.date === day);
     next.cookDay = day; // the day is spent either way: no second look at 6pm
     if (!cookedToday && view) {
       const quick = makeable.filter((dinner) => dinner.minutes <= 35);
+      // On a prep day, lead with the dinner that was prepped for.
+      const prepped = next.prepFor?.day === day && makeable.find((dinner) => dinner.name === next.prepFor.name);
       const first = quick[0] || makeable[0];
-      if (first) {
+      if (prepped) {
+        const others = makeable.length - 1;
+        out.push({ kind: 'cook', title: 'Dinner tonight', body: clip(`${prepped.name}, ${next.prepFor.thenMinutes} min if the prep is done.${others > 0 ? ` Or ${others} other${others === 1 ? '' : 's'}.` : ''}`, 90), path: `/dinner/${prepped.id}`, badge: 1 });
+      } else if (first) {
         const others = makeable.length - 1;
         out.push({ kind: 'cook', title: 'Dinner tonight', body: clip(`${first.name}, ${first.minutes} min.${others > 0 ? ` Or ${others} other${others === 1 ? '' : 's'}.` : ''}`, 90), path: '/', badge: 1 });
       } else {

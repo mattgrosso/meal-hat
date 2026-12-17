@@ -130,6 +130,14 @@ describe('what comes back is checked, not trusted', () => {
     expect(menu.dinners.map((d) => d.name)).toEqual(['Pesto Pasta']);
     expect(dropped).toHaveLength(4);
   });
+  it('keeps early work only when it is a few minutes that make dinner quicker', () => {
+    const ahead = { minutes: 10, what: 'Marinate the tofu.', hoursBefore: 4, thenMinutes: 15 };
+    const keep = checkMenu({ dinners: [{ ...good, ahead }] }, inventory).menu.dinners[0];
+    expect(keep.ahead).toEqual(ahead);
+    for (const bad of [{ ...ahead, minutes: 0 }, { ...ahead, minutes: 40 }, { ...ahead, thenMinutes: 25 }, { ...ahead, what: '' }, { ...ahead, hoursBefore: 30 }]) {
+      expect(checkMenu({ dinners: [{ ...good, ahead: bad }] }, inventory).menu.dinners[0].ahead).toBeUndefined();
+    }
+  });
 });
 
 describe('the shopping list follows the menu', () => {

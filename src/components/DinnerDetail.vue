@@ -10,6 +10,7 @@
           <span v-if="!dinner.canMake" class="rv-tag rv-tag--no">not enough in the house</span>
         </p>
         <p class="rv-lead">{{ dinner.line }}</p>
+        <p v-if="dinner.ahead" class="rv-carrie" data-testid="dinner-ahead"><strong>Earlier in the day ({{ dinner.ahead.minutes }} min, at least {{ dinner.ahead.hoursBefore }} {{ dinner.ahead.hoursBefore === 1 ? 'hour' : 'hours' }} before):</strong> {{ dinner.ahead.what }} Then it's {{ dinner.ahead.thenMinutes }} minutes at dinner.</p>
         <p v-if="dinner.forCarrie" class="rv-carrie"><strong>For Carrie:</strong> {{ dinner.forCarrie }}</p>
 
         <!-- Cooking happens on the kitchen screens (the same ones the wall

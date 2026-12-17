@@ -84,3 +84,42 @@ describe('who is told', () => {
     expect(recipients(push, 'check').map((r) => r.uid)).toEqual(['matt']);
   });
 });
+
+// Matt, 2026-12-17: "if you spend 10 minutes right now doing some prep, then
+// we could have this meal at dinner time".
+describe('prep ahead', () => {
+  const ahead = { minutes: 10, what: 'Put the tofu in the marinade.', hoursBefore: 4, thenMinutes: 20 };
+  const prepMenu = { madeAt: 1, dinners: [{ ...d('d1', 'Teriyaki Tofu', 55, 'tofu'), ahead }, d('d2', 'Hot Dogs', 15, 'dogs')] };
+  const timers = { tofu: card('Tofu'), dogs: card('Dogs') };
+  const prepOf = (out) => out.notices.filter((n) => n.kind === 'prep');
+
+  it('asks in time for the work to be done by its deadline (4 hours before 6 pm)', () => {
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, now: at(13, 0) }))).toEqual([]);
+    const out = dueNotices({ menu: prepMenu, timers, now: at(13, 20) });
+    expect(prepOf(out)).toEqual([{ kind: 'prep', title: '10 minutes now?', body: 'Put the tofu in the marinade, and Teriyaki Tofu is a 20 minute dinner tonight.', path: '/dinner/d1', badge: 1 }]);
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, now: at(14, 40) }))).toEqual([]);
+  });
+  it('then leads the cook notice with that dinner', () => {
+    const { state } = dueNotices({ menu: prepMenu, timers, now: at(13, 20) });
+    const cook = dueNotices({ menu: prepMenu, timers, state, now: at(16, 45) }).notices;
+    expect(cook).toEqual([{ kind: 'cook', title: 'Dinner tonight', body: 'Teriyaki Tofu, 20 min if the prep is done. Or 1 other.', path: '/dinner/d1', badge: 1 }]);
+  });
+  it('is only now and then: once a day, never two days running, twice a week, not the same dinner within ten days', () => {
+    const first = dueNotices({ menu: prepMenu, timers, now: at(13, 20) });
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, state: first.state, now: at(13, 30) }))).toEqual([]);
+    const other = { madeAt: 2, dinners: [{ ...d('d1', 'Bean Chili', 60, 'tofu'), ahead }, { ...d('d2', 'Baked Ziti', 60, 'dogs'), ahead }, { ...d('d3', 'Curry', 60, 'tofu'), ahead }] };
+    expect(prepOf(dueNotices({ menu: other, timers, state: first.state, now: at(13, 20, 17) }))).toEqual([]); // the next day
+    const second = dueNotices({ menu: other, timers, state: first.state, now: at(13, 20, 18) });
+    expect(prepOf(second)[0].body).toMatch(/Bean Chili/);
+    expect(prepOf(dueNotices({ menu: other, timers, state: second.state, now: at(13, 20, 20) }))).toEqual([]); // two this week
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, state: second.state, now: at(13, 20, 24) }))).toEqual([]); // tofu again within ten days
+    expect(prepOf(dueNotices({ menu: other, timers, state: second.state, now: at(13, 20, 24) }))[0].body).toMatch(/Baked Ziti/);
+  });
+  it('says nothing when dinner is made, or the dinner cannot be', () => {
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, log: { a: { date: '2026-12-16' } }, now: at(13, 20) }))).toEqual([]);
+    expect(prepOf(dueNotices({ menu: prepMenu, timers: { dogs: card('Dogs') }, now: at(13, 20) }))).toEqual([]);
+  });
+  it('goes only to people who turned it on', () => {
+    expect(recipients({ a: { wants: { prep: true }, subscriptions: { x: {} } }, b: { wants: { cook: true }, subscriptions: { y: {} } } }, 'prep').map((r) => r.uid)).toEqual(['a']);
+  });
+});
