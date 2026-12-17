@@ -1837,6 +1837,15 @@ none before; this is the house push recipe (Punchlist's is the model).
     not state) and not again until the house has been restocked past four.
   - `check`: when the last fridge check (`talk-runs`) is a week old, once
     per lapse.
+  - `prep` (2026-12-17, Matt: "if you spend 10 minutes right now doing some
+    prep, then we could have this meal at dinner time", and early enough
+    "that she could find a time to fit it into her day"): at 9 am, "10
+    minutes of prep, any time before 2 pm", for a dinner whose menu entry
+    has `ahead` ({ minutes, what, hoursBefore, thenMinutes }; the menu job
+    fills it for longer dinners and makes their first step "Ahead: ...").
+    At most twice a week, never two days running, not the same dinner
+    within ten days; a deadline under 90 minutes after the notice is
+    skipped. That day's cook notice leads with the prepped dinner.
 - Lambda **`meal-hat-push`** (`aws-lambda/push/index.mjs`; profile
   `personal`, role `cinemaroll-push-role`, EventBridge `meal-hat-push-sweep`
   every 15 minutes) sweeps every hat with a `push` node. It bundles
