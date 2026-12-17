@@ -36,6 +36,7 @@ const DRAWN_MEALS_SCHEMA = 'iso';
 // The router dispatches initializeDB on EVERY guarded navigation, and the
 // existence check used to run each time — as a read of the whole hat. See
 // ensureHat below; once a hat has answered, it is not asked again.
+let followedRemembered = false;
 const hatChecks = new Map();
 
 // Detach for the hat's `fridgeKey` pointer listener. Sign-out closes it before
@@ -696,6 +697,7 @@ export default createStore({
       context.commit('setMirrorFeedSubscribedFor', null);
       hatChecks.clear();
       context.commit('setDeniedHat', null);
+      followedRemembered = false;
 
       context.commit('setUserEmail', null);
       context.commit('setDatabaseTopKey', null);
@@ -716,6 +718,25 @@ export default createStore({
       // the browser holding a live token that still satisfied the database
       // rules — logged out of the app, still authenticated to the data.
       signOut(auth).catch((error) => console.error('Could not sign out:', error));
+    },
+    // Signing in lands on your OWN household. If you last used someone
+    // else's (Carrie, 2026-12-17: she joined Matt's, and a fresh install sent
+    // her to her own empty one), go back to that. Once per page load; the
+    // usual membership check still runs on the household it picks.
+    async followRememberedHat (context) {
+      if (followedRemembered) return;
+      followedRemembered = true;
+      const own = context.getters.primaryDatabaseTopKey;
+      if (!own || context.state.databaseTopKey !== own) return;
+      try {
+        await authReady;
+        const remembered = (await get(ref(db, `${own}/most-recent-database`))).val();
+        if (remembered && typeof remembered === 'string' && remembered !== own && context.state.databaseTopKey === own) {
+          context.dispatch('updateDatabaseTopKey', remembered);
+        }
+      } catch (error) {
+        console.error('Could not read the last household used:', error);
+      }
     },
     updateDatabaseTopKey (context, email) {
       const parsedEmail = email.replaceAll(/[-!$%@^&*()_+|~=`{}[\]:";'<>?,./]/g, "-");
@@ -748,6 +769,7 @@ export default createStore({
       if (!context.state.databaseTopKey || !context.state.userEmail) {
         return;
       }
+      context.dispatch('followRememberedHat');
 
       // Wait for Firebase to finish restoring the session before reading
       // anything. The route guard let us this far on the strength of
