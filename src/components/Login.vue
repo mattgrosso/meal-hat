@@ -37,7 +37,9 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(env(safe-area-inset-top, 0px) + 2rem) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 2rem) max(16px, env(safe-area-inset-left, 0px));
+  padding: calc(env(safe-area-inset-top, 0px) + 2rem) max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 2rem);
+  /* The same gutter on both sides: the Duo reports its status column as a
+     right inset, and padding only that side pushed everything left. */
   background: #274c77;
   color: #fff;
   text-align: center;
