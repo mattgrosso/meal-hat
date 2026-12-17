@@ -1846,6 +1846,17 @@ none before; this is the house push recipe (Punchlist's is the model).
     At most twice a week, never two days running, not the same dinner
     within ten days; a deadline under 90 minutes after the notice is
     skipped. That day's cook notice leads with the prepped dinner.
+    Same day, Matt: "Carrie should get to pick the time", a snooze, and "a
+    1-tap that could add it to her calendar". So: `<hat>/push/<uid>/prepAt`
+    (minutes, 6 am to 2 pm by half hours, picker under the switch; 9 am
+    unset), the day's dinner chosen at the earliest time and each person told
+    at theirs (`notice.to`). On the iOS app the notice carries "Remind me in
+    30 min" (re-shown by the phone itself) and "Add to calendar" (Apple's
+    add-event sheet; no calendar permission on iOS 17+): house shell
+    HouseShell/2, `data.category` / `data.calendar` through apnsSend. The
+    dinner page has "Add the prep to my calendar" (`utils/prepCalendar.js`;
+    Google Calendar's add page outside the app). Snooze and the calendar
+    button exist only in the iOS app: web push gets the plain notice.
 - Lambda **`meal-hat-push`** (`aws-lambda/push/index.mjs`; profile
   `personal`, role `cinemaroll-push-role`, EventBridge `meal-hat-push-sweep`
   every 15 minutes) sweeps every hat with a `push` node. It bundles
