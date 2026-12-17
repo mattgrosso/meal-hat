@@ -88,3 +88,35 @@ describe('the kitchen wall grocery list', () => {
     expect(sayList(['Eggs', 'Milk', 'Lemon'])).toBe('eggs, milk and lemon');
   });
 });
+
+describe('the wall list by kind of food', async () => {
+  const { kindOf, groupRows } = await import('@/kitchen/groceries.js');
+  it('sorts the house\'s real list into kinds', () => {
+    const kinds = {
+      produce: ['Avocado', 'Garlic', 'Lemon', 'Lettuce', 'Cherry Tomatoes'],
+      dairy: ['American Cheese Slices', 'Cheddar Cheese', 'Eggs', 'Mozzarella', 'Ricotta', 'Shredded cheddar'],
+      bread: ['Flour tortillas', 'Hamburger Buns', 'Hot Dog Buns', 'Sandwich Bread', 'Tortilla', 'Whole Grain Bread'],
+      protein: ['Italian sausage and veggie sausage', 'Veggie patties', 'Chicken Patties'],
+      pasta: ['Shells', 'Spaghetti', 'Tortellini', 'Cheese tortellini'],
+      jars: ['Black beans', 'Nutella', 'Refried Beans'],
+      snacks: ['Cheezits', 'Wheat thins', 'Chips']
+    };
+    for (const [kind, names] of Object.entries(kinds)) {
+      for (const name of names) expect([name, kindOf(name).id]).toEqual([name, kind]);
+    }
+    // Misfiles caught on the whole catalog, 2026-12-17.
+    expect(kindOf('Mozzarella Pearls').id).toBe('dairy');
+    expect(kindOf('Saran Wrap').id).toBe('house');
+    expect(kindOf('Green Beans').id).toBe('produce');
+    expect(kindOf('Peanut Butter').id).toBe('jars');
+    expect(kindOf('Milk').id).toBe('dairy');
+    expect(kindOf('Chocolate Milk').id).toBe('drinks');
+    expect(kindOf('Kraft Mac and cheese').id).toBe('pasta');
+    expect(kindOf('Paper towels').id).toBe('house');
+    expect(kindOf('Leftover pizza').id).toBe('other');
+  });
+  it('groups in a fixed order and leaves out empty kinds', () => {
+    const groups = groupRows([{ id: 1, name: 'Wheat thins' }, { id: 2, name: 'Eggs' }, { id: 3, name: 'Foil' }]);
+    expect(groups.map((g) => g.id)).toEqual(['dairy', 'snacks', 'house']);
+  });
+});

@@ -34,7 +34,58 @@ export function listRows (list = {}, catalog = {}, now = Date.now()) {
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 }
 
-const norm = (text) => String(text || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+// The list is grouped by kind of food, each kind with its own flat colour
+// (Matt, 2026-12-17: "You didn't exactly make it look pretty ... It's going to
+// be on the screen most of the time"). Worked out from the name, first match
+// wins, so "hot dog buns" is bread before "hot dog" could make it protein.
+export const KINDS = [
+  { id: 'produce', label: 'Produce', words: ['lettuce', 'avocado', 'lemon', 'lime', 'garlic', 'onion', 'shallot', 'tomato', 'potato', 'apple', 'banana', 'berries', 'berry', 'strawberries', 'blueberries', 'raspberries', 'cherries', 'cherry', 'grape', 'carrot', 'celery', 'bell pepper', 'peppers', 'jalapeno', 'spinach', 'zucchini', 'asparagus', 'broccoli', 'cucumber', 'mushroom', 'basil', 'cilantro', 'parsley', 'kale', 'fruit', 'salad', 'scallion', 'ginger', 'squash', 'pear', 'peach', 'plum', 'melon', 'watermelon', 'cabbage', 'cauliflower', 'green bean', 'herbs', 'arugula', 'corn', 'greens', 'pea shoots', 'snap peas', 'edamame', 'paw paw', 'orange'] },
+  { id: 'dairy', label: 'Dairy & eggs', words: ['cheese', 'cheddar', 'mozzarella', 'ricotta', 'parmesan', 'parmesean', 'feta', 'milk', 'butter', 'yogurt', 'yoghurt', 'cream', 'egg', 'egg salad', 'egg bites', 'egg whites', 'cottage', 'half and half', 'mozzarella pearls'] },
+  { id: 'bread', label: 'Bread', words: ['bread', 'bun', 'bagel', 'tortilla', 'pita', 'roll', 'muffin', 'naan', 'baguette', 'croissant'] },
+  { id: 'protein', label: 'Protein', words: ['sausage', 'patties', 'patty', 'tofu', 'chicken', 'beef', 'turkey', 'pork', 'bacon', 'ham', 'hamburger', 'fish', 'salmon', 'shrimp', 'tempeh', 'hot dog', 'veggie dog', 'meatball', 'nuggets', 'morsels', 'fillets', 'pepperoni', 'thighs', 'stir fry', 'sushi'] },
+  { id: 'pasta', label: 'Pasta, grains & baking', words: ['spaghetti', 'shells', 'tortellini', 'pasta', 'penne', 'ziti', 'rice', 'noodle', 'orzo', 'cavatappi', 'rotini', 'farfalle', 'macaroni', 'mac and cheese', 'shells and cheese', 'oats', 'quinoa', 'flour', 'couscous', 'lasagna', 'linguine', 'gnocchi', 'ramen', 'sugar', 'salt', 'pepper', 'brownie mix', 'mix', 'frosting', 'yeast', 'baking soda', 'baking powder'] },
+  { id: 'jars', label: 'Cans & jars', words: ['beans', 'sauce', 'soup', 'broth', 'stock', 'bouillon', 'bullion', 'nutella', 'peanut butter', 'jam', 'jelly', 'salsa', 'queso', 'oil', 'oil spray', 'vinegar', 'pesto', 'honey', 'syrup', 'mustard', 'ketchup', 'mayo', 'mayonnaise', 'relish', 'dressing', 'paste', 'olives', 'pickles', 'chickpeas', 'masala', 'sun dried tomatoes'] },
+  { id: 'snacks', label: 'Snacks & breakfast', words: ['chips', 'cheezits', 'cheez its', 'crackers', 'thins', 'cookie', 'cookie dough', 'pretzel', 'popcorn', 'bar', 'candy', 'chocolate', 'cereal', 'granola', 'nuts', 'goldfish', 'triscuits', 'triscuts', 'snack', 'snack packs', 'croutons', 'bites'] },
+  { id: 'frozen', label: 'Frozen', words: ['frozen', 'ice cream', 'ice cream sandwiches', 'waffle', 'toaster waffles', 'popsicle', 'sorbet', 'frozen dinners'] },
+  { id: 'drinks', label: 'Drinks', words: ['juice', 'lemonade', 'coke', 'soda', 'seltzer', 'mt dew', 'sparkling water', 'tea', 'coffee', 'eggnog', 'beer', 'wine', 'chocolate milk', 'milk'] },
+  { id: 'house', label: 'Around the house', words: ['foil', 'aluminum foil', 'saran wrap', 'plastic wrap', 'paper towels', 'toilet paper', 'tissues', 'soap', 'dish soap', 'toothpaste', 'detergent', 'dog food', 'dog treats', 'trash bags', 'sponges', 'napkins'] }
+];
+export const OTHER = { id: 'other', label: 'Everything else' };
+
+/**
+ * Which kind of food this is, by its name. The keyword nearest the END wins,
+ * since the last word says what a thing is: "cheese tortellini" is pasta,
+ * "hot dog buns" bread, "tomato sauce" a jar. A tie goes to the longer
+ * keyword, so "peanut butter" is a jar and "ice cream" frozen.
+ */
+export function kindOf (name) {
+  const text = norm(name);
+  let best = null;
+  for (const kind of KINDS) {
+    for (const word of kind.words) {
+      // Whole words only ("pear" is not in "pearls"), plurals allowed.
+      const pattern = new RegExp(`(?:^| )${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:s|es)?(?= |$)`, 'g');
+      let match;
+      while ((match = pattern.exec(text))) {
+        const end = match.index + match[0].length;
+        if (!best || end > best.end || (end === best.end && word.length > best.length)) best = { kind, end, length: word.length };
+      }
+    }
+  }
+  return best ? best.kind : OTHER;
+}
+
+/** listRows, in groups by kind, in KINDS order; empty groups left out. */
+export function groupRows (rows = []) {
+  const order = [...KINDS, OTHER];
+  return order
+    .map((kind) => ({ id: kind.id, label: kind.label, rows: rows.filter((row) => kindOf(row.name).id === kind.id) }))
+    .filter((group) => group.rows.length);
+}
+
+function norm (text) {
+  return String(text || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
 // "Lemons" finds "Lemon", "tomatoes" finds "Tomato", "eggs" finds "Eggs".
 const singular = (text) => norm(text).split(' ').map((word) => (word.length > 3 && /(?:ch|sh|x|o)es$/.test(word) ? word.slice(0, -2) : word.length > 3 && /[^s]s$/.test(word) ? word.slice(0, -1) : word)).join(' ');
 
