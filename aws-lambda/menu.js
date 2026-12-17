@@ -307,9 +307,14 @@ const checkMenu = (parsed, inventory = []) => {
 };
 
 const NO_MENU = 'No dinners came together from what is in the house.';
+// 14 dinners with their steps, the buy list and Something new, plus adaptive
+// thinking, passed 32000 tokens on 2026-12-17. 48000 is about seven and a half
+// minutes: inside the function's 900 s and the twelve the app waits.
+const MENU_MAX_TOKENS = 48000;
 const readMenu = async (pantry, { readStructured }) => {
   const parsed = await readStructured({
     model: MODEL,
+    max_tokens: MENU_MAX_TOKENS,
     thinking: { type: 'adaptive' },
     output_config: { format: { type: 'json_schema', schema: MENU_SCHEMA } },
     messages: [{ role: 'user', content: [{ type: 'text', text: buildMenuPrompt(pantry) }] }]

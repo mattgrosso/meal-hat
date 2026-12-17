@@ -591,7 +591,9 @@ const MAX_TOKENS = 32000;
 // friendly "too much at once" message below was unreachable. A plain
 // json_schema format is not parsed by the stream helper, so this does it.
 const readStructured = async (params, tooMuchMessage) => {
-  const message = await client.messages.stream({ model: MODEL, ...params, max_tokens: MAX_TOKENS }).finalMessage();
+  // A job may ask for more room (the menu, which grew a Something new section
+  // on 2026-12-17 and ran into 32000 on its first real try).
+  const message = await client.messages.stream({ model: MODEL, ...params, max_tokens: params.max_tokens || MAX_TOKENS }).finalMessage();
   // What each read cost, in the log (the idea runs every day unattended, so
   // its price should be something that can be looked up, not guessed).
   console.log('usage', JSON.stringify({ input: message?.usage?.input_tokens, output: message?.usage?.output_tokens }));
