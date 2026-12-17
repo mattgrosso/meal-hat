@@ -1842,5 +1842,45 @@ none before; this is the house push recipe (Punchlist's is the model).
 - **Not confirmed on a phone:** nobody has turned one on yet. The Lambda runs
   and finds no subscribers.
 
-Not done (2026-12-16): the Duo checked on the phone itself (the column was
-only checked in a Duo-shaped test browser).
+### Finishing the list (2026-12-16, late; 2.2 to 2.3)
+
+- **The kitchen is part of Meal Hat now** (`src/kitchen/`, route `/kitchen`,
+  2.3.0). Moved from `~/code/enjoy-cooking/src/kitchen`, MENU ONLY: the
+  course's fixed weeknight recipes, Today's idea as a dinner and the old
+  rule-based picker stayed behind. Its own REST helpers (`kitchen/db.js`,
+  local database under the emulators), its own sign-in for the wall
+  (`kitchen/session.js`: `?kd=` key traded at the household server; the
+  address is `VUE_APP_KITCHEN_API` in `.env.local`, never in the repo), and
+  `requiresLogin: false` on the route. "Cook it" on a dinner's page is
+  `/kitchen?cook=<menu-madeAt-dinnerId>` and comes back to Tonight. While a
+  dinner is cooking the updater is held off (`markBusy('cooking')`). The tab
+  bar and the navy strip are hidden there; the wall's update rules apply
+  when the address has `?kd=` (`isWallDisplay`). The tablet's Dinner page
+  is `https://mealhat.com/?kd=<key>#/kitchen` (`~/code/kitchen-wall`).
+  `tests/e2e/tonight.spec.js` cooks one through to "Finished".
+- **First real dinner from it, 2026-12-16:** Carrie cooked "Pesto Pasta with
+  Asparagus and Zucchini" off the menu in 20 minutes (the menu said 20);
+  "Finished" took the cavatappi and the asparagus off the house, halved the
+  zucchini, took a jar of pesto and a serving of parmesan. It works.
+- **The Magic Mirror is fed by the server** (2.2.0): `meal-hat-push` writes
+  `mirrorFeed/<hat>/<secret>` from the menu every sweep (`mirrorMenuFeed`:
+  how many dinners and four that can be made, quick ones first). The app no
+  longer publishes a feed at all: its schedule-shaped one would have
+  overwritten the server's. The mirror (`~/code/magic-mirror` 0.3.0) shows
+  "N dinners in the house" and the dinners with their minutes.
+- **Removed from the store:** `applyDraw`, `scheduleMeal`,
+  `reassignDrawnMeals`, `markMealCooked`, `publishMirrorFeed` and its two
+  triggers, `publishSpokenFor` and the listener calls to them.
+- **Notifications refresh themselves:** each app open re-saves this device's
+  subscription if notices are on (`refreshThisDevice`, from Tonight).
+- **New icon** (2.2.1): a white chef's hat with a red band on Meal Hat's
+  navy. Drawn in `design/icon/make.mjs` (flat shapes; it renders every PNG,
+  the favicon, the header's hat-only icon and the launch screens' source).
+  Re-stamped into the iOS shell and installed on the Duo; the tablet app has
+  it too.
+
+Still here and worth deleting when someone is in the area: Today's idea on
+the fridge wall (about 6 cents a day, and the menu already writes new
+dinners), `generateShoppingListFromMeals`'s meal rows (nothing is drawn any
+more, so they come out empty), and the enjoy-cooking copy of the kitchen.
+Not checked on the phone itself: the Duo column, the tab bar, notifications.
