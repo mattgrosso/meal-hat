@@ -31,9 +31,8 @@
          duplicate apple-touch-icon and all. The <head> every installed phone
          already knows is therefore unchanged. The manifest these point at is
          public/manifest.json, that plugin's generated file committed as-is.
-         Note /img/icons/favicon.svg does not exist in public/: that link was
-         already being shipped before the move and browsers fall through to
-         the PNGs below it, so it stays, for identical behaviour.
+         /img/icons/favicon.svg is the icon drawn in design/icon (2026-12-16);
+         every size below is rendered from it by design/icon/make.mjs.
 
          DO NOT write the head's closing tag inside a comment anywhere in this
          file. Vite injects its script/stylesheet immediately before the FIRST
