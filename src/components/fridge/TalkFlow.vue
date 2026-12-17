@@ -902,7 +902,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: 1250; /* above the bug button (1200) */
 }
 
 .modal-content {
@@ -1017,7 +1017,7 @@ export default {
 .talk-btn {
   padding: 1.1rem;
   background: var(--fr-accent);
-  color: var(--fr-text);
+  color: #fff;
   border: 0;
   border-radius: 8px;
   font-size: 1.05rem;
@@ -1100,7 +1100,7 @@ export default {
     flex: none;
     padding: 0.7rem 1.4rem;
     background: var(--fr-accent);
-    color: var(--fr-text);
+    color: #fff;
     border: 0;
     border-radius: 8px;
     font-size: 1rem;
@@ -1254,7 +1254,7 @@ export default {
   padding: 0.3rem 0.65rem;
   background: var(--fr-accent);
   border-radius: 999px;
-  color: var(--fr-text);
+  color: #fff;
   font-size: 0.85rem;
 }
 
@@ -1444,7 +1444,7 @@ export default {
 
 .confirm-btn {
   background: var(--fr-accent);
-  color: var(--fr-text);
+  color: #fff;
 
   &:disabled {
     background: var(--fr-field);

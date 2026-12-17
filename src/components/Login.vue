@@ -1,9 +1,13 @@
 <template>
+  <!-- Sign in (2026-12-16, the refresh). No house header: its Household
+       button means nothing to someone who is not signed in. -->
   <div class="login">
-    <Header headerText="Meal Hat Login"/>
-    <div class="login-body d-flex justify-content-center py-5">
-      <button @click="login" class="btn btn-primary google-signin-button">
-        <i class="bi bi-google me-2"></i>
+    <div class="login__inner">
+      <img class="login__icon" src="/img/icons/apple-touch-icon-180x180.png" alt="" width="96" height="96">
+      <h1 class="login__name">Meal Hat</h1>
+      <p class="login__line">Dinner worked out from what's in the house.</p>
+      <button type="button" class="login__go" @click="login">
+        <i class="bi bi-google" aria-hidden="true"/>
         Sign in with Google
       </button>
     </div>
@@ -11,12 +15,8 @@
 </template>
 
 <script>
-import Header from '@/components/Header.vue';
-
 export default {
-  components: {
-    Header
-  },
+  name: 'Login',
   methods: {
     async login () {
       await this.$store.dispatch('login');
@@ -25,21 +25,26 @@ export default {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .login {
-  .login-body {
-    max-width: 600px;
-    margin: 0 auto;
-
-    .google-signin-button {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 10px 20px;
-      font-size: 16px;
-      font-weight: bold;
-      transition: background-color 0.3s, color 0.3s;
-    }
-  }
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(env(safe-area-inset-top, 0px) + 2rem) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 2rem) max(16px, env(safe-area-inset-left, 0px));
+  background: #274c77;
+  color: #fff;
+  text-align: center;
 }
+.login__inner { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; width: 100%; max-width: 22rem; }
+.login__icon { width: 96px; height: 96px; border-radius: 22px; }
+.login__name { margin: 0.5rem 0 0; font-family: "Playfair Display", serif; font-size: 2.6rem; font-weight: 700; }
+.login__line { margin: 0 0 1.5rem; color: #c8d6e8; font-size: 1.05rem; }
+.login__go {
+  display: flex; align-items: center; justify-content: center; gap: 0.6rem;
+  width: 100%; min-height: 54px; border: 0; border-radius: 0.8rem;
+  background: #fff; color: #274c77; font: inherit; font-weight: 800; font-size: 1.05rem;
+}
+.login__go:active { background: #e6edf5; }
 </style>

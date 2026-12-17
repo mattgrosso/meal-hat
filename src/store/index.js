@@ -997,7 +997,8 @@ export default createStore({
       if (context.state.fridgeKeySubscribedFor !== context.state.databaseTopKey) {
         context.commit('setFridgeKeySubscribedFor', context.state.databaseTopKey);
         detachFridgeKeyPointer();
-        fridgeKeyPointerOff = onValue(ref(db, `${context.state.databaseTopKey}/fridgeKey`), (snapshot) => {
+        const hat = context.state.databaseTopKey;
+        fridgeKeyPointerOff = onValue(ref(db, `${hat}/fridgeKey`), (snapshot) => {
           const key = snapshot.val();
           context.commit('setFridgeKeyForHat', key);
 
@@ -1012,6 +1013,15 @@ export default createStore({
           // `subscribe` is guarded on its own subscribedTo, so dispatching it
           // on every guarded navigation costs nothing.
           if (key) context.dispatch('fridge/subscribe', key);
+          // A household with no house yet gets one (2.7.0). Only Matt's had
+          // one, from the Perishable migration; any other household's house
+          // screen had nothing to read and no way to start. Nothing else
+          // creates it. A 40-character random key: the path is the credential.
+          else if (hat === context.state.databaseTopKey) {
+            const bytes = crypto.getRandomValues(new Uint8Array(20));
+            const fresh = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+            set(ref(db, `${hat}/fridgeKey`), fresh).catch((error) => console.error('Could not start this household\'s house record:', error));
+          }
         });
       }
 

@@ -2,27 +2,32 @@
   <div class="notifications-screen">
     <Header headerText="Notifications"/>
     <div class="rv-body">
-      <p class="rv-lead">Pick what Meal Hat tells you. Each person chooses their own, on their own phone.</p>
+      <!-- This phone first: nothing below reaches it until it is on. -->
+      <section class="notify-device" :class="{ 'is-on': on }">
+        <i :class="on ? 'bi bi-bell-fill' : 'bi bi-bell-slash'" aria-hidden="true"/>
+        <span class="notify-device__words">
+          <strong>{{ on ? 'On for this phone' : 'Off for this phone' }}</strong>
+          <span>{{ on ? 'A test notice arrives within fifteen minutes of turning them on.' : 'Turn them on here, then pick what you want below.' }}</span>
+        </span>
+      </section>
+      <button v-if="!on" type="button" class="notify-go" :disabled="working" data-testid="notify-on" @click="turnOn">{{ working ? 'Turning on…' : 'Turn on notifications' }}</button>
+      <p v-if="message" class="rv-problem" role="alert">{{ message }}</p>
 
-      <ul class="rv-dinners" data-testid="notify-kinds">
+      <h2 class="rv-label">What to tell you</h2>
+      <p class="rv-muted notify-each">Each person picks their own, on their own phone.</p>
+      <ul class="notify-kinds" data-testid="notify-kinds">
         <li v-for="kind in KINDS" :key="kind.id">
-          <label class="rv-dinner notify-row">
-            <span class="rv-dinner__main">
-              <span class="rv-dinner__name">{{ kind.label }}</span>
-              <span class="rv-dinner__line">{{ kind.detail }}</span>
+          <label class="notify-row">
+            <span class="notify-row__words">
+              <span class="notify-row__name">{{ kind.label }}</span>
+              <span class="notify-row__line">{{ kind.detail }}</span>
             </span>
-            <input type="checkbox" class="form-check-input notify-row__check" :checked="wants[kind.id]" :disabled="saving" :data-testid="`notify-${kind.id}`" @change="setWant(kind.id, $event.target.checked)">
+            <input type="checkbox" role="switch" class="notify-switch" :checked="wants[kind.id]" :disabled="saving" :data-testid="`notify-${kind.id}`" @change="setWant(kind.id, $event.target.checked)">
           </label>
         </li>
       </ul>
 
-      <h2 class="rv-label">This device</h2>
-      <p v-if="on" class="rv-note">Notifications are on for this device.</p>
-      <p v-else class="rv-note">Notifications are off for this device. Nothing above reaches it until you turn them on.</p>
-      <button v-if="!on" type="button" class="btn btn-primary w-100 mt-2" :disabled="working" data-testid="notify-on" @click="turnOn">{{ working ? 'Turning on…' : 'Turn on notifications here' }}</button>
-      <button v-else type="button" class="btn btn-outline-secondary w-100 mt-2" :disabled="working" @click="turnOff">Turn them off here</button>
-      <p v-if="message" class="rv-problem" role="alert">{{ message }}</p>
-      <p v-if="on" class="rv-foot rv-muted">A test notice arrives within fifteen minutes of turning them on.</p>
+      <p v-if="on" class="rv-foot"><button type="button" class="rv-link" :disabled="working" @click="turnOff">Turn them off for this phone</button></p>
     </div>
   </div>
 </template>
@@ -104,6 +109,24 @@ export default {
 </script>
 
 <style scoped>
-.notify-row { cursor: pointer; }
-.notify-row__check { flex: 0 0 auto; width: 1.6rem; height: 1.6rem; margin: 0; }
+.notify-device { display: flex; align-items: center; gap: 0.9rem; padding: 1rem; border-radius: 0.9rem; background: #f3f6fa; }
+.notify-device .bi { font-size: 1.6rem; color: #8a949e; flex: 0 0 auto; }
+.notify-device.is-on .bi { color: #274c77; }
+.notify-device__words { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.notify-device__words span { color: #4a5560; }
+.notify-go { width: 100%; min-height: 52px; margin-top: 0.7rem; border: 0; border-radius: 0.75rem; background: #274c77; color: #fff; font: inherit; font-weight: 800; font-size: 1.05rem; }
+.notify-go:disabled { background: #b8c4d3; }
+.notify-each { margin: -0.2rem 0 0.4rem; }
+.notify-kinds { list-style: none; margin: 0; padding: 0; }
+.notify-row { display: flex; align-items: center; gap: 1rem; min-height: 64px; padding: 0.6rem 0; border-bottom: 1px solid #eef0f2; cursor: pointer; }
+.notify-row__words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.notify-row__name { font-weight: 800; }
+.notify-row__line { color: #4a5560; font-size: 0.92rem; }
+/* A switch, drawn from the checkbox itself. */
+.notify-switch { appearance: none; -webkit-appearance: none; flex: 0 0 auto; position: relative; width: 52px; height: 32px; margin: 0; border-radius: 999px; background: #cfd6de; transition: background 0.15s; cursor: pointer; }
+.notify-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
+.notify-switch:checked { background: #274c77; }
+.notify-switch:checked::after { transform: translateX(20px); }
+.notify-switch:disabled { opacity: 0.6; }
+.notify-switch:focus-visible { outline: 3px solid #9bb4d3; outline-offset: 2px; }
 </style>

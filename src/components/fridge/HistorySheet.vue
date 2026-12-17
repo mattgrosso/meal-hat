@@ -7,8 +7,7 @@
       </div>
 
       <p v-if="!sections.length" class="history-empty">
-        Nothing logged yet. Every timer added, removed, extended, or re-learned
-        from here on shows up in this list.
+        Nothing logged yet. Everything that comes into the house or goes out of it shows up here.
       </p>
 
       <div v-for="section in sections" :key="section.label" class="history-day">
@@ -80,7 +79,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: 1250; /* above the bug button (1200) */
 }
 
 .modal-content {

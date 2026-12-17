@@ -2,8 +2,8 @@
   <div class="modal-overlay" @click="closeModal">
     <div class="modal-content" @click.stop>
       <div class="modal-header">
-        <h2>Add food</h2>
-        <button class="close-btn" @click="closeModal">×</button>
+        <h2>Add something</h2>
+        <button type="button" class="close-btn" aria-label="Close" @click="closeModal">×</button>
       </div>
 
       <!-- No duration to pick: the date is guessed the way the read-through
@@ -11,12 +11,12 @@
            a card is topped up rather than given a second one. -->
       <form @submit.prevent="submitFood" class="timer-form">
         <div class="form-group">
-          <label for="hand-food">Food</label>
+          <label for="hand-food">What is it</label>
           <input
             id="hand-food"
             v-model="form.title"
             type="text"
-            placeholder="e.g. Milk, Bread, Leftovers"
+            placeholder="Milk, bread, leftover chili"
             autocomplete="off"
             autocapitalize="words"
             required
@@ -50,8 +50,7 @@
         <p v-if="plan" class="hand-plan">{{ planText }}</p>
 
         <div class="form-actions">
-          <button type="button" @click="closeModal" class="cancel-btn">Cancel</button>
-          <button type="submit" class="add-btn" :disabled="!plan">Add</button>
+          <button type="submit" class="add-btn" :disabled="!plan">Put it in the house</button>
         </div>
       </form>
     </div>
@@ -153,7 +152,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: 1250; /* above the bug button (1200) */
 }
 
 .modal-content {
@@ -264,7 +263,7 @@ export default {
 
     .add-btn {
       background: var(--fr-accent);
-      color: var(--fr-text);
+      color: #fff;
 
       &:hover:not(:disabled) {
         background: #45a049;

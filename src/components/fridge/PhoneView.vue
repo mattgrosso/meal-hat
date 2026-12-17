@@ -1,8 +1,6 @@
 <template>
   <div class="phone-view">
-    <!-- Signed-in only: this same component is what the wall tablet renders
-         if it ever reports under 900px, and the wall is nobody's account. -->
-    <Header v-if="signedIn" headerText="The house" />
+    <Header headerText="The house" />
 
     <div class="rv-body">
       <!-- The one thing this screen is for: telling Meal Hat what's here. -->
@@ -45,7 +43,7 @@
       </section>
 
       <p class="rv-foot">
-        <button v-if="signedIn" type="button" class="rv-link" :disabled="loadingLastTalk" @click="openLastTalk">{{ loadingLastTalk ? 'Opening…' : 'Fix the last read-through' }}</button>
+        <button type="button" class="rv-link" :disabled="loadingLastTalk" @click="openLastTalk">{{ loadingLastTalk ? 'Opening…' : 'Fix the last read-through' }}</button>
         <button type="button" class="rv-link" @click="$emit('history')">What's changed</button>
       </p>
       <p v-if="lastTalkMessage" class="rv-muted">{{ lastTalkMessage }}</p>
@@ -86,9 +84,6 @@ export default {
     return { search: '', confirming: null, lastCheckAt: null, loadingLastTalk: false, lastTalkMessage: '' }
   },
   computed: {
-    signedIn () {
-      return Boolean(this.$store.state.userEmail)
-    },
     items () {
       return this.$store.getters['fridge/allTimers']
         .map((timer) => ({ id: timer.id, title: timer.title, count: formatCount(timer.quantity) }))
@@ -103,7 +98,6 @@ export default {
     }
   },
   async mounted () {
-    if (!this.signedIn) return
     try {
       const last = await this.$store.dispatch('loadLastTalkRun')
       this.lastCheckAt = last?.run?.at || null

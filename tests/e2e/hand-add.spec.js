@@ -30,11 +30,11 @@ test('adding by hand tops up a card and never asks how long', async ({ page, req
   await page.getByRole('button', { name: 'Add something' }).click();
 
   const sheet = page.locator('.modal-content');
-  await expect(sheet.locator('h2')).toHaveText('Add food');
+  await expect(sheet.locator('h2')).toHaveText('Add something');
   await expect(sheet).not.toContainText('Expires in');
 
   // A suggestion from the card, then a count: it says it will top up.
-  await sheet.getByLabel('Food').fill('whole');
+  await sheet.getByLabel('What is it').fill('whole');
   await sheet.getByRole('button', { name: 'Whole Milk' }).click();
   await sheet.getByLabel(/How many/).fill('2');
   await expect(sheet.locator('.hand-plan')).toHaveText('Adds 2 to Whole Milk (now 3).');
@@ -46,7 +46,7 @@ test('adding by hand tops up a card and never asks how long', async ({ page, req
   expect(fits, 'the sheet fits a 402px phone').toEqual({ sheet: true, page: true });
   await page.screenshot({ path: 'test-results/hand-add.png' });
 
-  await sheet.getByRole('button', { name: 'Add', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Put it in the house' }).click();
   await expect.poll(async () => (await get(`fridge/${FRIDGE_KEY}/timers/milk-card`))?.quantity).toBe(3);
   expect(Object.keys(await get(`fridge/${FRIDGE_KEY}/timers`))).toEqual(['milk-card']);
   // A guess teaches nothing: the learned shelf life is as it was.
@@ -54,10 +54,10 @@ test('adding by hand tops up a card and never asks how long', async ({ page, req
 
   // A food nobody knows: a new card, guessed at a week, said so.
   await page.getByRole('button', { name: 'Add something' }).click();
-  await sheet.getByLabel('Food').fill('Dragonfruit');
+  await sheet.getByLabel('What is it').fill('Dragonfruit');
   await expect(sheet.locator('.hand-plan')).toHaveText('New: Dragonfruit, good for about 1 week (best guess).');
   await page.screenshot({ path: 'test-results/hand-add-new.png' });
-  await sheet.getByRole('button', { name: 'Add', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Put it in the house' }).click();
   await expect.poll(async () => Object.values(await get(`fridge/${FRIDGE_KEY}/timers`) || {}).map((t) => t.title).sort())
     .toEqual(['Dragonfruit', 'Whole Milk']);
 });

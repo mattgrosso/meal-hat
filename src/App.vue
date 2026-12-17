@@ -35,7 +35,6 @@ import {
   cacheBustedUrl,
   waitForNewWorker
 } from '@/utils/appUpdate.js';
-import { resolveViewMode } from '@/utils/fridge/viewMode';
 
 // How long after opening or foregrounding the app still counts as a "fresh
 // moment" — nothing is in flight yet, so an update can simply be applied.
@@ -61,10 +60,9 @@ const PERIODIC_CHECK_MS = 30 * 60 * 1000;
 const WALL_CHECK_MS = 2 * 60 * 1000;
 const WALL_RETRY_MS = 10 * 60 * 1000;
 const WALL_NIGHTLY_HOUR = 4;
-// The fridge wall, or the kitchen wall (its address carries the wall's key, ?kd=).
+// The kitchen wall (its address carries the wall's key, ?kd=).
 const isWallDisplay = () =>
-  (/^#\/fridge/.test(window.location.hash) && resolveViewMode() === 'wall') ||
-  (/^#\/kitchen/.test(window.location.hash) && new URLSearchParams(window.location.search).has('kd'));
+  /^#\/kitchen/.test(window.location.hash) && new URLSearchParams(window.location.search).has('kd');
 
 export default {
   name: 'MealHat',
@@ -298,7 +296,7 @@ body {
    into white at the very top. The body is the header's navy, and the app's
    own root paints every screen white below it, so nothing else changes.
    `html body` outweighs the reboot's plain `body` whatever order the sheets
-   load in, and still loses to the wall's `body.fridge-active` black. */
+   load in. */
 html body {
   background-color: #274C77;
 }
@@ -336,13 +334,11 @@ html body {
   }
 }
 
-body.fridge-active .top-strip,
 body.kitchen-body .top-strip {
   display: none;
 }
 
-/* The wall's black has to show through the white root. */
-body.fridge-active .meal-hat,
+/* The kitchen's black has to show through the white root. */
 body.kitchen-body .meal-hat {
   background-color: transparent;
 }

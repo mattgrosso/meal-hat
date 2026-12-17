@@ -15,19 +15,18 @@
              is different in kind — it is printed text, which is the one thing
              this flow was genuinely reliable at, so it stays. -->
         <p class="pick-hint">
-          Photograph the receipt and the shopping goes on the timers, counted
-          from the day you actually shopped. A long receipt reads better as two
-          overlapping photos than one.
+          Photograph the receipt and the shopping goes into the house. A long
+          receipt reads better as two overlapping photos than one.
         </p>
         <!-- Two separate inputs on purpose: capture="environment" on iOS
              removes the photo-library option entirely (the Shelfie lesson),
              so the camera and the library each get their own. -->
         <label class="pick-btn">
-          📷 Photograph a receipt
+          <i class="bi bi-camera" aria-hidden="true"/> Photograph a receipt
           <input type="file" accept="image/*" capture="environment" @change="onFiles" hidden>
         </label>
         <label class="pick-btn secondary">
-          🖼 Choose from library
+          <i class="bi bi-images" aria-hidden="true"/> Choose from your photos
           <input type="file" accept="image/*" multiple @change="onFiles" hidden>
         </label>
         <p v-if="errorMessage" class="scan-error">{{ errorMessage }}</p>
@@ -52,7 +51,7 @@
            way a misexpanded abbreviation is ever catchable — but as something
            to notice, not something to approve. -->
       <div v-else-if="stage === 'done'" class="review-stage">
-        <p v-if="receiptNote" class="receipt-note">🧾 {{ receiptNote }}</p>
+        <p v-if="receiptNote" class="receipt-note">{{ receiptNote }}</p>
         <!-- The Done button sits at the TOP. Matt, 2026-09-20: "the done
              button should be at the top so I don't have to scroll through it
              all if I don't want to." The list below is there to be read if he
@@ -188,7 +187,7 @@ export default {
       const backdated = this.reviewItems.find((item) => item.daysElapsed > 0)
       if (!backdated) return 'Read as a receipt.'
       const days = backdated.daysElapsed
-      return `Read as a receipt from ${this.formatDate(backdated.startsAt)} — ${days} day${days === 1 ? '' : 's'} ago, so these timers start from then.`
+      return `Read as a receipt from ${this.formatDate(backdated.startsAt)} — ${days} day${days === 1 ? '' : 's'} ago, so it counts from then.`
     }
   },
   methods: {
@@ -344,7 +343,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: 1250; /* above the bug button (1200) */
 }
 
 .modal-content {
@@ -404,15 +403,16 @@ export default {
     text-align: center;
     padding: 1.25rem;
     background: var(--fr-accent);
-    color: var(--fr-text);
-    border-radius: 8px;
+    color: #fff;
+    border-radius: 12px;
     font-size: 1.1rem;
-    font-weight: 500;
+    font-weight: 800;
     cursor: pointer;
 
     &.secondary {
-      background: var(--fr-field);
-      border: 1px solid var(--fr-line);
+      background: var(--fr-surface);
+      color: var(--fr-accent);
+      border: 2px solid var(--fr-accent);
     }
   }
 }
@@ -474,7 +474,7 @@ export default {
       flex: none;
       padding: 0.7rem 1.4rem;
       background: var(--fr-accent);
-      color: var(--fr-text);
+      color: #fff;
       border: 0;
       border-radius: 8px;
       font-size: 1rem;
@@ -741,7 +741,7 @@ export default {
 
     .confirm-btn {
       background: var(--fr-accent);
-      color: var(--fr-text);
+      color: #fff;
 
       &:disabled {
         opacity: 0.5;
