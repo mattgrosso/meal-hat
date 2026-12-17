@@ -87,3 +87,40 @@ test('the shopping list: add, aisles, tick, and the details sheet', async ({ pag
   expect(rows.find((row) => row.groceryId === 'sl-garlic').purchased).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('a dinner you like: add it with how you make it, change it, take it off', async ({ page, request }) => {
+  await page.setViewportSize({ width: 402, height: 850 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/add-meal');
+  const meals = async () => Object.entries(await (await request.get(`${DB}/${HAT}/meals.json${NS}`, { headers: OWNER })).json() || {});
+  const name = `SL Pesto ${Date.now()}`;
+  await page.locator('#recipe-title').fill(name);
+  await page.locator('#ingredient-0-name').fill('SL Pasta');
+  await page.locator('#ingredient-0-quantity').fill('1');
+  await page.locator('#ingredient-0-units').fill('box');
+  await page.getByRole('textbox', { name: /How you make it/ }).fill('Toss with pesto and pasta water.');
+  await page.screenshot({ path: 'test-results/add-meal.png' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await expect(page).toHaveURL(/#\/likes/);
+  await expect(page.getByTestId('likes-list')).toContainText(name);
+
+  let [id, meal] = (await meals()).find(([, m]) => m.name === name);
+  expect(meal.how).toBe('Toss with pesto and pasta water.');
+  expect(meal.minDaysBetween).toBeUndefined();
+
+  await page.getByTestId('likes-list').getByText(name).click();
+  await expect(page.locator('#recipe-title')).toHaveValue(name);
+  await expect(page.locator('#ingredient-0-name')).toHaveValue('SL Pasta');
+  await page.getByRole('textbox', { name: /How you make it/ }).fill('Lots of parmesan.');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page).toHaveURL(/#\/likes/);
+  [id, meal] = (await meals()).find(([key]) => key === id);
+  expect(meal.how).toBe('Lots of parmesan.');
+
+  await page.getByTestId('likes-list').getByText(name).click();
+  await page.getByRole('button', { name: "We don't make this any more" }).click();
+  await page.getByRole('button', { name: 'Yes, take it off' }).click();
+  await expect(page).toHaveURL(/#\/likes/);
+  expect((await meals()).find(([key]) => key === id)).toBeUndefined();
+});

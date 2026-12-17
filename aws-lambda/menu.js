@@ -131,6 +131,7 @@ const cardLine = (c) => {
 const mealLine = (m) => {
   const foods = (m.ingredients || []).map((i) => `${i.quantity ?? ''} ${i.units || ''} ${i.name}`.replace(/\s+/g, ' ').trim()).filter(Boolean).join(', ');
   const bits = [foods || 'no ingredients recorded'];
+  if (m.how) bits.push(`how they make it: ${String(m.how).slice(0, 400)}`);
   if (m.minutes) bits.push(`about ${m.minutes} minutes`);
   if (m.lastHad) bits.push(`last had ${m.lastHad}`);
   return `- ${m.name}: ${bits.join('; ')}`;

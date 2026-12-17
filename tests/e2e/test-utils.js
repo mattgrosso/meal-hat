@@ -209,7 +209,6 @@ async function addTestMeal (page, mealName, ingredientName = 'Test Ingredient', 
 
   // Fill out form
   await page.fill('input[id="recipe-title"]', mealName);
-  await page.fill('input[type="number"]', '7'); // frequency
   await page.fill('[id^="ingredient-0-name"]', ingredientName);
   await page.fill('[id^="ingredient-0-quantity"]', quantity);
   if (units) {
@@ -222,8 +221,8 @@ async function addTestMeal (page, mealName, ingredientName = 'Test Ingredient', 
   });
 
   // Submit
-  await page.click('button:has-text("Add Meal To Hat")');
-  await page.waitForURL('/#/');
+  await page.click('button:has-text("Add it")');
+  await page.waitForURL('/#/likes');
 
   return mealName;
 }

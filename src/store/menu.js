@@ -85,6 +85,7 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
         return entry?.name ? { name: entry.name, quantity: i.quantity ?? '', units: entry.defaultUnits || '' } : null;
       }).filter(Boolean)
     };
+    if (meal.how) out.how = String(meal.how).slice(0, 400);
     if (recipes[meal.id]?.minutes) out.minutes = recipes[meal.id].minutes;
     if (lastHad[meal.id]) out.lastHad = lastHad[meal.id];
     return out;
