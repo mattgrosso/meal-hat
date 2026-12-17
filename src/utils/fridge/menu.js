@@ -34,8 +34,15 @@ export async function ensureMenu ({ hat, fridgeKey, idToken, meals, catalog, sta
     const recipes = (await read(`${hat}/cooking/dinners`).catch(() => null)) || {}
     const lessons = (await read(`${hat}/list-lessons`).catch(() => null)) || {}
     const request = menuRequest({ timers, catalog, meals, recipes, log: kitchen.log, tried: kitchen.tried, passes: kitchen.passes, missing: kitchen.missing, lessons, chosen: menu?.tryNext, turnedDown: kitchen.turnedDown })
-    const result = await requestPantry(request.pantry, { householdKey: fridgeKey, idToken, maxPolls: 180 }) // a menu takes about three minutes
+    // The server stores the finished menu itself (aws-lambda/perishable-vision.js
+    // storeMenu), so a phone that is locked or reloaded while it waits (about
+    // four minutes) loses nothing. Matt, 2026-12-17: "The work it out again
+    // button isn't doing anything": the menu had been written and lost.
+    const result = await requestPantry({ ...request.pantry, store: { wanted: stamp, force } }, { householdKey: fridgeKey, idToken, maxPolls: 180 })
     if (!result?.menu) throw new Error('the menu came back empty')
+    // Stored by the server: read that copy back, never write a second one
+    // (its own stamps decide whether the menu is current).
+    if (result.stored) return (await readMenu(fridgeKey)).menu
     const stored = storedMenu(result, { wanted: stamp })
     await set(ref(db, `fridge/${fridgeKey}/menu`), stored)
     if (force) await set(ref(db, `fridge/${fridgeKey}/menuWanted`), stamp)

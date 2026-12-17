@@ -873,6 +873,29 @@ const readGroceries = async ({ image, mediaType, knownFoods, inventory, catalog 
   };
 };
 
+// Storing a finished menu in the fridge (see submitJob). The same shape the
+// app's storedMenu() writes (src/store/menu.js); the "someone is asking"
+// marker is cleared, and a forced one moves menuWanted so the menu counts as
+// current. Any failure here is logged and left to the phone, which still
+// stores what it is handed if it is there to see it.
+const fridgeWrite = (store, path, value) => fetch(`${DATABASE_URL}/fridge/${store.key}/${path}.json?auth=${encodeURIComponent(store.token)}`, { method: 'PUT', body: JSON.stringify(value) });
+const clearMenuJob = (store) => fridgeWrite(store, 'menuJob', null).catch(() => null);
+const storeMenu = async (store, menu) => {
+  const now = Date.now();
+  const stamp = store.force ? now : (store.wanted || now);
+  try {
+    const stored = { madeAt: now, madeFor: stamp, note: menu?.note || '', dinners: menu?.dinners || [], buy: menu?.buy || [], tryNext: menu?.tryNext || [] };
+    const res = await fridgeWrite(store, 'menu', stored);
+    if (!res.ok) throw new Error(`menu write answered ${res.status}`);
+    if (store.force) await fridgeWrite(store, 'menuWanted', stamp);
+    await clearMenuJob(store);
+    return now;
+  } catch (error) {
+    console.error('Could not store the menu', error?.message || error);
+    return 0;
+  }
+};
+
 // The async self-invocation. Not reachable from the API: every API Gateway
 // event carries requestContext.http, and this payload deliberately doesn't.
 const runJob = async ({ jobId }) => {
@@ -888,9 +911,11 @@ const runJob = async ({ jobId }) => {
       : input.transcript !== undefined
         ? (input.inventory !== undefined ? await readPlan(input) : await readTranscript(input))
         : await readGroceries(input);
+    if (input.store && result?.kind === 'menu') result.stored = await storeMenu(input.store, result.menu);
     await putJob(jobId, { status: 'done', result, finishedAt: Date.now() });
   } catch (error) {
     console.error(`Job ${jobId} failed`, error);
+    if (input?.store) await clearMenuJob(input.store);
     await putJob(jobId, {
       status: 'failed',
       error: error?.userFacing
@@ -908,7 +933,7 @@ const runJob = async ({ jobId }) => {
   return { ok: true };
 };
 
-const submitJob = async (event, auth) => {
+const submitJob = async (event, auth, idToken = '') => {
   let payload;
   try {
     payload = JSON.parse(event.body || '{}');
@@ -953,7 +978,17 @@ const submitJob = async (event, auth) => {
   if (ideaMarker) await putJob(ideaMarker.id, { jobId, tries: ideaMarker.tries, startedAt: Date.now() });
   // Photo first, then the marker: a pending job whose input is missing would
   // be a job that can only ever fail.
-  await putInput(jobId, payload);
+  // A menu that asks to be STORED (2026-12-17): the job writes it into the
+  // fridge itself when it is done, so a phone that was locked, put away or
+  // reloaded for an update while it waited (four minutes) no longer loses it.
+  // It writes as the person who asked: their Firebase token (an hour's life;
+  // a menu takes under eight minutes) kept with the input in this private,
+  // one-day bucket.
+  const store = payload.pantry?.kind === 'menu' && payload.pantry.store && idToken
+    ? { key: auth.key, token: idToken, wanted: Number(payload.pantry.store.wanted) || 0, force: Boolean(payload.pantry.store.force) }
+    : null;
+  if (payload.pantry) delete payload.pantry.store;
+  await putInput(jobId, store ? { ...payload, store } : payload);
   await putJob(jobId, { status: 'pending', household: auth.key, startedAt: Date.now() });
 
   await lambda.send(new InvokeCommand({
@@ -1014,7 +1049,7 @@ exports.handler = async (event) => {
     if (!withinRateLimit(auth.key)) {
       return response(429, { error: 'That is a lot of photos at once. Give it a minute.' });
     }
-    return await submitJob(event, auth);
+    return await submitJob(event, auth, idToken);
   } catch (error) {
     console.error('Request failed', error);
     return response(502, { error: 'Something went wrong. Try again.' });

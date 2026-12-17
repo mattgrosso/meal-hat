@@ -25,7 +25,7 @@
           <span class="rv-summary__count">{{ menu ? now.together : '…' }}</span>
           <span class="rv-summary__words">
             <span class="rv-summary__headline">{{ headline }}</span>
-            <span v-if="writing" class="rv-summary__sub">Working out what you can make from the house. About three minutes.</span>
+            <span v-if="busyWriting" class="rv-summary__sub">Working out a new menu{{ elsewhereAgo }}. About four minutes; you can leave, it lands here by itself.</span>
             <span v-else-if="menu" class="rv-summary__sub">From the fridge check {{ writtenWhen }}.</span>
             <span v-else-if="loaded" class="rv-summary__sub">Do a fridge check and the first menu follows.</span>
           </span>
@@ -61,7 +61,7 @@
           </details>
 
           <p class="rv-foot">
-            <button type="button" class="rv-link" :disabled="writing" @click="rewrite(true)">Work the menu out again</button>
+            <button type="button" class="rv-link" :disabled="busyWriting" @click="rewrite(true)">{{ busyWriting ? 'Working it out… about four minutes' : 'Work the menu out again' }}</button>
             <router-link to="/notifications" class="rv-link rv-link--next" data-testid="tonight-notify">Notifications</router-link>
           </p>
         </template>
@@ -89,7 +89,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { get, ref, set } from 'firebase/database';
 import { auth, db } from '@/firebase';
 import Header from '@/components/Header.vue';
-import { buyListWrites, hasSettled, menuIsStale, menuNow } from '@/store/menu.js';
+import { buyListWrites, hasSettled, jobIsLive, menuIsStale, menuNow } from '@/store/menu.js';
+import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { refreshThisDevice } from '@/utils/push.js';
 
@@ -101,9 +102,18 @@ export default {
   name: 'Tonight',
   components: { Header },
   data () {
-    return { TIMES, menu: null, timers: {}, loaded: false, writing: false, problem: '', minutes: 0, poll: null, syncedFor: 0 };
+    return { TIMES, menu: null, timers: {}, loaded: false, writing: false, elsewhere: 0, problem: '', minutes: 0, poll: null, syncedFor: 0 };
   },
   computed: {
+    // A menu is being written, here or by another device (the wall, another phone).
+    busyWriting () {
+      return this.writing || Boolean(this.elsewhere);
+    },
+    elsewhereAgo () {
+      if (this.writing || !this.elsewhere) return '';
+      const mins = Math.max(0, Math.round((Date.now() - this.elsewhere) / 60000));
+      return mins ? ` (started ${mins} min ago)` : '';
+    },
     hat () { return this.$store.state.databaseTopKey; },
     fridgeKey () { return this.$store.state.fridgeKeyForHat; },
     fridgeChecked () { return this.$store.state.fridgeKeyLoaded; },
@@ -143,7 +153,12 @@ export default {
       refreshThisDevice((id, record) => set(ref(db, `${mine}/${id}`), record));
     }
     // A fridge check on this phone flags the menu; this is what notices.
-    this.poll = setInterval(() => { if (document.visibilityState === 'visible') this.look(); }, 30000);
+    // Every 30 s, or 10 while a menu is being written somewhere, so it shows up soon after it lands.
+    let ticks = 0;
+    this.poll = setInterval(() => {
+      ticks += 1;
+      if (document.visibilityState === 'visible' && (this.elsewhere || ticks % 3 === 0)) this.look();
+    }, 10000);
   },
   beforeUnmount () {
     clearInterval(this.poll);
@@ -164,6 +179,7 @@ export default {
       if (!this.hat || !this.fridgeKey || this.writing) return;
       try {
         const state = await readMenu(this.fridgeKey);
+        this.elsewhere = jobIsLive(state.job) ? Number(state.job.startedAt) || Date.now() : 0;
         this.menu = state.menu;
         this.timers = state.timers;
         this.loaded = true;
@@ -178,6 +194,9 @@ export default {
       if (this.writing) return;
       this.writing = true;
       this.problem = '';
+      // An update must not reload the app out from under it (the server
+      // stores the menu regardless, but the screen would stop saying so).
+      markBusy('menu');
       try {
         const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
         const fresh = await ensureMenu({ hat: this.hat, fridgeKey: this.fridgeKey, idToken, meals: this.$store.state.meals || {}, catalog: this.$store.state.groceryCatalog || {}, state, force });
@@ -186,6 +205,8 @@ export default {
         this.problem = `Could not work out the menu: ${error.message || error}`;
       } finally {
         this.writing = false;
+        clearBusy('menu');
+        this.look();
       }
     },
     // The menu's "to buy" goes onto the shopping list by itself, once per

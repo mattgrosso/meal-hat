@@ -99,7 +99,8 @@ export async function ensureMenu ({ hat, fridgeKey, menu, wanted, job, data }) {
     const kitchen = await dbGet(`${hat}/cooking/kitchen`).catch(() => null);
     const lessons = await dbGet(`${hat}/list-lessons`).catch(() => null);
     const request = menuRequest({ timers: data.timers, catalog: data.catalog, meals: data.meals, recipes: data.recipes || {}, log: kitchen?.log, tried: kitchen?.tried, passes: kitchen?.passes, missing: kitchen?.missing, lessons: lessons || {}, chosen: menu?.tryNext, turnedDown: kitchen?.turnedDown });
-    const started = await fetch(SCAN_URL, { method: 'POST', headers, body: JSON.stringify(request) });
+    // The server stores the finished menu itself (perishable-vision.js storeMenu).
+    const started = await fetch(SCAN_URL, { method: 'POST', headers, body: JSON.stringify({ pantry: { ...request.pantry, store: { wanted, force: false } } }) });
     const { jobId, error } = await started.json().catch(() => ({}));
     if (!started.ok || !jobId) throw new Error(error || `the menu service answered ${started.status}`);
     for (let poll = 0; poll < MAX_POLLS; poll += 1) {
@@ -111,6 +112,8 @@ export async function ensureMenu ({ hat, fridgeKey, menu, wanted, job, data }) {
       if (body.status !== 'done') continue;
       const result = body.menu ? body : body.result;
       if (!result?.menu) throw new Error('the menu came back empty');
+      // Stored by the server: read that copy, never write a second one.
+      if (result.stored) return (await dbGet(`fridge/${fridgeKey}/menu`)) || null;
       const stored = storedMenu(result, { wanted });
       await dbPut(`fridge/${fridgeKey}/menu`, stored);
       return stored;
