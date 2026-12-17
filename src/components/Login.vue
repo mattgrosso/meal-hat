@@ -26,9 +26,14 @@ export default {
 </script>
 
 <style scoped>
+/* Fixed over the whole screen, so it centres on the screen and not on the
+   page: on the Duo the page keeps room for a side column that only exists
+   once you are signed in, which pushed all of this off to the left. */
 .login {
-  min-height: 100vh;
-  min-height: 100dvh;
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  overflow-y: auto;
   display: flex;
   align-items: center;
   justify-content: center;
