@@ -10,7 +10,10 @@
 // their account leaves the page.
 
 export const SCHEME = 'mealhat';
-const OWNERS = ['d9392ba2c3157de5f79180ae378a7564f4fe6d9c15de66383ce95bad21b7cadc'];
+const OWNERS = [
+  'd9392ba2c3157de5f79180ae378a7564f4fe6d9c15de66383ce95bad21b7cadc', // Matt
+  '7932be4ca34d794775db7f23224d46519b4750f57c5286934ecfef231f444e9d' // Carrie (2026-12-17)
+];
 
 export async function emailHash (email) {
   const bytes = new TextEncoder().encode(String(email || '').trim().toLowerCase());
