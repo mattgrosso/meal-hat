@@ -1,0 +1,189 @@
+/* The kitchen wall. A tablet in portrait on the wall (800x1280 to a page),
+   read from the stove and tapped with a wet knuckle: black ground, white
+   type, one orange for "do this", big targets, nothing that needs hover.
+   Sizes are in vw-clamped steps so the same sheet holds on a phone or a
+   laptop when someone looks at it off the wall. */
+body.kitchen-body { background: #0b0b0c; margin: 0; overscroll-behavior: none; }
+
+.kitchen {
+  --k-bg: #0b0b0c;
+  --k-surface: #1a1a1d;
+  --k-line: #34343a;
+  --k-text: #f6f4ef;
+  --k-muted: #b3ada5;
+  --k-accent: #fb923c;
+  --k-on-accent: #14100b;
+  --k-good: #4ade80;
+  --k-danger: #f87171;
+  --k-gutter: clamp(20px, 5vw, 44px);
+  --k-xl: clamp(2.6rem, 9.5vw, 5.2rem);
+  --k-lg: clamp(1.9rem, 6.6vw, 3.6rem);
+  --k-md: clamp(1.35rem, 4.1vw, 2.1rem);
+  --k-sm: clamp(1.05rem, 2.9vw, 1.5rem);
+  --k-xs: clamp(0.9rem, 2.2vw, 1.15rem);
+
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column;
+  background: var(--k-bg); color: var(--k-text);
+  font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.25;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+}
+.kitchen h1, .kitchen h2, .kitchen p, .kitchen ul { margin: 0; padding: 0; }
+.kitchen ul { list-style: none; }
+
+/* ---- buttons ---------------------------------------------------------------- */
+.kbtn {
+  display: inline-flex; align-items: center; justify-content: center; text-align: center;
+  min-height: 56px; padding: 0.5em 1.1em;
+  border-radius: 16px; border: 2px solid var(--k-line);
+  background: var(--k-surface); color: var(--k-text);
+  font: inherit; font-size: var(--k-sm); font-weight: 600; cursor: pointer;
+}
+.kbtn:active { transform: translateY(2px); filter: brightness(1.25); }
+.kbtn:disabled { opacity: 0.5; }
+.kbtn--huge { min-height: clamp(76px, 11vw, 108px); font-size: var(--k-md); font-weight: 700; border-radius: 22px; }
+.kbtn--primary { background: var(--k-accent); border-color: var(--k-accent); color: var(--k-on-accent); }
+.kbtn--danger { border-color: var(--k-danger); color: var(--k-danger); }
+.kbtn--quiet { background: transparent; border-color: transparent; color: var(--k-muted); font-weight: 500; font-size: var(--k-xs); min-height: 48px; text-decoration: underline; text-underline-offset: 0.2em; }
+
+/* ---- waiting and not-connected ------------------------------------------------ */
+.kitchen__wait { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem; padding: var(--k-gutter); text-align: center; }
+.kitchen__wait-line { font-size: var(--k-md); color: var(--k-muted); }
+.kitchen__wait--loud h1 { font-size: var(--k-lg); color: var(--k-danger); }
+.kitchen__wait--loud p { font-size: var(--k-md); max-width: 22em; }
+
+/* ---- tonight ------------------------------------------------------------------ */
+.tonight { flex: 1; display: flex; flex-direction: column; padding: var(--k-gutter); gap: clamp(20px, 4vw, 40px); }
+.tonight__top { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; color: var(--k-muted); font-size: var(--k-sm); }
+.tonight__clock { font-variant-numeric: tabular-nums; }
+.tonight__block { flex: 1; display: flex; flex-direction: column; gap: clamp(14px, 2.6vw, 26px); justify-content: center; }
+.tonight__eyebrow, .cook__eyebrow { font-size: var(--k-sm); letter-spacing: 0.08em; text-transform: uppercase; color: var(--k-accent); font-weight: 700; }
+.tonight__ask { font-size: var(--k-lg); font-weight: 700; }
+.tonight__name { font-size: var(--k-xl); font-weight: 800; line-height: 1.03; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.tonight__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.9em; }
+.tonight__minutes { font-size: var(--k-lg); font-weight: 700; color: var(--k-accent); white-space: nowrap; }
+.tonight__why, .tonight__note, .tonight__have { font-size: var(--k-md); color: var(--k-muted); }
+.tonight__note { color: var(--k-text); }
+.tonight__have { font-size: var(--k-sm); }
+.tonight__times { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(12px, 2.5vw, 24px); }
+.timechoice {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15em;
+  aspect-ratio: 1 / 1.05; min-height: 120px;
+  border-radius: 26px; border: 2px solid var(--k-line); background: var(--k-surface); color: var(--k-text);
+  font: inherit; cursor: pointer;
+}
+.timechoice:active { background: var(--k-accent); border-color: var(--k-accent); color: var(--k-on-accent); }
+.timechoice__n { font-size: var(--k-xl); font-weight: 800; line-height: 1; }
+.timechoice__u { font-size: var(--k-sm); color: var(--k-muted); }
+.timechoice:active .timechoice__u { color: var(--k-on-accent); }
+.tonight__actions { display: grid; grid-template-columns: 1.5fr 1fr; gap: clamp(12px, 2.5vw, 24px); margin-top: clamp(8px, 2vw, 20px); }
+.tonight__others { display: flex; flex-direction: column; gap: 10px; margin-top: clamp(10px, 3vw, 30px); }
+.other {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; text-align: left;
+  min-height: 64px; padding: 0.55em 0.9em; border-radius: 16px; border: 2px solid var(--k-line);
+  background: transparent; color: var(--k-text); font: inherit; font-size: var(--k-md); cursor: pointer;
+}
+.other:active { background: var(--k-surface); border-color: var(--k-accent); }
+.other__name { overflow-wrap: anywhere; }
+.other__min { color: var(--k-muted); font-size: var(--k-sm); white-space: nowrap; }
+.tonight__change { align-self: flex-start; }
+.tonight__stamp { color: var(--k-muted); opacity: 0.55; font-size: 0.7rem; text-align: left; padding-left: 64px; min-height: 24px; }
+
+/* ---- cooking ------------------------------------------------------------------ */
+/* Exactly one screen tall: the step area takes what is left and scrolls
+   inside itself, so the timers, the helper and the buttons never leave the
+   screen (the helper's panel once pushed "Next" off the bottom). */
+.cook { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+.cook__top { display: flex; align-items: center; gap: 0.5rem; padding: clamp(12px, 2.4vw, 22px) var(--k-gutter); border-bottom: 2px solid var(--k-line); }
+.cook__title { flex: 1; min-width: 0; }
+.cook__name { font-size: var(--k-md); font-weight: 700; overflow-wrap: anywhere; }
+.cook__clock { font-size: var(--k-sm); color: var(--k-muted); font-variant-numeric: tabular-nums; }
+.cook__stage { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: clamp(14px, 2.8vw, 28px); padding: clamp(20px, 4.5vw, 44px) var(--k-gutter); overflow-y: auto; }
+.cook__step-title { font-size: var(--k-xl); font-weight: 800; line-height: 1.04; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.cook__step-text { font-size: var(--k-lg); line-height: 1.22; font-weight: 500; }
+.cook__needs { display: flex; flex-wrap: wrap; gap: 10px; }
+.cook__needs li { font-size: var(--k-sm); padding: 0.35em 0.8em; border-radius: 999px; background: var(--k-surface); border: 2px solid var(--k-line); }
+.cook__how { font-size: var(--k-md); color: var(--k-muted); line-height: 1.35; }
+.cook__how-btn { align-self: flex-start; }
+.cook__note { font-size: var(--k-md); }
+.cook__waiting { font-size: var(--k-md); color: var(--k-muted); font-variant-numeric: tabular-nums; }
+.cook__took { font-size: var(--k-md); color: var(--k-good); font-weight: 700; }
+.cook__stage--done .cook__eyebrow { color: var(--k-good); }
+
+.gather { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: clamp(16px, 3vw, 30px); }
+.gather__from { font-size: var(--k-sm); color: var(--k-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 6px; border-bottom: 2px solid var(--k-line); margin-bottom: 8px; }
+.gather__item { display: flex; justify-content: space-between; align-items: baseline; gap: 0.8em; padding: 0.22em 0; font-size: var(--k-md); }
+.gather__name { font-weight: 600; overflow-wrap: anywhere; }
+.gather__amount { color: var(--k-muted); font-size: var(--k-sm); text-align: right; }
+
+.timers { display: flex; flex-direction: column; gap: 10px; padding: 0 var(--k-gutter) 12px; flex: 0 0 auto; }
+.ktimer { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "label time" "actions actions"; align-items: center; gap: 6px 1rem; padding: 14px 18px; border-radius: 20px; background: var(--k-surface); border: 2px solid var(--k-line); }
+.ktimer__label { grid-area: label; font-size: var(--k-md); font-weight: 700; overflow-wrap: anywhere; }
+.ktimer__time { grid-area: time; font-size: var(--k-xl); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+.ktimer__actions { grid-area: actions; display: flex; gap: 10px; justify-content: flex-end; }
+.ktimer--done { background: var(--k-accent); border-color: var(--k-accent); color: var(--k-on-accent); animation: ktimer-pulse 1.1s ease-in-out infinite; }
+.ktimer--done .kbtn { background: var(--k-on-accent); border-color: var(--k-on-accent); color: var(--k-text); }
+@keyframes ktimer-pulse { 50% { filter: brightness(1.25); } }
+@media (prefers-reduced-motion: reduce) { .ktimer--done { animation: none; } }
+
+.cook__foot { display: flex; flex-direction: column; gap: 12px; padding: 14px var(--k-gutter) calc(var(--k-gutter) + 8px); border-top: 2px solid var(--k-line); }
+.cook__next { font-size: var(--k-sm); color: var(--k-muted); }
+.cook__next-label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.8em; margin-right: 0.5em; }
+.cook__buttons { display: flex; gap: 12px; }
+.cook__back { flex: 0 0 auto; }
+.cook__go { flex: 1; }
+.cook__skip { align-self: flex-end; }
+
+.cook__confirm { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.88); display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 28px; padding: var(--k-gutter); }
+.cook__confirm p { font-size: var(--k-lg); font-weight: 700; text-align: center; }
+.cook__confirm-actions { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+
+/* The bug button: bottom right on the wall, clear of the build stamp, and
+   gone while cooking (the Back button lives in that corner, and a stray tap
+   on a wet screen should never open a form). */
+body.kitchen-body .bug-report-trigger { left: auto !important; right: 20px; }
+.kitchen--cooking ~ .bug-report-trigger { display: none !important; }
+.tonight__stamp { padding-left: 0; }
+.tonight__more { align-self: flex-start; }
+
+/* Something new: its own card, green so it reads as a different kind of choice. */
+.newone { display: flex; flex-direction: column; gap: 0.2em; text-align: left; padding: 0.7em 0.9em; border-radius: 20px; border: 2px solid var(--k-good); background: transparent; color: var(--k-text); font: inherit; cursor: pointer; }
+.newone:active { background: var(--k-surface); }
+.newone__eyebrow { font-size: var(--k-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--k-good); font-weight: 700; }
+.newone__name { font-size: var(--k-md); font-weight: 700; overflow-wrap: anywhere; }
+.newone__line { font-size: var(--k-sm); color: var(--k-muted); }
+.cook__verdict { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.cook__verdict-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.tonight__check { color: var(--k-accent); }
+
+/* The helper's panel: above the buttons, never over the step. */
+.cook__ask-row { display: flex; gap: 12px; justify-content: flex-end; }
+.askpanel { display: flex; flex-direction: column; gap: 12px; margin: 0 var(--k-gutter) 12px; padding: 18px; border-radius: 20px; border: 2px solid var(--k-line); background: var(--k-surface); max-height: 38vh; overflow-y: auto; flex: 0 0 auto; }
+.askpanel--live { border-color: var(--k-accent); }
+.askpanel__status { font-size: var(--k-md); color: var(--k-accent); font-weight: 700; }
+.askpanel__status--error { color: var(--k-danger); }
+.askpanel__heard { color: var(--k-text); font-weight: 500; }
+.askpanel__q { font-size: var(--k-sm); color: var(--k-muted); }
+.askpanel__a { font-size: var(--k-md); line-height: 1.3; }
+.askpanel__hint { font-size: var(--k-sm); color: var(--k-muted); }
+.askpanel__form { display: flex; gap: 10px; }
+.askpanel__input { flex: 1; min-width: 0; min-height: 56px; padding: 0 16px; border-radius: 16px; border: 2px solid var(--k-line); background: var(--k-bg); color: var(--k-text); font: inherit; font-size: var(--k-sm); user-select: text; -webkit-user-select: text; }
+.askpanel__input:focus { outline: none; border-color: var(--k-accent); }
+.askpanel__actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+/* The menu: what kind of dinner it is, and saying a food is not there. */
+.tonight__kind { font-size: var(--k-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--k-good); }
+.other__new { margin-left: 0.6em; font-size: 0.6em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--k-good); vertical-align: middle; }
+.tonight__writing { font-size: var(--k-xs); color: var(--k-muted); }
+.gather__item { align-items: center; }
+.gather__nothere { flex: 0 0 auto; min-height: 44px; padding: 0 0.7em; border-radius: 12px; border: 2px solid var(--k-line); background: transparent; color: var(--k-muted); font: inherit; font-size: var(--k-xs); cursor: pointer; }
+.gather__nothere:active { border-color: var(--k-danger); }
+.gather__nothere[aria-pressed="true"] { border-color: var(--k-danger); background: var(--k-danger); color: #1a0a0a; font-weight: 700; }
+.gather__item--missing .gather__name { text-decoration: line-through; color: var(--k-muted); }
+.gather__amount { margin-left: auto; }
+
+.tonight__home { align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; color: var(--k-muted); font-size: var(--k-sm); text-decoration: none; }
+.tonight__home:active { color: var(--k-text); }

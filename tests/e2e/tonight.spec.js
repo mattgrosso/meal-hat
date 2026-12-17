@@ -67,8 +67,10 @@ test('home is tonight: what can be cooked, by how long there is, with the shoppi
   await page.locator('.rv-dinner', { hasText: 'TN Pizza' }).click();
   await expect(page.locator('.rv-carrie')).toContainText('Her half has no pepperoni.');
   await expect(page.locator('.rv-steps li')).toHaveCount(2);
-  await expect(page.getByTestId('dinner-cook')).toHaveAttribute('href', `/cook/#/kitchen?cook=${encodeURIComponent(`menu-${at}-d2`)}`);
+  await expect(page.getByTestId('dinner-cook')).toHaveAttribute('href', `#/kitchen?cook=menu-${at}-d2`);
   await page.screenshot({ path: 'test-results/dinner.png' });
+  await page.goBack();
+  await expect(page.getByTestId('tonight-summary')).toBeVisible();
 
   // The four places.
   await page.getByTestId('tab-likes').click();
@@ -144,4 +146,53 @@ test('on the Duo the side column carries the four places and the tab bar goes', 
   await put(`${HAT}/fridgeKey`, 'null');
   await put(`fridge/${key}`, 'null');
   await context.close();
+});
+
+// Cooking, inside Meal Hat (the screens moved over from the cooking course on
+// 2026-12-16): "Cook it" opens the dinner, it walks through, and "Finished"
+// takes the food out of the house and comes back to Tonight.
+test('cooking a dinner from Tonight uses its food up and logs it', async ({ page, request }) => {
+  await page.setViewportSize({ width: 402, height: 850 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+
+  const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+  const read = async (path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
+  const at = Date.now();
+  const key = 'cookcookcookcookcookcookcookcook';
+  await put(`fridge/${key}`, {
+    templates: { ck: { title: 'CK Pasta', days: 300 } },
+    timers: { pasta: { title: 'CK Pasta', expiryDate: inDays(300) }, pesto: { title: 'CK Pesto', expiryDate: inDays(20), quantity: 2 } },
+    menuWanted: at,
+    menu: { madeAt: at, madeFor: at, note: '', buy: [], dinners: [
+      { id: 'd1', name: 'CK Pesto Pasta', kind: 'standby', minutes: 20, line: 'Any shape.', forCarrie: '', basics: ['salt'], finish: 'Bowls.',
+        uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }, { cardId: 'pesto', amount: 'half the jars', packages: 1 }],
+        steps: [{ title: 'Boil the water', text: 'Big pot, salted.' }, { title: 'Drop the pasta', text: 'Stir once.', timer: { label: 'Pasta', minutes: 9 } }, { title: 'Toss with pesto', text: 'Drain and toss.' }] }
+    ] }
+  });
+  await put(`${HAT}/fridgeKey`, JSON.stringify(key));
+  await page.reload();
+  await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
+  await page.locator('.rv-dinner', { hasText: 'CK Pesto Pasta' }).click({ timeout: 15000 });
+  await page.getByTestId('dinner-cook').click();
+
+  await expect(page.locator('.gather')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.gather')).toContainText('CK Pasta');
+  await expect(page.locator('.tabbar')).toBeHidden();
+  await page.getByRole('button', { name: /Got it all/ }).click();
+  await expect(page.locator('.cook__step-title')).toHaveText('Boil the water');
+  await page.getByRole('button', { name: /^Done\. Next/ }).click();
+  await page.getByRole('button', { name: /Start 9 min timer/ }).click();
+  await expect(page.locator('.ktimer__label')).toHaveText('Pasta');
+  await page.getByRole('button', { name: /Done\. Dinner is ready/ }).click();
+  await page.getByRole('button', { name: 'Finished' }).click();
+
+  await expect(page.getByTestId('tonight-summary')).toBeVisible({ timeout: 15000 });
+  await expect.poll(async () => (await read(`fridge/${key}/timers`)) || {}, { timeout: 8000 }).toEqual({ pesto: { title: 'CK Pesto', expiryDate: expect.any(String), quantity: 1 } });
+  const log = Object.values(await read(`${HAT}/cooking/kitchen/log`) || {});
+  expect(log.find((entry) => entry.name === 'CK Pesto Pasta')).toMatchObject({ menu: true, saidMinutes: 20 });
+
+  await put(`${HAT}/fridgeKey`, 'null');
+  await put(`fridge/${key}`, 'null');
 });

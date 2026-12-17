@@ -15,6 +15,7 @@ const Tonight = () => import('@/components/Tonight.vue');
 const DinnerDetail = () => import('@/components/DinnerDetail.vue');
 const Likes = () => import('@/components/Likes.vue');
 const Notifications = () => import('@/components/Notifications.vue');
+const KitchenApp = () => import('@/kitchen/KitchenApp.vue');
 const AddMeal = () => import(/* webpackChunkName: "add-meal" */ '@/components/AddMeal.vue');
 const ShoppingList = () => import(/* webpackChunkName: "shopping-list" */ '@/components/ShoppingList.vue');
 const MealHats = () => import(/* webpackChunkName: "meal-hats" */ '@/components/MealHats.vue');
@@ -67,6 +68,17 @@ const routes = [
     component: DinnerDetail,
     props: true,
     meta: { requiresLogin: true }
+  },
+  {
+    // The kitchen: tonight's dinners and the cooking, step by step. The wall
+    // tablet's Dinner page (it signs in as its own account from the key in
+    // its address, src/kitchen/session.js), and where "Cook it" leads on a
+    // phone. Like /fridge it does its own signing in, so the login guard
+    // stays out of it.
+    path: '/kitchen',
+    name: 'Kitchen',
+    component: KitchenApp,
+    meta: { requiresLogin: false }
   },
   {
     path: '/notifications',

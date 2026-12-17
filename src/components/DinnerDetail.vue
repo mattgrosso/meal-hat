@@ -14,7 +14,7 @@
 
         <!-- Cooking happens on the kitchen screens (the same ones the wall
              shows), which walk it through with timers. -->
-        <a v-if="dinner.canMake" :href="cookUrl" class="btn btn-primary btn-lg w-100 rv-cook" data-testid="dinner-cook">Cook it</a>
+        <router-link v-if="dinner.canMake" :to="cookTo" class="btn btn-primary btn-lg w-100 rv-cook" data-testid="dinner-cook">Cook it</router-link>
 
         <h2 class="rv-label">It uses</h2>
         <ul class="rv-plain">
@@ -58,7 +58,7 @@ export default {
     fridgeKey () { return this.$store.state.fridgeKeyForHat; },
     dinner () { return menuNow(this.menu, this.timers).dinners.find((d) => d.id === this.id) || null; },
     // The kitchen screens name a dinner by its menu and its place on it.
-    cookUrl () { return `/cook/#/kitchen?cook=${encodeURIComponent(`menu-${this.menu.madeAt}-${this.id}`)}`; }
+    cookTo () { return { path: '/kitchen', query: { cook: `menu-${this.menu.madeAt}-${this.id}` } }; }
   },
   watch: {
     fridgeKey: {

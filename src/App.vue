@@ -61,8 +61,10 @@ const PERIODIC_CHECK_MS = 30 * 60 * 1000;
 const WALL_CHECK_MS = 2 * 60 * 1000;
 const WALL_RETRY_MS = 10 * 60 * 1000;
 const WALL_NIGHTLY_HOUR = 4;
+// The fridge wall, or the kitchen wall (its address carries the wall's key, ?kd=).
 const isWallDisplay = () =>
-  /^#\/fridge/.test(window.location.hash) && resolveViewMode() === 'wall';
+  (/^#\/fridge/.test(window.location.hash) && resolveViewMode() === 'wall') ||
+  (/^#\/kitchen/.test(window.location.hash) && new URLSearchParams(window.location.search).has('kd'));
 
 export default {
   name: 'MealHat',
@@ -75,7 +77,7 @@ export default {
   computed: {
     // Signed in, on a phone screen. (The wall is never signed in as a person.)
     showTabs () {
-      return Boolean(this.$store.state.userEmail) && !['/login', '/native-signin'].includes(this.$route.path) && !isWallDisplay();
+      return Boolean(this.$store.state.userEmail) && !['/login', '/native-signin', '/kitchen'].includes(this.$route.path) && !isWallDisplay();
     }
   },
   data () {
@@ -334,12 +336,14 @@ html body {
   }
 }
 
-body.fridge-active .top-strip {
+body.fridge-active .top-strip,
+body.kitchen-body .top-strip {
   display: none;
 }
 
 /* The wall's black has to show through the white root. */
-body.fridge-active .meal-hat {
+body.fridge-active .meal-hat,
+body.kitchen-body .meal-hat {
   background-color: transparent;
 }
 
