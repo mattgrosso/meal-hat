@@ -102,6 +102,247 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
         // The web view's own visibility events don't reliably fire when the
         // app comes forward; the page listens for this to check for a new build.
         webView?.evaluateJavaScript("window.dispatchEvent(new Event('shell-foreground'))", completionHandler: nil)
+        lastPulse = Date()
+        journal("came forward at \(here) after \(resignedAt.map { "\(Int(Date().timeIntervalSince($0)))s away" } ?? "launch")")
+        watchForBlank()
+    }
+
+    /// Where the page is, for the journal: path and route, short.
+    var here: String {
+        guard let url = webView?.url else { return "-" }
+        return String((url.path + (url.fragment.map { "#" + $0 } ?? "")).prefix(60))
+    }
+
+    // ----- a blank or frozen page heals itself (from Cinema Roll, 2026-12-11..13)
+    // Matt met two faults in Cinema Roll's shell: opening the app to a blank
+    // screen, and a page whose taps did nothing. The phone's own reports
+    // showed the second was the page's script spinning; the cause of either
+    // is still not known. What is known is how they look, so the shell checks
+    // for exactly that:
+    //   - blank: 4, 7, 11 and 15 seconds after coming forward it looks at the
+    //     screen (and asks WebKit for a picture as a second opinion); one flat
+    //     colour twice running is loaded again.
+    //   - frozen: once a second it asks the page a nothing question; a page
+    //     silent for 5 seconds (20 just after a load), that still can't answer
+    //     a last question in 1.5, has its process ended and is loaded again.
+    // At most twice in ten minutes, so a slow connection can never loop.
+    // Everything is written to Documents/shell-journal.txt on the phone (read
+    // it from the Mac: `xcrun devicectl device copy from --device <phone>
+    // --domain-type appDataContainer --domain-identifier <app id> --source
+    // Documents/shell-journal.txt --destination <file>`), which a frozen page
+    // or a force quit cannot lose. A drawn page is also handed what was seen
+    // as a console.error, which reaches Sentry where the app reports there.
+    static let lookTimes = [4.0, 7.0, 11.0, 15.0]
+    static let stuckAfter = 14.0
+    var blankStreak = 0
+    var blankRound = 0
+    var roundStart = Date()
+    var roundNoted = false
+    var rounds = 0
+    var resignedAt: Date?
+    var heals: [Date] = []
+
+    func resignedActive() { resignedAt = Date(); journal("left at \(here)") }
+
+    func watchForBlank() {
+        blankRound += 1
+        blankStreak = 0
+        roundStart = Date()
+        roundNoted = false
+        rounds += 1
+        let round = blankRound
+        for delay in AppDelegate.lookTimes {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.lookForBlank(round: round) }
+        }
+    }
+
+    func lookForBlank(round: Int) {
+        guard round == blankRound, UIApplication.shared.applicationState == .active, let web = webView else { return }
+        let loading = web.isLoading
+        let progress = Int(web.estimatedProgress * 100)
+        let since = Date().timeIntervalSince(roundStart)
+        // What is on the glass, believed only once it has been seen to work on this phone.
+        let screen = AppDelegate.screenPicture(of: web).map { AppDelegate.look($0) }
+        if let screen, !screen.flat { UserDefaults.standard.set(true, forKey: "screenLookWorks") }
+        let trusted = UserDefaults.standard.bool(forKey: "screenLookWorks")
+        var decided = false
+        let decide: (String, Bool) -> Void = { snap, snapBlank in
+            guard !decided else { return }
+            decided = true
+            guard round == self.blankRound else { return }
+            let blank = trusted ? (screen?.flat ?? snapBlank) : snapBlank
+            if !blank {
+                self.blankStreak = 0
+                self.tellTrail()
+                return
+            }
+            self.blankStreak += 1
+            let said = "+\(Int(since))s load=\(loading ? 1 : 0) prog=\(progress) snap=\(snap) screen=\(screen.map { $0.flat ? "flat#\($0.hex)" : "drawn" } ?? "none")\(trusted ? "" : "?")"
+            self.note(said)
+            if self.blankStreak >= 2, !loading || since >= AppDelegate.stuckAfter {
+                self.heal(what: said)
+            }
+        }
+        let config = WKSnapshotConfiguration()
+        config.snapshotWidth = 64
+        web.takeSnapshot(with: config) { image, _ in
+            let seen = image.map { AppDelegate.look($0) }
+            decide(seen.map { $0.flat ? "flat#\($0.hex)" : "drawn" } ?? "failed", seen?.flat ?? true)
+        }
+        // A stuck load never answers the snapshot.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { decide("silent", true) }
+    }
+
+    static func screenPicture(of view: UIView) -> UIImage? {
+        guard view.bounds.width > 0, view.bounds.height > 0, view.window != nil else { return nil }
+        let size = CGSize(width: 48, height: (48 * view.bounds.height / view.bounds.width).rounded())
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: false)
+        }
+    }
+
+    /// Whether the picture is one colour all over (nothing drawn), and that colour.
+    static func look(_ image: UIImage) -> (flat: Bool, hex: String) {
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let cg = image.cgImage,
+              let context = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (false, "") }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let hex = String(format: "%02x%02x%02x", pixels[0], pixels[1], pixels[2])
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            for c in 0..<3 where abs(Int(pixels[i + c]) - Int(pixels[c])) > 8 { return (false, hex) }
+        }
+        return (true, hex)
+    }
+
+    static let trailKey = "blankTrail"
+
+    func note(_ line: String) {
+        var trail = UserDefaults.standard.stringArray(forKey: AppDelegate.trailKey) ?? []
+        if !roundNoted {
+            roundNoted = true
+            let how = rounds <= 1 ? "cold start" : "back after \(Int(Date().timeIntervalSince(resignedAt ?? launchedAt)))s away"
+            trail.append("[\(ISO8601DateFormatter().string(from: roundStart)) \(how), app up \(Int(Date().timeIntervalSince(launchedAt)))s]")
+        }
+        trail.append(line)
+        UserDefaults.standard.set(Array(trail.suffix(30)), forKey: AppDelegate.trailKey)
+        NSLog("%@", "\(AppDelegate.name) blank look: \(line)")
+        journal("blank: \(line)")
+    }
+
+    /// A drawn page reports what was seen, and only then is it forgotten.
+    func tellTrail() {
+        guard let trail = UserDefaults.standard.stringArray(forKey: AppDelegate.trailKey), !trail.isEmpty, let web = webView else { return }
+        let message = "The iOS shell saw a blank screen: " + String(trail.joined(separator: " | ").prefix(1500))
+        let js = "(function(){var a=document.getElementById('app')||document.body;if(!a||!a.childElementCount)return 'wait';console.error(\(jsString(message)));return 'sent'})()"
+        web.evaluateJavaScript(js) { result, _ in
+            if result as? String == "sent" { UserDefaults.standard.removeObject(forKey: AppDelegate.trailKey) }
+        }
+    }
+
+    func heal(what: String, frozen: Bool = false) {
+        blankRound += 1 // no more looks this time forward
+        let now = Date()
+        heals = heals.filter { now.timeIntervalSince($0) < 600 }
+        guard heals.count < 2, let web = webView else { note("left alone: healed twice in ten minutes"); return }
+        heals.append(now)
+        let second = heals.count == 2
+        let ask = "(function(){try{var a=document.getElementById('app')||document.body;return JSON.stringify({rs:document.readyState,kids:a?a.childElementCount:-1,text:(document.body.innerText||'').length,at:(location.pathname+location.hash).slice(0,50),vis:document.visibilityState,age:Math.round(performance.now()/1000)})}catch(x){return 'threw '+x}})()"
+        var done = false
+        let go: (String) -> Void = { said in
+            guard !done else { return }
+            done = true
+            let note = "url=\(web.url?.absoluteString.prefix(60) ?? "nil") \(what) try=\(second ? "2 worker-removed" : "1") page=\(said)"
+            self.note("healed: \(note)")
+            // Wherever this build loads from (the simulator can point at a local copy).
+            let home = (self.keyWindow?.rootViewController as? CAPBridgeViewController)?.bridge?.config.serverURL ?? URL(string: AppDelegate.site)!
+            var parts = URLComponents(url: home, resolvingAgainstBaseURL: false)!
+            if !parts.path.hasSuffix("/") { parts.path += "/" }
+            parts.queryItems = [URLQueryItem(name: "healed", value: String(note.prefix(600)))]
+            self.lastStatus = ""
+            let load = {
+                web.stopLoading()
+                // A page whose script is stuck holds on to its process, and a
+                // new load into it waits for ever, so the process is ended
+                // first. Private WebKit call, fine for an app only Matt
+                // installs; skipped if a later iOS drops it.
+                let end = NSSelectorFromString("_killWebContentProcessAndResetState")
+                if frozen, web.responds(to: end) { web.perform(end) }
+                web.load(URLRequest(url: parts.url!, cachePolicy: .reloadIgnoringLocalCacheData))
+                let round = self.blankRound
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                    guard round == self.blankRound else { return }
+                    self.roundStart = Date()
+                    self.lookForBlank(round: round)
+                }
+            }
+            if second {
+                web.configuration.websiteDataStore.removeData(ofTypes: [WKWebsiteDataTypeServiceWorkerRegistrations], modifiedSince: .distantPast) { load() }
+            } else {
+                load()
+            }
+        }
+        web.evaluateJavaScript(ask) { result, error in
+            go((result as? String) ?? "no answer: \(error?.localizedDescription ?? "nil")")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { go("silent") }
+    }
+
+    var lastPulse = Date()
+    var lastSize = ""
+    static let frozenAfter = 5.0
+    static let frozenAfterLoad = 20.0
+    var lastLoadAt = Date()
+    var lastURL = ""
+    var checkingSilence = false
+
+    func feelPulse() {
+        guard let web = webView else { return }
+        let size = "\(Int(web.bounds.width))x\(Int(web.bounds.height))"
+        if size != lastSize { journal("size \(lastSize.isEmpty ? "-" : lastSize) -> \(size) at \(here)"); lastSize = size }
+        let url = web.url.map { "\($0.scheme ?? "")://\($0.host ?? "")\($0.path)?\($0.query ?? "")" } ?? ""
+        if web.isLoading || url != lastURL { lastLoadAt = Date(); lastURL = url }
+        let asked = Date()
+        web.evaluateJavaScript("1") { _, _ in
+            self.lastPulse = Date()
+            let took = self.lastPulse.timeIntervalSince(asked)
+            if took > 0.7 { self.journal("slow answer \(Int(took * 1000))ms at \(self.here)") }
+        }
+        let quiet = Date().timeIntervalSince(lastPulse)
+        let young = Date().timeIntervalSince(lastLoadAt) < AppDelegate.frozenAfterLoad
+        let limit = young ? AppDelegate.frozenAfterLoad : AppDelegate.frozenAfter
+        guard quiet >= limit, !web.isLoading, !checkingSilence else { return }
+        // Busy is not frozen: one last question, a second and a half to answer.
+        checkingSilence = true
+        let at = here
+        var settled = false
+        web.evaluateJavaScript("1") { _, error in
+            guard !settled, error == nil else { return }
+            settled = true
+            self.checkingSilence = false
+            self.lastPulse = Date()
+            self.journal("busy \(Int(quiet + Date().timeIntervalSince(asked)))s, recovered at \(at)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            guard !settled else { return }
+            settled = true
+            self.checkingSilence = false
+            self.lastPulse = Date() // one heal per silence
+            let said = "page silent \(Int(Date().timeIntervalSince(asked) + quiet))s (frozen) at \(at) load=0 prog=\(Int(web.estimatedProgress * 100))"
+            self.note(said)
+            self.heal(what: said, frozen: true)
+        }
+    }
+
+    static let journalURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("shell-journal.txt")
+    var journalLines: [String] = (try? String(contentsOf: AppDelegate.journalURL, encoding: .utf8))?.split(separator: "\n").map(String.init) ?? []
+    static let journalStamp: DateFormatter = { let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm:ss"; return f }()
+
+    func journal(_ line: String) {
+        journalLines.append("\(AppDelegate.journalStamp.string(from: Date())) \(line)")
+        if journalLines.count > 400 { journalLines.removeFirst(journalLines.count - 400) }
+        try? journalLines.joined(separator: "\n").write(to: AppDelegate.journalURL, atomically: true, encoding: .utf8)
     }
 
     // ----- how far down the phone's own status items reach
@@ -123,6 +364,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
         statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             guard UIApplication.shared.applicationState == .active else { return }
             self.readStatus()
+            self.feelPulse()
         }
     }
 
