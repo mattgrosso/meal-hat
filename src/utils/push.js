@@ -16,7 +16,7 @@ export const KINDS = [
   { id: 'cook', label: 'Time to cook', detail: 'Late afternoon: what the house can make tonight.' },
   { id: 'shop', label: 'Time to shop', detail: 'When the dinners in the house run down to two.' },
   { id: 'check', label: 'Read out the kitchen', detail: 'When nobody has done a fridge check for a week.' },
-  { id: 'prep', label: 'Prep ahead', detail: 'Now and then, earlier in the day: a few minutes now makes a longer dinner quick tonight.' }
+  { id: 'prep', label: 'Prep ahead', detail: 'Now and then, in the morning: a few minutes of prep before a set time makes a longer dinner quick tonight.' }
 ];
 
 export function pushSupport () {

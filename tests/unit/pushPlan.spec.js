@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dueNotices, localTime, recipients } from '../../aws-lambda/push/plan.mjs';
+import { dueNotices, localTime, recipients, clockText } from '../../aws-lambda/push/plan.mjs';
 
 // Matt, 2026-12-16: notifications "that prompt me to shop and her to cook",
 // and "a prompt to tell me to do a read through of the food in the house."
@@ -93,31 +93,37 @@ describe('prep ahead', () => {
   const timers = { tofu: card('Tofu'), dogs: card('Dogs') };
   const prepOf = (out) => out.notices.filter((n) => n.kind === 'prep');
 
-  it('asks in time for the work to be done by its deadline (4 hours before 6 pm)', () => {
-    expect(prepOf(dueNotices({ menu: prepMenu, timers, now: at(13, 0) }))).toEqual([]);
-    const out = dueNotices({ menu: prepMenu, timers, now: at(13, 20) });
-    expect(prepOf(out)).toEqual([{ kind: 'prep', title: '10 minutes now?', body: 'Put the tofu in the marinade, and Teriyaki Tofu is a 20 minute dinner tonight.', path: '/dinner/d1', badge: 1 }]);
-    expect(prepOf(dueNotices({ menu: prepMenu, timers, now: at(14, 40) }))).toEqual([]);
+  it('tells her in the morning, with a time to have it done by, so she can fit it in', () => {
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, now: at(8, 45) }))).toEqual([]);
+    const out = dueNotices({ menu: prepMenu, timers, now: at(9, 5) });
+    expect(prepOf(out)).toEqual([{ kind: 'prep', title: '10 minutes of prep, any time before 2 pm', body: 'Put the tofu in the marinade, and Teriyaki Tofu is a 20 minute dinner tonight.', path: '/dinner/d1', badge: 1 }]);
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, now: at(13, 20) }))).toEqual([]);
+  });
+  it('skips early work due too soon after the morning to leave any choice', () => {
+    const overnight = { madeAt: 1, dinners: [{ ...d('d1', 'Pot Roast', 240, 'tofu'), ahead: { ...ahead, hoursBefore: 8.5 } }] };
+    expect(prepOf(dueNotices({ menu: overnight, timers, now: at(9, 5) }))).toEqual([]);
+    expect(clockText(14 * 60 + 30)).toBe('2:30 pm');
+    expect(clockText(12 * 60)).toBe('12 pm');
   });
   it('then leads the cook notice with that dinner', () => {
-    const { state } = dueNotices({ menu: prepMenu, timers, now: at(13, 20) });
+    const { state } = dueNotices({ menu: prepMenu, timers, now: at(9, 5) });
     const cook = dueNotices({ menu: prepMenu, timers, state, now: at(16, 45) }).notices;
     expect(cook).toEqual([{ kind: 'cook', title: 'Dinner tonight', body: 'Teriyaki Tofu, 20 min if the prep is done. Or 1 other.', path: '/dinner/d1', badge: 1 }]);
   });
   it('is only now and then: once a day, never two days running, twice a week, not the same dinner within ten days', () => {
-    const first = dueNotices({ menu: prepMenu, timers, now: at(13, 20) });
-    expect(prepOf(dueNotices({ menu: prepMenu, timers, state: first.state, now: at(13, 30) }))).toEqual([]);
+    const first = dueNotices({ menu: prepMenu, timers, now: at(9, 5) });
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, state: first.state, now: at(9, 30) }))).toEqual([]);
     const other = { madeAt: 2, dinners: [{ ...d('d1', 'Bean Chili', 60, 'tofu'), ahead }, { ...d('d2', 'Baked Ziti', 60, 'dogs'), ahead }, { ...d('d3', 'Curry', 60, 'tofu'), ahead }] };
-    expect(prepOf(dueNotices({ menu: other, timers, state: first.state, now: at(13, 20, 17) }))).toEqual([]); // the next day
-    const second = dueNotices({ menu: other, timers, state: first.state, now: at(13, 20, 18) });
+    expect(prepOf(dueNotices({ menu: other, timers, state: first.state, now: at(9, 5, 17) }))).toEqual([]); // the next day
+    const second = dueNotices({ menu: other, timers, state: first.state, now: at(9, 5, 18) });
     expect(prepOf(second)[0].body).toMatch(/Bean Chili/);
-    expect(prepOf(dueNotices({ menu: other, timers, state: second.state, now: at(13, 20, 20) }))).toEqual([]); // two this week
-    expect(prepOf(dueNotices({ menu: prepMenu, timers, state: second.state, now: at(13, 20, 24) }))).toEqual([]); // tofu again within ten days
-    expect(prepOf(dueNotices({ menu: other, timers, state: second.state, now: at(13, 20, 24) }))[0].body).toMatch(/Baked Ziti/);
+    expect(prepOf(dueNotices({ menu: other, timers, state: second.state, now: at(9, 5, 20) }))).toEqual([]); // two this week
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, state: second.state, now: at(9, 5, 24) }))).toEqual([]); // tofu again within ten days
+    expect(prepOf(dueNotices({ menu: other, timers, state: second.state, now: at(9, 5, 24) }))[0].body).toMatch(/Baked Ziti/);
   });
   it('says nothing when dinner is made, or the dinner cannot be', () => {
-    expect(prepOf(dueNotices({ menu: prepMenu, timers, log: { a: { date: '2026-12-16' } }, now: at(13, 20) }))).toEqual([]);
-    expect(prepOf(dueNotices({ menu: prepMenu, timers: { dogs: card('Dogs') }, now: at(13, 20) }))).toEqual([]);
+    expect(prepOf(dueNotices({ menu: prepMenu, timers, log: { a: { date: '2026-12-16' } }, now: at(9, 5) }))).toEqual([]);
+    expect(prepOf(dueNotices({ menu: prepMenu, timers: { dogs: card('Dogs') }, now: at(9, 5) }))).toEqual([]);
   });
   it('goes only to people who turned it on', () => {
     expect(recipients({ a: { wants: { prep: true }, subscriptions: { x: {} } }, b: { wants: { cook: true }, subscriptions: { y: {} } } }, 'prep').map((r) => r.uid)).toEqual(['a']);

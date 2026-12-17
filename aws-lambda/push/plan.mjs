@@ -12,11 +12,13 @@
 //          restocked past four
 //   check  when nobody has read out the kitchen for a week: the menu is
 //          working from old information. Once per lapse.
-//   prep   now and then, earlier in the day: "ten minutes now and the
-//          longer dinner is quick tonight" (Matt, 2026-12-17). Only for a
-//          dinner the menu says has early work (dinner.ahead), timed so the
-//          work is done by its deadline, at most twice a week, never two
-//          days running, and not the same dinner twice in ten days.
+//   prep   now and then, in the MORNING: "some time before 2 pm, ten
+//          minutes of prep makes the longer dinner quick tonight" (Matt,
+//          2026-12-17: early enough "that she could find a time to fit it
+//          into her day"). Only for a dinner the menu says has early work
+//          (dinner.ahead) whose deadline leaves room after the morning. At
+//          most twice a week, never two days running, and not the same
+//          dinner twice in ten days.
 import { menuNow } from '../../src/store/menu.js';
 
 export const ZONE = 'America/New_York';
@@ -28,18 +30,24 @@ export const SHOP_AT = 2;                 // dinners left that mean "shop soon"
 export const SHOP_REARM = 4;              // restocked past this, it may be said again
 export const CHECK_AFTER_DAYS = 7;
 export const DINNER_AT = 18 * 60;         // the prep deadline is counted back from 6 pm
-export const PREP_FROM = 9 * 60;          // never before 9 am
-export const PREP_SLACK = 45;             // sent this long before the work is due
-export const PREP_WINDOW = 75;            // and only within this long after that
+export const PREP_AT = 9 * 60;            // the heads-up goes at 9 am
+export const PREP_WINDOW = 75;            // (or the first sweep after, until 10:15)
+export const PREP_ROOM = 90;              // a deadline sooner than this after it leaves no choice of when: skip
 export const PREP_PER_WEEK = 2;
 export const PREP_SAME_DINNER_DAYS = 10;
 
 const dayNumber = (day) => Math.round(Date.parse(`${day}T12:00:00Z`) / DAY);
 
-/** When the prep notice for a dinner goes: minutes of the day it opens. */
-export function prepOpensAt (ahead) {
-  const lead = Math.max(60, Math.round(Number(ahead?.hoursBefore || 0) * 60));
-  return Math.max(PREP_FROM, DINNER_AT - lead - PREP_SLACK);
+/** The latest the early work can be done: minutes of the day. */
+export function prepDeadline (ahead) {
+  return DINNER_AT - Math.max(60, Math.round(Number(ahead?.hoursBefore || 0) * 60));
+}
+
+/** 840 -> "2 pm", 870 -> "2:30 pm". */
+export function clockText (minuteOfDay) {
+  const h = Math.floor(minuteOfDay / 60);
+  const m = minuteOfDay % 60;
+  return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`;
 }
 
 const DAY = 86400000;
@@ -78,15 +86,17 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
       return told && today - dayNumber(told) < PREP_SAME_DINNER_DAYS;
     };
     if (recentDays.length < PREP_PER_WEEK && !yesterday) {
-      const pick = makeable.find((dinner) => dinner.ahead && !lately(dinner.name) &&
-        minute >= prepOpensAt(dinner.ahead) && minute < prepOpensAt(dinner.ahead) + PREP_WINDOW);
+      const inWindow = minute >= PREP_AT && minute < PREP_AT + PREP_WINDOW;
+      const pick = inWindow && makeable.find((dinner) => dinner.ahead && !lately(dinner.name) &&
+        prepDeadline(dinner.ahead) >= minute + PREP_ROOM);
       if (pick) {
         const { ahead } = pick;
         next.prepDay = day;
         next.prepDays = [...recentDays, day];
         next.prepNames = { ...Object.fromEntries(Object.entries(state.prepNames || {}).filter(([, told]) => today - dayNumber(told) < PREP_SAME_DINNER_DAYS)), [pick.name.toLowerCase()]: day };
         next.prepFor = { day, name: pick.name, thenMinutes: ahead.thenMinutes };
-        out.push({ kind: 'prep', title: `${ahead.minutes} minutes now?`, body: clip(`${ahead.what.replace(/[.\s]+$/, '')}, and ${pick.name} is a ${ahead.thenMinutes} minute dinner tonight.`, 140), path: `/dinner/${pick.id}`, badge: 1 });
+        const what = ahead.what.replace(/[.\s]+$/, '');
+        out.push({ kind: 'prep', title: `${ahead.minutes} minutes of prep, any time before ${clockText(prepDeadline(ahead))}`, body: clip(`${what.charAt(0).toUpperCase()}${what.slice(1)}, and ${pick.name} is a ${ahead.thenMinutes} minute dinner tonight.`, 150), path: `/dinner/${pick.id}`, badge: 1 });
       }
     }
   }
