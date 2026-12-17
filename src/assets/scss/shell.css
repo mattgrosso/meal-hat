@@ -10,7 +10,7 @@
 html.native-shell.shell-column body { padding-right: var(--shell-column); }
 html.native-shell.shell-column .top-strip { right: var(--shell-column); }
 /* Home is a band, so the header's icon (its way home) goes. */
-html.native-shell.shell-column .header > img { display: none; }
+html.native-shell.shell-column .header > .header__household { display: none; }
 
 html.native-shell .shell-column { display: none; }
 html.native-shell.shell-column .shell-column {

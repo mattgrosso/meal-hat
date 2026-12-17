@@ -43,7 +43,7 @@ test('a plan report gives reasons, and a card it left alone can be taken off', a
   await put(`${HAT}/fridgeKey`, JSON.stringify(FRIDGE_KEY));
 
   await navigateDirectly(page, '/fridge');
-  await page.getByRole('button', { name: 'Look over the last read-through' }).click();
+  await page.getByRole('button', { name: 'Fix the last read-through' }).click();
 
   const sheet = page.locator('.talk-content');
   await expect(sheet.locator('.understanding')).toHaveText('You went through the fridge and did not reach the snack shelf.');

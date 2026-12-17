@@ -1,22 +1,14 @@
 <template>
   <div class="header col-12">
     <h1>{{headerText}}</h1>
-    <img @click="$router.push('/')" :src="iconSrc" alt="Icon">
-    <div class="user-and-hat col-12">
-      <p class="col-6 col-md-2" @click.stop="logout">{{$store.state.userEmail}}</p>
-      <p class="col-6 col-md-2" @click.stop="$router.push('/meal-hats')">{{hatTitle}}</p>
-    </div>
+    <!-- The household and account (the tab bar is the way home now). -->
+    <button type="button" class="header__household" aria-label="Household" @click="$router.push('/meal-hats')"><i class="bi bi-people-fill" aria-hidden="true"/></button>
     <span class="build-stamp" role="button" title="Tap to reload" @click="reloadApp">{{ refreshing ? 'reloading…' : buildStamp }}</span>
   </div>
 </template>
 
 <script>
 import { buildStamp, forceRefresh } from '../utils/buildStamp.js';
-// Was `require('@/assets/icon.png')` inline in the template — a webpack-only
-// spelling that Vite/Rollup cannot honour (there is no `require` in an ES
-// module). A static import does exactly what require() did: the bundler
-// rewrites it to the hashed `img/icon.<hash>.png` URL it emits.
-import iconSrc from '@/assets/icon.png';
 
 export default {
   props: {
@@ -26,7 +18,7 @@ export default {
     }
   },
   data () {
-    return { iconSrc, refreshing: false };
+    return { refreshing: false };
   },
   computed: {
     // The house build stamp — "v1.14.0 · built Aug 22, 8:15 AM". Was the bare
@@ -35,23 +27,12 @@ export default {
     buildStamp () {
       return buildStamp();
     },
-    hatTitle () {
-      if (this.$store.getters.primaryDatabaseTopKey === this.$store.state.databaseTopKey) {
-        return "your default hat";
-      } else {
-        return this.$store.state.databaseTopKey;
-      }
-    }
   },
   methods: {
     // The stamp is the reload button: an installed PWA has no other one.
     reloadApp () {
       this.refreshing = true;
       forceRefresh();
-    },
-    logout () {
-      this.$store.dispatch('logout');
-      this.$router.push('/login');
     }
   },
 };
@@ -70,7 +51,9 @@ export default {
        not move them, so each carries the clearance too. The +45/+8/+9 keep
        the original relationship between title, icon and the room reserved
        below them; only the starting point moved. */
-    padding: calc(var(--band-top) + 45px) 1rem 45px;
+    /* The refresh (2026-12-16): just the title. Who is signed in and which
+       household lives on the Household screen now. */
+    padding: calc(var(--band-top) + 64px) 1rem 0;
     position: relative;
 
     h1 {
@@ -83,11 +66,21 @@ export default {
       left: 16px;
     }
 
-    img {
+    .header__household {
       position: absolute;
-      top: calc(var(--band-top) + 9px);
-      right: 16px;
+      top: calc(var(--band-top) + 10px);
+      right: 10px;
+      width: 48px;
       height: 48px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      font-size: 1.35rem;
+    }
+
+    .header__household:active {
+      background: rgba(255, 255, 255, 0.28);
     }
 
     .user-and-hat {

@@ -127,7 +127,7 @@ test('on the Duo the side column carries the four places and the tab bar goes', 
   await expect(page.getByTestId('tonight-summary').locator('.rv-summary__headline')).toHaveText('2 dinners in the house', { timeout: 15000 });
   await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
 
-  expect(await page.locator('.shell-band').allTextContents().then((all) => all.map((t) => t.trim()))).toEqual(['Tonight', 'Shopping', 'The house', 'What we like', 'Hats', 'Back']);
+  expect(await page.locator('.shell-band').allTextContents().then((all) => all.map((t) => t.trim()))).toEqual(['Tonight', 'Shopping', 'The house', 'What we like', 'Household', 'Back']);
   await expect(page.locator('.shell-band.is-on')).toHaveText('Tonight');
   await expect(page.locator('.tabbar')).toBeHidden();
   // The page keeps clear of the column, and nothing runs under it or off the side.

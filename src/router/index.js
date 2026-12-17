@@ -18,7 +18,7 @@ const Notifications = () => import('@/components/Notifications.vue');
 const KitchenApp = () => import('@/kitchen/KitchenApp.vue');
 const AddMeal = () => import(/* webpackChunkName: "add-meal" */ '@/components/AddMeal.vue');
 const ShoppingList = () => import(/* webpackChunkName: "shopping-list" */ '@/components/ShoppingList.vue');
-const MealHats = () => import(/* webpackChunkName: "meal-hats" */ '@/components/MealHats.vue');
+const Household = () => import('@/components/Household.vue');
 const Fridge = () => import(/* webpackChunkName: "fridge" */ '@/components/Fridge.vue');
 
 const loggedIn = () => {
@@ -80,6 +80,7 @@ const routes = [
     component: KitchenApp,
     meta: { requiresLogin: false }
   },
+  { path: '/household', redirect: '/meal-hats' },
   {
     path: '/notifications',
     name: 'Notifications',
@@ -112,9 +113,11 @@ const routes = [
     meta: { requiresLogin: true }
   },
   {
+    // The household (was "Meal hats"). The old path stays: invite links
+    // already sent are /meal-hats/<household>?code=…
     path: '/meal-hats/:sharedMealHatName?',
     name: 'MealHats',
-    component: MealHats,
+    component: Household,
     meta: { requiresLogin: true }
   },
   {

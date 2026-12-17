@@ -1,194 +1,121 @@
 <template>
   <div class="phone-view">
-    <!-- The house header, same as every other meal-hat screen. Matt,
-         2026-09-20: "we should really incorporate all of this into the main
-         site design instead of having it feel like it's a separate thing."
-         The tap-the-icon-for-home and tap-the-stamp-to-reload behaviours come
-         with it, which is also the answer to "there's no easy way to get back".
+    <!-- Signed-in only: this same component is what the wall tablet renders
+         if it ever reports under 900px, and the wall is nobody's account. -->
+    <Header v-if="signedIn" headerText="The house" />
 
-         Signed-in only, and that condition is load-bearing: this same
-         component is what the WALL TABLET renders if it ever reports under
-         900px, and the tablet is a member of no hat — the header would show an
-         empty email and link to a login nobody can complete in a kiosk. -->
-    <Header v-if="signedIn" headerText="Fridge" />
-
-    <div class="fridge-body p-3">
-      <p class="text-muted fridge-sub">
-        Say what's in the house, scan a receipt, or add something by hand.
-      </p>
-
-      <!-- The hero. Matt on the camera: "I don't really trust that." A person
-           opening the fridge and saying what is in it beats a model squinting
-           at a photo of it, and it answers what the camera never could — what
-           is behind the milk. -->
-      <button class="btn btn-primary w-100 talk-cta" @click="$emit('talk')">
-        <span class="talk-icon">🎤</span>
-        <span>Talk through the kitchen</span>
-      </button>
-      <!-- Look over the last one and say what it got wrong (2026-11-01) —
-           see store/fridge/talkRuns.js. Kept in the hat, so signed-in only. -->
-      <button
-        v-if="signedIn"
-        class="btn btn-link w-100 last-talk"
-        :disabled="loadingLastTalk"
-        @click="openLastTalk"
-      >{{ loadingLastTalk ? 'Opening…' : 'Look over the last read-through' }}</button>
-      <p v-if="lastTalkMessage" class="text-muted small text-center mb-0">{{ lastTalkMessage }}</p>
-
-      <div class="btn-group w-100 mt-2" role="group">
-        <!-- Receipts survived the camera's retirement because a receipt is
-             printed text, which is the one thing the photo flow was genuinely
-             reliable at: it reads lines rather than guessing at food. -->
-        <button class="btn btn-secondary" @click="$emit('scan')">Scan a receipt</button>
-        <button class="btn btn-tertiary" @click="$emit('add')">Add by hand</button>
-      </div>
-
-      <div class="btn-group w-100 mt-2" role="group">
-        <button class="btn btn-outline-secondary" @click="$emit('history')">What's changed</button>
-        <button
-          v-if="canPair"
-          class="btn btn-outline-secondary"
-          @click="showPair = !showPair"
-        >Pair a wall display</button>
-      </div>
-
-      <p v-if="justAdded" class="alert alert-success mt-3 mb-0 py-2">
-        {{ justAdded }} — it's on the kitchen screen now.
-      </p>
-
-      <!-- Hand the wall its key without typing the key on the wall. The tablet
-           shows a six-digit code on its not-connected screen; this is where it
-           gets typed. Only a member with the hat's pointer can do it. -->
-      <form v-if="canPair && showPair" class="pair-form mt-3" @submit.prevent="pair">
-        <label class="form-label" for="pair-code">The code on the wall</label>
-        <div class="input-group">
-          <input
-            id="pair-code"
-            v-model="pairCode"
-            class="form-control"
-            type="text"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            placeholder="482 116"
-            :disabled="pairing"
-          >
-          <button class="btn btn-primary" type="submit" :disabled="!pairCodeValid || pairing">
-            {{ pairing ? 'Sending…' : 'Pair' }}
-          </button>
-        </div>
-        <p v-if="pairMessage" class="form-text">{{ pairMessage }}</p>
-      </form>
-
-      <!-- Today's idea, the same one the wall is showing. Under the buttons:
-           this screen is still for capture first. -->
-      <IdeaCard
-        v-if="idea"
-        :idea="idea.idea"
-        :day="idea.day"
-        :today="idea.today"
-        :timers="allTimers"
-      />
-
-      <!-- What's on hand.
-           Perishable's phone deliberately showed no timers: the wall was three
-           steps away and doing that job. Inside meal-hat the phone is also
-           where the shopping list gets built, and "do we still have spinach?"
-           is the question the whole merge exists to answer — in the aisle,
-           away from the wall. So it earns its place, but as a REFERENCE and
-           not the point: soonest-expiring first, collapsed. -->
-      <div v-if="onHand.length" class="on-hand-section mt-4">
-        <button type="button" class="on-hand-toggle" @click="showOnHand = !showOnHand">
-          <i :class="showOnHand ? 'bi bi-chevron-down' : 'bi bi-chevron-right'"></i>
-          What's in the fridge ({{ onHand.length }})
+    <div class="rv-body">
+      <!-- The one thing this screen is for: telling Meal Hat what's here. -->
+      <section class="house-check" data-testid="house-check">
+        <button type="button" class="house-check__go" @click="$emit('talk')">
+          <i class="bi bi-mic-fill" aria-hidden="true"/>
+          <span class="house-check__words">
+            <span class="house-check__title">Read out the kitchen</span>
+            <span class="house-check__when">{{ lastCheckLine }}</span>
+          </span>
         </button>
+        <div class="house-check__more">
+          <button type="button" class="rv-pill" @click="$emit('scan')"><i class="bi bi-receipt" aria-hidden="true"/> Scan a receipt</button>
+          <button type="button" class="rv-pill" @click="$emit('add')"><i class="bi bi-plus-lg" aria-hidden="true"/> Add something</button>
+        </div>
+      </section>
 
-        <ul v-if="showOnHand" class="list-group my-2">
-          <li
-            v-for="item in onHand"
-            :key="item.id"
-            class="list-group-item d-flex justify-content-between align-items-center"
-          >
-            <span>
-              {{ item.title }}
-              <span v-if="formatCount(item.quantity)" class="text-muted">{{ formatCount(item.quantity) }}</span>
-            </span>
-            <span class="badge" :class="badgeClass(item.status)">{{ item.label }}</span>
+      <p v-if="justAdded" class="rv-note house-added" role="status">{{ justAdded }} is in the house now.</p>
+
+      <!-- What's here. Everything, pantry too: this is the list the menu is
+           written from, so this is where to check it. -->
+      <section class="house-list" data-testid="house-list">
+        <div class="house-list__head">
+          <h2 class="rv-label house-list__label">In the house <span class="rv-muted">{{ items.length }}</span></h2>
+          <input v-model="search" class="house-search" type="search" placeholder="Find something" aria-label="Find something in the house" autocomplete="off">
+        </div>
+        <ul class="house-items">
+          <li v-for="item in shown" :key="item.id" class="house-item" :class="{ 'is-confirming': confirming === item.id }">
+            <span class="house-item__name">{{ item.title }}</span>
+            <span v-if="item.count" class="house-item__count">{{ item.count }}</span>
+            <template v-if="confirming === item.id">
+              <button type="button" class="house-item__yes" @click="gone(item)">It's gone</button>
+              <button type="button" class="house-item__no" aria-label="Keep it" @click="confirming = null"><i class="bi bi-x-lg" aria-hidden="true"/></button>
+            </template>
+            <button v-else type="button" class="house-item__drop" :aria-label="`${item.title} is gone`" @click="confirming = item.id"><i class="bi bi-trash3" aria-hidden="true"/></button>
           </li>
         </ul>
-      </div>
+        <p v-if="!items.length" class="rv-empty">Nothing recorded yet. Read out the kitchen and it fills in.</p>
+        <p v-else-if="!shown.length" class="rv-empty">Nothing called that.</p>
+      </section>
+
+      <p class="rv-foot">
+        <button v-if="signedIn" type="button" class="rv-link" :disabled="loadingLastTalk" @click="openLastTalk">{{ loadingLastTalk ? 'Opening…' : 'Fix the last read-through' }}</button>
+        <button type="button" class="rv-link" @click="$emit('history')">What's changed</button>
+      </p>
+      <p v-if="lastTalkMessage" class="rv-muted">{{ lastTalkMessage }}</p>
     </div>
   </div>
 </template>
 
 <script>
-import { computeTimeLeft, timerStatus, formatCount } from '@/store/fridge/timers'
-import { normalizePairingCode } from '@/utils/fridge/pairing'
+// The house (2026-12-16, the refresh). Matt: "the house, this looks bad. It
+// looks old ... It seems like it really looks like what we have available
+// right now." So: one job up top (read out the kitchen, with when it was
+// last done), receipts and adding by hand beside it, and then simply what is
+// here, searchable, each a tap from "it's gone". No use-by badges ("I can let
+// you know if food goes bad"), no wall pairing, no Today's idea.
+import { formatCount } from '@/store/fridge/timers'
 import { readTalkRun } from '@/store/fridge/talkRuns'
 import Header from '@/components/Header.vue'
-import IdeaCard from './IdeaCard.vue'
 
-// The phone. A capture surface first — see utils/fridge/viewMode.js — with a
-// collapsed on-hand list underneath for the grocery store.
+const ago = (iso) => {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return ''
+  const days = Math.floor((Date.now() - at.getTime()) / 86400000)
+  const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  if (days <= 0 && new Date().toDateString() === at.toDateString()) return `today at ${time}`
+  if (days <= 1) return `yesterday at ${time}`
+  if (days < 7) return `on ${at.toLocaleDateString('en-US', { weekday: 'long' })}`
+  return `${days} days ago`
+}
+
 export default {
   name: 'PhoneView',
-  components: { Header, IdeaCard },
+  components: { Header },
   props: {
-    justAdded: { type: String, default: '' },
-    // { day, idea, today } when there is an idea to show (and this device
-    // has it switched on), else null.
-    idea: { type: Object, default: null }
+    justAdded: { type: String, default: '' }
   },
   emits: ['talk', 'reopen-talk', 'scan', 'add', 'history'],
   data () {
-    return {
-      // Collapsed by default. The camera is why this screen exists; a list
-      // opened every time would bury it.
-      showOnHand: false,
-      showPair: false,
-      pairCode: '',
-      pairing: false,
-      pairMessage: '',
-      loadingLastTalk: false,
-      lastTalkMessage: ''
-    }
+    return { search: '', confirming: null, lastCheckAt: null, loadingLastTalk: false, lastTalkMessage: '' }
   },
   computed: {
-    canPair () {
-      return Boolean(this.$store.state.fridgeKeyForHat)
-    },
     signedIn () {
       return Boolean(this.$store.state.userEmail)
     },
-    // Pantry included: the idea cooks from the whole house.
-    allTimers () {
+    items () {
       return this.$store.getters['fridge/allTimers']
+        .map((timer) => ({ id: timer.id, title: timer.title, count: formatCount(timer.quantity) }))
+        .sort((a, b) => a.title.localeCompare(b.title))
     },
-    pairCodeValid () {
-      return Boolean(normalizePairingCode(this.pairCode))
+    shown () {
+      const want = this.search.trim().toLowerCase()
+      return want ? this.items.filter((item) => item.title.toLowerCase().includes(want)) : this.items
     },
-    onHand () {
-      // Already sorted soonest-expiring first, and pantry stores filtered
-      // out, by the displayTimers getter.
-      return this.$store.getters['fridge/displayTimers'].map((timer) => {
-        const left = computeTimeLeft(timer.expiryDate, new Date())
-        return {
-          id: timer.id,
-          title: timer.title,
-          quantity: timer.quantity,
-          status: timerStatus(left),
-          // Whole days only. Seconds ticking down matter on a wall you glance
-          // at; in an aisle they are noise, and re-rendering them would keep
-          // the phone's screen busy for nothing.
-          label: left.expired
-            ? 'expired'
-            : left.days > 0
-              ? `${left.days}d`
-              : `${left.hours}h`
-        }
-      })
+    lastCheckLine () {
+      return this.lastCheckAt ? `Last read out ${ago(this.lastCheckAt)}` : 'Say what you see, cupboard by cupboard'
     }
   },
+  async mounted () {
+    if (!this.signedIn) return
+    try {
+      const last = await this.$store.dispatch('loadLastTalkRun')
+      this.lastCheckAt = last?.run?.at || null
+    } catch { /* the line just says what to do */ }
+  },
   methods: {
+    async gone (item) {
+      this.confirming = null
+      await this.$store.dispatch('fridge/removeTimer', { id: item.id, source: 'phone' })
+      // The menu was written with it in the house.
+      this.$store.dispatch('fridge/wantMenu')
+    },
     async openLastTalk () {
       this.loadingLastTalk = true
       this.lastTalkMessage = ''
@@ -196,85 +123,44 @@ export default {
         const last = await this.$store.dispatch('loadLastTalkRun')
         const run = last && readTalkRun(last.id, last.run)
         if (run) this.$emit('reopen-talk', run)
-        else this.lastTalkMessage = 'No read-through kept yet — the next one will be.'
+        else this.lastTalkMessage = 'No read-through kept yet. The next one will be.'
       } catch (error) {
         console.error('Failed to open the last read-through:', error)
-        this.lastTalkMessage = 'Couldn’t open it. Try again.'
+        this.lastTalkMessage = "Couldn't open it. Try again."
       } finally {
         this.loadingLastTalk = false
-      }
-    },
-
-    formatCount,
-    // The wall's four states in meal-hat's palette. Same information, same
-    // ordering, read with the app's colours instead of Perishable's.
-    badgeClass (status) {
-      if (status === 'expired') return 'bg-danger'
-      if (status === 'warning') return 'bg-danger'
-      if (status === 'caution') return 'bg-warning text-dark'
-      return 'bg-success'
-    },
-
-    async pair () {
-      const code = normalizePairingCode(this.pairCode)
-      if (!code) return
-      this.pairing = true
-      this.pairMessage = ''
-      try {
-        await this.$store.dispatch('fridge/offerPairing', code)
-        this.pairMessage = 'Sent — the wall should switch over in a moment.'
-        this.pairCode = ''
-      } catch (error) {
-        console.error('Pairing failed:', error)
-        this.pairMessage = "That didn't go through. Check the code and try again."
-      } finally {
-        this.pairing = false
       }
     }
   }
 }
 </script>
 
-<style lang="scss" scoped>
-/* A meal-hat page, not a Perishable one. Bootstrap does almost all of it —
- * the buttons, the list group, the badges are the app's own — so what is left
- * here is only what Bootstrap has no opinion about. */
-
-.fridge-sub {
-  margin-bottom: 1rem;
+<style scoped>
+.house-check { margin-bottom: 1.2rem; }
+.house-check__go {
+  display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 84px; padding: 1rem 1.1rem;
+  border: 0; border-radius: 0.9rem; background: #274c77; color: #fff; text-align: left; font: inherit;
+  -webkit-tap-highlight-color: transparent;
 }
+.house-check__go:active { background: #1d3d63; }
+.house-check__go .bi { font-size: 1.8rem; flex: 0 0 auto; }
+.house-check__words { display: flex; flex-direction: column; min-width: 0; }
+.house-check__title { font-size: 1.25rem; font-weight: 800; }
+.house-check__when { color: #c8d6e8; }
+.house-check__more { display: flex; gap: 0.6rem; margin-top: 0.6rem; }
+.house-check__more .rv-pill { flex: 1 1 0; padding: 0 0.5rem; }
+.house-added { margin: 0 0 1rem; }
 
-/* The hero gets height the others don't. It is the thing this screen is for,
- * and on a phone held one-handed in a kitchen it wants to be hard to miss. */
-.talk-cta {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 1.25rem;
-  font-size: 1.15rem;
-}
-
-.talk-icon {
-  font-size: 1.6rem;
-  line-height: 1;
-}
-
-.last-talk {
-  font-size: 0.9rem;
-}
-
-.on-hand-toggle {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: #274C77;
-  font-size: 1rem;
-  font-family: inherit;
-  cursor: pointer;
-
-  i {
-    margin-right: 0.25rem;
-  }
-}
+.house-list__head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0.4rem 0 0.4rem; }
+.house-list__label { margin: 0; }
+.house-search { flex: 0 1 12rem; min-width: 0; min-height: 40px; padding: 0 0.7rem; border: 2px solid #dee2e6; border-radius: 999px; font: inherit; }
+.house-search:focus { outline: none; border-color: #274c77; }
+.house-items { list-style: none; margin: 0; padding: 0; }
+.house-item { display: flex; align-items: center; gap: 0.6rem; min-height: 48px; padding: 0.15rem 0; border-bottom: 1px solid #eef0f2; }
+.house-item__name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.house-item__count { flex: 0 0 auto; color: #4a5560; font-variant-numeric: tabular-nums; }
+.house-item__drop, .house-item__no { flex: 0 0 auto; width: 44px; height: 44px; border: 0; background: transparent; color: #8a949e; border-radius: 0.5rem; }
+.house-item__drop:active, .house-item__no:active { background: #f3f6fa; }
+.house-item__yes { flex: 0 0 auto; min-height: 40px; padding: 0 0.8rem; border: 0; border-radius: 0.5rem; background: #b02a37; color: #fff; font: inherit; font-weight: 700; }
+.house-item.is-confirming .house-item__name { color: #8a949e; text-decoration: line-through; }
 </style>

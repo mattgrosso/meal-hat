@@ -46,7 +46,7 @@ test('the last read-through can be reopened and corrected', async ({ page, reque
   await put(`${HAT}/fridgeKey`, JSON.stringify(FRIDGE_KEY));
 
   await navigateDirectly(page, '/fridge');
-  await page.getByRole('button', { name: 'Look over the last read-through' }).click();
+  await page.getByRole('button', { name: 'Fix the last read-through' }).click();
 
   const sheet = page.locator('.talk-content');
   await expect(sheet.locator('h2')).toHaveText('Last read-through');
@@ -81,6 +81,6 @@ test('the last read-through can be reopened and corrected', async ({ page, reque
 
   // Reopened, it remembers the correction.
   await sheet.getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('button', { name: 'Look over the last read-through' }).click();
+  await page.getByRole('button', { name: 'Fix the last read-through' }).click();
   await expect(page.locator('.talk-content .seen-row', { hasText: 'Pepper' })).toContainText('noted, taken off');
 });

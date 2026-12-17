@@ -27,7 +27,7 @@ test('adding by hand tops up a card and never asks how long', async ({ page, req
   await put(`${HAT}/fridgeKey`, JSON.stringify(FRIDGE_KEY));
 
   await navigateDirectly(page, '/fridge');
-  await page.getByRole('button', { name: 'Add by hand' }).click();
+  await page.getByRole('button', { name: 'Add something' }).click();
 
   const sheet = page.locator('.modal-content');
   await expect(sheet.locator('h2')).toHaveText('Add food');
@@ -53,7 +53,7 @@ test('adding by hand tops up a card and never asks how long', async ({ page, req
   expect(await get(`fridge/${FRIDGE_KEY}/templates/Whole Milk`)).toMatchObject({ days: 10, count: 2 });
 
   // A food nobody knows: a new card, guessed at a week, said so.
-  await page.getByRole('button', { name: 'Add by hand' }).click();
+  await page.getByRole('button', { name: 'Add something' }).click();
   await sheet.getByLabel('Food').fill('Dragonfruit');
   await expect(sheet.locator('.hand-plan')).toHaveText('New: Dragonfruit, good for about 1 week (best guess).');
   await page.screenshot({ path: 'test-results/hand-add-new.png' });

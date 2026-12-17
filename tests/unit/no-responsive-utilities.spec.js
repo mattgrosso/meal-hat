@@ -59,12 +59,4 @@ describe('responsive utility classes are not used', () => {
       'or re-enable responsive utilities and drop this test.'
     ).toEqual([]);
   });
-
-  it('still permits grid breakpoints, which are unaffected', () => {
-    // Header.vue uses col-6 col-md-2. If this ever fails, the allow-list above
-    // has drifted from what the grid actually generates.
-    const header = readFileSync(join(COMPONENT_DIR, 'Header.vue'), 'utf8');
-
-    expect(header).toContain('col-md-2');
-  });
 });
