@@ -572,6 +572,18 @@ and the date helpers, `src/App.vue`'s `getUpcomingMeals` reads the feed.
 
 ## The fridge (merged in from Perishable, 2026-08-29)
 
+> **Since 2.7.0 (2026-12-16) there is no fridge wall.** Matt: "I don't need
+> to be able to see what's in the fridge. I'll just trust that the app is
+> tracking it." `/fridge` is The house, signed in only. Gone: the kiosk key in
+> the address (`?k=`, `fridgeKey.js`), pairing (`pairing.js`, the
+> not-connected screen), `viewMode.js`, the black wall and its
+> CountdownTimer / AddTimerButton cards, `wallTimers`, Today's idea. The
+> subsections below about the wall, pairing, the eat-soon board and Today's
+> idea describe removed code; the ones about the data (packages, shelf lives,
+> the read-through, receipts, names as the join) still hold. A household
+> with no `<hat>/fridgeKey` gets one the first time it loads (store
+> `initializeDB`); before, only Matt's had one.
+
 Countdown timers for things that go off, on a `/fridge` route. Two surfaces:
 the **kitchen wall tablet** (a Galaxy in Fully Kiosk, glanced at from across
 the room) and the **phone** (a capture surface — camera first). Split by
@@ -1879,8 +1891,36 @@ none before; this is the house push recipe (Punchlist's is the model).
   Re-stamped into the iOS shell and installed on the Duo; the tablet app has
   it too.
 
-Still here and worth deleting when someone is in the area: Today's idea on
-the fridge wall (about 6 cents a day, and the menu already writes new
-dinners), `generateShoppingListFromMeals`'s meal rows (nothing is drawn any
-more, so they come out empty), and the enjoy-cooking copy of the kitchen.
-Not checked on the phone itself: the Duo column, the tab bar, notifications.
+### The refresh (2.4.0 to 2.7.0, the same night)
+
+Matt: "redesign all the screens one by one with the new concept in mind.
+Get rid of whatever isn't applicable. Make everything look nice." Shared
+pieces in `assets/scss/revamp.css` (`rv-*`). Navy `#274c77` is the accent
+everywhere; buttons are navy blocks or navy-outlined pills.
+
+- **The house** (`fridge/PhoneView.vue`): "Read out the kitchen" with when it
+  was last done, receipt and "Add something" beside it, then simply what is
+  in the house, searchable, each with "It's gone".
+- **Household** (`Household.vue`, at `/meal-hats`, which invite links still
+  use) replaced the Meal Hats screen: who's in, invite, this phone's
+  notifications, the hallway mirror, sign out. The header's right-hand
+  button opens it; the email row is gone.
+- **Shopping**: an add box (a new food goes straight on, no dialog), the list
+  by aisle, a circle to tick, a tap on the name for one details sheet
+  (how many this trip, name, note, aisle, units, package size, regular).
+  Inline aisle and location editing went.
+- **A dinner you like** (`AddMeal.vue`): name, what goes in it, and "how you
+  make it" (`meal.how`, sent to the menu job). No frequency, no aisles.
+  "We don't make this any more" deletes it.
+- **Sign in, Notifications, the sheets** redone; sheets sit at z-index 1250,
+  above the bug button.
+- **Every guided tour is gone** (and `tour-anchors.spec.js`). `Modal.vue` is
+  now a real dialog to screen readers (it said `aria-hidden` while open).
+- The tablet (`~/code/kitchen-wall` 1.2.0) is the dinner screen only.
+
+Still here and worth deleting when someone is in the area: the Lambda's
+Today's idea job (`aws-lambda/idea.js`; nothing asks for it now),
+`generateShoppingListFromMeals`'s meal rows (nothing is drawn any more, so
+they come out empty), the `pairings` rules, and the enjoy-cooking copy of
+the kitchen. Not checked on the phone itself: the Duo column, the tab bar,
+notifications.
