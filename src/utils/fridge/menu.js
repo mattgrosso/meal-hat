@@ -33,7 +33,7 @@ export async function ensureMenu ({ hat, fridgeKey, idToken, meals, catalog, sta
     const kitchen = (await read(`${hat}/cooking/kitchen`).catch(() => null)) || {}
     const recipes = (await read(`${hat}/cooking/dinners`).catch(() => null)) || {}
     const lessons = (await read(`${hat}/list-lessons`).catch(() => null)) || {}
-    const request = menuRequest({ timers, catalog, meals, recipes, log: kitchen.log, tried: kitchen.tried, passes: kitchen.passes, missing: kitchen.missing, lessons })
+    const request = menuRequest({ timers, catalog, meals, recipes, log: kitchen.log, tried: kitchen.tried, passes: kitchen.passes, missing: kitchen.missing, lessons, chosen: menu?.tryNext, turnedDown: kitchen.turnedDown })
     const result = await requestPantry(request.pantry, { householdKey: fridgeKey, idToken, maxPolls: 180 }) // a menu takes about three minutes
     if (!result?.menu) throw new Error('the menu came back empty')
     const stored = storedMenu(result, { wanted: stamp })

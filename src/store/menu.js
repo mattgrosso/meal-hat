@@ -55,7 +55,7 @@ const norm = (name) => String(name || '').trim().toLowerCase();
  * hat; `recipes` the weeknight recipes (for their minutes); `log`, `tried`,
  * `passes` and `missing` are the kitchen's own records (<hat>/cooking/kitchen).
  */
-export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = {}, log = {}, tried = {}, passes = {}, missing = {}, lessons = {}, now = new Date() } = {}) {
+export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = {}, log = {}, tried = {}, passes = {}, missing = {}, lessons = {}, chosen = [], turnedDown = {}, now = new Date() } = {}) {
   const today = iso(now);
   const byName = new Map(list(catalog).filter((entry) => entry?.name).map((entry) => [norm(entry.name), entry]));
   const inventory = Object.entries(timers || {})
@@ -99,7 +99,10 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
   const keepers = list(tried).filter((t) => t.verdict === 'again' && t.name).map((t) => line(t.name)).slice(0, 30);
   const passed = {};
   for (const pass of list(passes)) if (pass.name && toDay(pass.date) >= since) passed[pass.name] = (passed[pass.name] || 0) + 1;
+  // "Not this one" on the list's Something new (ShoppingList.vue).
+  const refused = list(turnedDown).filter((t) => t && t.name).map((t) => line(`${t.name}: offered as something new; they said no`));
   const declined = [
+    ...refused,
     ...list(tried).filter((t) => t.verdict === 'no' && t.name).map((t) => line(`${t.name}: tried it, not for them`)),
     ...Object.entries(passed).filter(([, times]) => times >= 2).map(([name, times]) => line(`${name}: passed on ${times} times lately`))
   ].slice(0, 40);
@@ -109,7 +112,12 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
   // What he has taught the shopping list in conversation (listTalk.js), so
   // the menu's "buy" never asks for what they get elsewhere.
   const shopping = list(lessons).filter((l) => l && l.text).map((l) => String(l.text).slice(0, 300)).slice(0, 40);
-  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(shopping.length ? { shopping } : {}), today } };
+  // Something new chosen last time (the previous menu's tryNext): it comes back
+  // as a dinner once its food is in the house, or is offered again.
+  const refusedNames = new Set(list(turnedDown).map((t) => String(t?.name || '').toLowerCase()));
+  const already = list(chosen).filter((t) => t && t.name && !refusedNames.has(String(t.name).toLowerCase())).slice(0, 4)
+    .map((t) => line(`${t.name}${t.line ? `: ${t.line}` : ''}${(t.buy || []).length ? ` (needs ${(t.buy || []).map((b) => b.name).join(', ')})` : ''}`));
+  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(shopping.length ? { shopping } : {}), ...(already.length ? { chosen: already } : {}), today } };
 }
 
 /** Can this dinner be made from the cards as they stand? Also what it lacks. A card within 15% of the amount counts: "about half a bag" is not a measurement. */
@@ -181,7 +189,7 @@ export function jobIsLive (job, now = Date.now(), staleMs = 6 * 60 * 1000) {
 /** The answer from the service, as it is stored. */
 export function storedMenu (result, { wanted, now = Date.now() } = {}) {
   const menu = result?.menu || {};
-  return { madeAt: now, madeFor: Number(wanted) || now, note: menu.note || '', dinners: menu.dinners || [], buy: menu.buy || [] };
+  return { madeAt: now, madeFor: Number(wanted) || now, note: menu.note || '', dinners: menu.dinners || [], buy: menu.buy || [], tryNext: menu.tryNext || [] };
 }
 
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -237,6 +245,38 @@ export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId })
       fromMenu: [item.amount, item.why].filter(Boolean).join(': ').slice(0, 200)
     };
     added += 1;
+  }
+  // Something new (2026-12-17, Matt: "Claude [could] help us expand our meal
+  // borders ... it could have a list of things ... we think you might enjoy
+  // these"): what each new dinner needs, marked with the dinner it is for, so
+  // the list can show them together under its name with a "Not this one".
+  for (const dinner of list(menu?.tryNext)) {
+    for (const item of list(dinner?.buy)) {
+      let entry = foods.find((food) => sameFood(food.name, item.name));
+      if (!entry) {
+        entry = { id: newId(), name: String(item.name).slice(0, 80), defaultUnits: '', defaultAisle: 0 };
+        writes[`grocery-catalog/${entry.id}`] = entry;
+        foods.push(entry);
+      }
+      if (waiting.has(entry.id) || leftOff(entry)) continue;
+      waiting.add(entry.id);
+      const id = newId();
+      writes[`shopping-list/${id}`] = {
+        id,
+        groceryId: entry.id,
+        quantity: 1,
+        units: entry.defaultUnits || '',
+        aisle: entry.defaultAisle || 0,
+        location: entry.defaultLocation || null,
+        source: 'manual',
+        purchased: false,
+        menuStamp: stamp,
+        tryFor: String(dinner.name).slice(0, 80),
+        ...(dinner.line ? { tryLine: String(dinner.line).slice(0, 240) } : {}),
+        fromMenu: [item.amount, `for ${dinner.name}`].filter(Boolean).join(': ').slice(0, 200)
+      };
+      added += 1;
+    }
   }
   return { writes, added, removed };
 }

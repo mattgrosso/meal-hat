@@ -487,6 +487,20 @@ export default createStore({
       push(ref(db, `${hat}/list-talks`), removeNaNAndUndefined({ at: new Date().toISOString(), message, reply, done, writes: Object.keys(writes) })).catch(() => {});
       return { reply, done };
     },
+    /**
+     * "Not this one" on the list's Something new: its food comes off the list
+     * and the next menu hears they said no (store/menu.js menuRequest).
+     */
+    async turnDownNew (context, name) {
+      const hat = context.state.databaseTopKey;
+      if (!hat || !name) return;
+      const writes = {};
+      for (const [key, row] of Object.entries(context.state.shoppingList || {})) {
+        if (row && row.tryFor === name && !row.purchased) writes[`shopping-list/${key}`] = null;
+      }
+      writes[`cooking/kitchen/turnedDown/${uuidv4()}`] = { name: String(name).slice(0, 80), date: new Date().toISOString().slice(0, 10) };
+      await update(ref(db, hat), writes);
+    },
     /** Taking a lesson back by hand (the list's "What it has learned"). */
     async forgetListLesson (context, id) {
       const hat = context.state.databaseTopKey;

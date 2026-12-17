@@ -42,7 +42,7 @@ const menuRequestError = (pantry) => {
   if (!isList(pantry.inventory, MAX_CARDS) || !pantry.inventory.every((c) => c && short(c.id, 40) && short(c.title, 80))) return bad('inventory must be a short list of cards');
   if (pantry.inventory.length < 5) return bad('There is too little in the house to plan dinners from. Do a fridge check first.');
   if (!isList(pantry.meals || [], MAX_MEALS)) return bad('meals must be a short list');
-  for (const field of ['recent', 'keepers', 'declined', 'missing', 'shopping']) {
+  for (const field of ['recent', 'keepers', 'declined', 'missing', 'shopping', 'chosen']) {
     if (!isList(pantry[field] || [], MAX_NOTES) || !(pantry[field] || []).every((line) => short(line, 300))) return bad(`${field} must be a short list of short lines`);
   }
   if (pantry.household !== undefined && !short(pantry.household, 1500)) return bad('household must be a short description');
@@ -124,13 +124,40 @@ const MENU_SCHEMA = {
         required: ['name', 'amount', 'why'],
         additionalProperties: false
       }
+    },
+    tryNext: {
+      type: 'array',
+      description: 'Something new: one or two dinners for them to TRY this week that the house cannot make yet, with only what must be bought for each.',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'What it is called.' },
+          line: { type: 'string', description: 'One short sentence on what it is, plainly, the way you would tell a friend.' },
+          minutes: { type: 'integer', description: 'Honest minutes from walking in to food on the table.' },
+          buy: {
+            type: 'array',
+            description: 'Only the foods the house does not already have for it: at most 5.',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', description: 'The food, as it would be written on a shopping list.' },
+                amount: { type: 'string', description: 'How much to buy: "1 lb", "1 can", "1 bunch".' }
+              },
+              required: ['name', 'amount'],
+              additionalProperties: false
+            }
+          }
+        },
+        required: ['name', 'line', 'minutes', 'buy'],
+        additionalProperties: false
+      }
     }
   },
-  required: ['note', 'dinners', 'buy'],
+  required: ['note', 'dinners', 'buy', 'tryNext'],
   additionalProperties: false
 };
 
-const HOUSEHOLD = `Three people eat dinner. Matt plans, shops and keeps this record of the kitchen. Carrie cooks, and most nights she has 15 to 30 minutes. Carrie is vegetarian, so when a dinner has meat she needs a meat-free portion made beside it (they keep veggie patties, veggie dogs and the like for this). They eat simply and like what they like; they also want more variety than they have been getting.`;
+const HOUSEHOLD = `Three people eat dinner. Matt plans, shops and keeps this record of the kitchen. Carrie cooks, and most nights she has 15 to 30 minutes. Carrie is vegetarian, so when a dinner has meat she needs a meat-free portion made beside it (they keep veggie patties, veggie dogs and the like for this). Carrie and Natalie both hate cilantro: never put it in a dinner, a garnish or anything to buy, and choose dishes that do not depend on it. They eat simply and like what they like; they also want more variety than they have been getting, and Matt has asked you to widen what they eat: he will buy what you suggest for something new.`;
 
 const cardLine = (c) => {
   const bits = [`count ${Number(c.quantity) > 0 ? c.quantity : 1}`];
@@ -151,7 +178,7 @@ const mealLine = (m) => {
 
 const section = (title, lines) => (lines && lines.length ? `\n${title}\n${lines.map((line) => `- ${line}`).join('\n')}\n` : '');
 
-const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], household, today }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
+const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], chosen = [], household, today }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
 
 THE HOUSEHOLD
 ${household || HOUSEHOLD}
@@ -165,7 +192,7 @@ Also assume: salt, pepper, water, and an ordinary rack of dried spices. NOTHING 
 WHAT THEY LIKE, AND HOW THEY MAKE IT
 Their own meals. Read these as taste and method, not as fixed recipes: the ingredient lists are what they usually buy for it, and almost none of it is a hard requirement. Pesto pasta works with any pasta shape in the house. Grilled cheese does not need the ham. A salad can lose a topping. What makes a meal THAT meal (the hot dogs in hot dogs, the cheese in shells and cheese) is required; the rest is whatever sensible thing the house has.
 ${meals.length ? meals.map(mealLine).join('\n') : '- (none recorded)'}
-${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}${section('WHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules for "buy"; a food they get elsewhere never goes in it)', shopping)}
+${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}${section('WHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules for "buy"; a food they get elsewhere never goes in it)', shopping)}${section('SOMETHING NEW YOU ALREADY CHOSE FOR THEM TO TRY (they may have shopped for these; see "Something new" below)', chosen)}
 WRITE THE MENU
 
 Dinners: every dinner they could honestly cook tonight from the cards above, up to ${MAX_DINNERS}, best first.
@@ -181,7 +208,14 @@ For each dinner:
 - "ahead": the longer dinners are the ones they never get to, so help with those. When a dinner runs past about 35 minutes, or has a wait in it (marinating, thawing, soaking, a dough rising, a slow oven), and up to 15 minutes of work earlier in the day would leave a dinner that takes 30 minutes or less, say what that work is, how many hours before dinner it must be done by, and the minutes left at dinner. Make sure two or three such dinners are on the menu when the house allows. For every other dinner, minutes 0 and empty text. When a dinner has ahead work, its FIRST step is that work, titled starting "Ahead:", so the cook can tap past it if it is done.
 - Plain words. Say skillet, tray or dish, never the word "pan". No dashes as punctuation. No brand names beyond what is on a card.
 
-Buy: what Matt should get at the next shop, up to 18 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now, what the dinners above will use up, and one or two things for a new dinner worth trying. Ordinary supermarket food. Do not list anything the house has plenty of.
+Buy: what Matt should get at the next shop, up to 18 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now and what the dinners above will use up. Ordinary supermarket food. Do not list anything the house has plenty of. What "Something new" needs goes there, not here.
+
+Something new ("tryNext"): this is how they widen what they eat, and Matt buys what you put here without second-guessing it, so choose well. One or two dinners they have never had, that the house cannot make yet, each needing at most five foods bought.
+- Something genuinely different from their usual run (another cuisine, a new way with vegetables, a dish they would not think of), but simple: weeknight cooking, 40 minutes or less, ordinary supermarket food.
+- Vegetarian at heart, or with Carrie's portion easy to make beside it. Never cilantro. Nothing they passed on or did not like.
+- "buy" lists only what the house lacks for it; count on the cards above for the rest.
+- If a dinner under SOMETHING NEW YOU ALREADY CHOSE is now possible from the cards above, it has been shopped for: put it in "dinners" as a "new" dinner under the same name (and not in "tryNext"). If it is still not possible, offer it again in "tryNext" under the same name, unless they passed on it.
+- Not a dinner already in "dinners".
 
 Note: two or three plain sentences to Matt about where the kitchen stands.`;
 
@@ -259,7 +293,17 @@ const checkMenu = (parsed, inventory = []) => {
     .map((item) => ({ name: clip(item?.name, 80), amount: clip(item?.amount, 40), why: clip(item?.why, 160) }))
     .filter((item) => item.name)
     .slice(0, 24);
-  return { menu: { note: clip(parsed?.note, 600), dinners, buy }, dropped };
+  const taken = new Set(dinners.map((d) => d.name.toLowerCase()));
+  const tryNext = (Array.isArray(parsed?.tryNext) ? parsed.tryNext : [])
+    .map((t) => ({
+      name: clip(t?.name, 80),
+      line: clip(t?.line, 240),
+      minutes: Math.round(Number(t?.minutes)) || null,
+      buy: (Array.isArray(t?.buy) ? t.buy : []).map((b) => ({ name: clip(b?.name, 80), amount: clip(b?.amount, 40) })).filter((b) => b.name).slice(0, 6)
+    }))
+    .filter((t) => t.name && t.buy.length && !taken.has(t.name.toLowerCase()))
+    .slice(0, 2);
+  return { menu: { note: clip(parsed?.note, 600), dinners, buy, tryNext }, dropped };
 };
 
 const NO_MENU = 'No dinners came together from what is in the house.';

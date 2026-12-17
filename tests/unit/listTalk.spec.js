@@ -116,3 +116,41 @@ describe('talking about the list', () => {
     expect(suggestRegulars({ catalog: cat, usageLog, shoppingList: {}, timers: {}, now })).toEqual([]);
   });
 });
+
+describe('Something new on the list', async () => {
+  const { buyListWrites, menuRequest, storedMenu } = await import('@/store/menu.js');
+  const menuLambda = await import('../../aws-lambda/menu.js');
+  const checkMenu = menuLambda.checkMenu || menuLambda.default.checkMenu;
+  const buildMenuPrompt = menuLambda.buildMenuPrompt || menuLambda.default.buildMenuPrompt;
+  let k = 0;
+  const id = () => `n${++k}`;
+  const tryNext = [{ name: 'Coconut Chickpea Curry', line: 'Chickpeas and spinach in a mild coconut sauce over rice.', minutes: 30, buy: [{ name: 'Coconut milk', amount: '1 can' }, { name: 'Eggs', amount: '6' }, { name: 'Chickpeas', amount: '2 cans' }] }];
+
+  it('keeps one or two dinners to try, each with something to buy, none already on the menu', () => {
+    const parsed = { note: '', dinners: [], buy: [], tryNext: [...tryNext, { name: 'Nothing to buy', line: '', minutes: 20, buy: [] }, { name: 'Third', line: '', minutes: 20, buy: [{ name: 'x', amount: '1' }] }, { name: 'Fourth', line: '', minutes: 20, buy: [{ name: 'y', amount: '1' }] }] };
+    const { menu } = checkMenu(parsed, []);
+    expect(menu.tryNext.map((t) => t.name)).toEqual(['Coconut Chickpea Curry', 'Third']);
+    expect(storedMenu({ menu }, { now: 1 }).tryNext).toHaveLength(2);
+  });
+
+  it('puts what each needs on the list under its name, skipping food they never buy', () => {
+    const catalog = { eggs: { id: 'eggs', name: 'Eggs', notShopped: true }, cm: { id: 'cm', name: 'Coconut Milk', defaultAisle: 6 } };
+    const { writes } = buyListWrites({ madeAt: 7, buy: [], tryNext }, { catalog, shoppingList: {}, newId: id });
+    const rows = Object.values(writes).filter((w) => w && w.groceryId);
+    expect(rows.map((r) => [catalog[r.groceryId]?.name || writes[`grocery-catalog/${r.groceryId}`]?.name, r.tryFor])).toEqual([
+      ['Coconut Milk', 'Coconut Chickpea Curry'],
+      ['Chickpeas', 'Coconut Chickpea Curry']
+    ]);
+    expect(rows[0]).toMatchObject({ aisle: 6, menuStamp: 7, tryLine: 'Chickpeas and spinach in a mild coconut sauce over rice.', fromMenu: '1 can: for Coconut Chickpea Curry' });
+  });
+
+  it('tells the next menu what it chose, and what they turned down', () => {
+    const timers = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`t${i}`, { title: `Food ${i}`, quantity: 1, expiryDate: '2027-01-30' }]));
+    const { pantry } = menuRequest({ timers, chosen: [...tryNext, { name: 'Fennel Gratin', line: 'x', buy: [] }], turnedDown: { a: { name: 'Fennel Gratin', date: '2026-12-17' } }, now: new Date('2026-12-17T12:00:00') });
+    expect(pantry.chosen).toEqual(['Coconut Chickpea Curry: Chickpeas and spinach in a mild coconut sauce over rice. (needs Coconut milk, Eggs, Chickpeas)']);
+    expect(pantry.declined).toContain('Fennel Gratin: offered as something new; they said no');
+    const prompt = buildMenuPrompt({ ...pantry, inventory: pantry.inventory });
+    expect(prompt).toContain('SOMETHING NEW YOU ALREADY CHOSE');
+    expect(prompt).toContain('hate cilantro');
+  });
+});

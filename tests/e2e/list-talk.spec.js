@@ -102,3 +102,37 @@ test('telling it "we get eggs delivered" takes them off and teaches the list', a
   await expect.poll(async () => (await read(request, `${HAT}/list-lessons`))).toBeNull();
   expect(await read(request, `${HAT}/grocery-catalog/eggs/notShopped`)).toBeNull();
 });
+
+test('Something new shows a dinner to try with what it needs, and "Not this one" takes it back', async ({ page, request }) => {
+  await page.setViewportSize({ width: 382, height: 590 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+  await put(request, `${HAT}/grocery-catalog`, {
+    cm: { id: 'cm', name: 'Coconut milk', defaultAisle: 6 },
+    cp: { id: 'cp', name: 'Chickpeas', defaultAisle: 6 },
+    ketchup: { id: 'ketchup', name: 'Ketchup', defaultAisle: 4 }
+  });
+  const line = 'Chickpeas and spinach in a mild coconut sauce over rice.';
+  await put(request, `${HAT}/shopping-list`, {
+    a: { id: 'a', groceryId: 'cm', quantity: 1, aisle: 6, source: 'manual', purchased: false, menuStamp: 7, tryFor: 'Coconut Chickpea Curry', tryLine: line, fromMenu: '1 can: for Coconut Chickpea Curry' },
+    b: { id: 'b', groceryId: 'cp', quantity: 1, aisle: 6, source: 'manual', purchased: false, menuStamp: 7, tryFor: 'Coconut Chickpea Curry', tryLine: line, fromMenu: '2 cans: for Coconut Chickpea Curry' },
+    mine: { id: 'mine', groceryId: 'ketchup', quantity: 1, aisle: 4, source: 'manual', purchased: false }
+  });
+  await put(request, `${HAT}/cooking/kitchen/turnedDown`, null);
+
+  await navigateDirectly(page, '/shopping-list');
+  const dish = page.locator('.shop-new');
+  await expect(dish).toContainText('Coconut Chickpea Curry', { timeout: 20000 });
+  await expect(dish).toContainText(line);
+  await expect(dish.locator('.shop-item')).toHaveCount(2);
+  // Its food is under the dinner, not also in the aisles.
+  await expect(page.locator('.shop-group .shop-item__name', { hasText: 'Chickpeas' })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/something-new.png' });
+
+  await dish.getByRole('button', { name: 'Not this one' }).click();
+  await expect(page.locator('.shop-new')).toHaveCount(0);
+  await expect.poll(async () => (await read(request, `${HAT}/shopping-list/a`))).toBeNull();
+  const turned = Object.values(await read(request, `${HAT}/cooking/kitchen/turnedDown`) || {});
+  expect(turned.map((t) => t.name)).toEqual(['Coconut Chickpea Curry']);
+});

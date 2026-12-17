@@ -103,7 +103,7 @@ describe('the menu against the house as it stands', () => {
     expect(hasSettled(1000, 1000 + 91000)).toBe(true);
     expect(jobIsLive({ startedAt: 1000 }, 1000 + 60000)).toBe(true);
     expect(jobIsLive({ startedAt: 1000 }, 1000 + 7 * 60000)).toBe(false);
-    expect(storedMenu({ menu: { note: 'n', dinners: [1], buy: [2] } }, { wanted: 9, now: 10 })).toEqual({ madeAt: 10, madeFor: 9, note: 'n', dinners: [1], buy: [2] });
+    expect(storedMenu({ menu: { note: 'n', dinners: [1], buy: [2] } }, { wanted: 9, now: 10 })).toEqual({ madeAt: 10, madeFor: 9, note: 'n', dinners: [1], buy: [2], tryNext: [] });
   });
 });
 

@@ -52,6 +52,25 @@
         </ul>
       </section>
 
+      <!-- Something new: the menu's dinners to try, each with what it needs
+           (store/menu.js buyListWrites, tryNext). Buy it, and the dinner turns
+           up on the menu; "Not this one" takes it off and tells the menu. -->
+      <section v-for="dish in newDishes" :key="dish.name" class="shop-new">
+        <p class="shop-new__eyebrow">Something new</p>
+        <h2 class="shop-new__name">{{ dish.name }}</h2>
+        <p v-if="dish.line" class="shop-new__line">{{ dish.line }}</p>
+        <ul class="shop-items">
+          <li v-for="ingredient in dish.items" :key="ingredient.id" class="shop-item">
+            <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
+              <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
+            </button>
+            <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
+            <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
+          </li>
+        </ul>
+        <button type="button" class="rv-pill rv-pill--quiet shop-new__no" @click="turnDown(dish.name)">Not this one</button>
+      </section>
+
       <!-- The list, aisle by aisle. A tap on the circle and it's in the cart.
            The circle is on the RIGHT (Matt, 2026-12-17: "I'm right-handed, it'll
            be easier to reach them with my thumb when I'm at the store"). -->
@@ -409,9 +428,20 @@ export default {
     },
 
     // The list in aisle order, one section per aisle; no aisle yet comes last.
+    // The Something new rows, by the dinner they are for.
+    newDishes () {
+      const dishes = new Map();
+      for (const item of this.sortedShoppingList) {
+        if (!item.tryFor) continue;
+        if (!dishes.has(item.tryFor)) dishes.set(item.tryFor, { name: item.tryFor, line: item.tryLine || '', items: [] });
+        dishes.get(item.tryFor).items.push(item);
+      }
+      return [...dishes.values()];
+    },
     aisleGroups () {
       const groups = new Map();
       for (const item of this.sortedShoppingList) {
+        if (item.tryFor) continue; // shown under Something new
         const aisle = Number(item.aisle) || 0;
         const label = aisle ? `Aisle ${aisle}` : 'Anywhere in the store';
         if (!groups.has(label)) groups.set(label, { label, aisle: aisle || Infinity, items: [] });
@@ -432,6 +462,10 @@ export default {
   methods: {
     runningLowNote,
     suggestionReason,
+
+    async turnDown (name) {
+      await this.$store.dispatch('turnDownNew', name);
+    },
 
     // Yes: a staple from now on (field-scoped, so nothing else on the entry
     // is touched) and on this trip's list as his own row, which the plan
@@ -964,6 +998,12 @@ export default {
 
 .shop-status { margin: 0 0 0.4rem; }
 .shop-talk { width: 100%; margin: 0.2rem 0 0.9rem; }
+.shop-new { margin: 0 0 1.2rem; padding: 0.9rem 1rem 0.6rem; border: 2px solid #274c77; border-radius: 1rem; background: #f5f8fc; }
+.shop-new__eyebrow { margin: 0; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #c2410c; }
+.shop-new__name { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; font-weight: 800; color: #274c77; }
+.shop-new__line { margin: 0 0 0.3rem; color: #4a5560; }
+.shop-new .shop-item { border-bottom-color: #e3e9f1; }
+.shop-new__no { display: flex; margin: 0.5rem 0 0 auto; min-height: 40px; }
 .shop-status__count { color: #212529; }
 
 .shop-regulars .rv-plain li { align-items: center; }
