@@ -38,7 +38,7 @@ const bearer = ({ keyId, teamId, key }, now = Date.now()) => {
 
 /**
  * Apple's body for one of our web-push payload strings
- * (`{ notification: { title, body, navigate, tag, app_badge } }`). Pure.
+ * (`{ notification: { title, body, navigate, tag, app_badge, data } }`). Pure.
  * `navigate` rides along for the shell to open on a tap; the tag groups and
  * replaces like the web one. Null when there is nothing to show.
  */
@@ -58,7 +58,16 @@ const apnsBody = (payload) => {
   // Some senders give the icon number as a string ("3").
   const badge = n.app_badge === '' || n.app_badge == null ? NaN : Number(n.app_badge);
   if (Number.isFinite(badge) && badge >= 0) aps.badge = badge;
-  return { aps, navigate: n.navigate || '/', tag: n.tag || null };
+  // Buttons on the notification (2026-12-17, Suppergood): `data.category` is
+  // one the shell registers (house.snooze, house.snooze.calendar), and
+  // `data.calendar` ({ title, notes, start ISO, minutes }) is what "Add to
+  // calendar" fills in. Web push ignores both.
+  const data = n.data && typeof n.data === 'object' ? n.data : {};
+  const extra = {};
+  if (typeof data.category === 'string' && /^house\.[a-z.]+$/.test(data.category)) aps.category = data.category;
+  if (data.calendar && typeof data.calendar === 'object') extra.calendar = data.calendar;
+  if (Number(data.snoozeMinutes) > 0) extra.snoozeMinutes = Number(data.snoozeMinutes);
+  return { aps, navigate: n.navigate || '/', tag: n.tag || null, ...extra };
 };
 
 /** A device token Apple will never deliver to again. */

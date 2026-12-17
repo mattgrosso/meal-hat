@@ -221,3 +221,22 @@ export function onNativeForeground (fn) {
   window.addEventListener('shell-foreground', fn)
   return () => window.removeEventListener('shell-foreground', fn)
 }
+
+/**
+ * Apple's add-event sheet, filled in (HouseShell/2): { title, notes, start
+ * (ISO 8601 with offset), minutes, url }. Resolves 'added', 'cancelled', or
+ * 'unavailable' outside a shell that can.
+ */
+export function nativeCalendarAvailable () {
+  return nativeShellVersion() >= 2;
+}
+
+export function addToNativeCalendar (event, { timeoutMs = 10 * 60000 } = {}) {
+  const handler = typeof window !== 'undefined' && window.webkit?.messageHandlers?.shellCalendar;
+  if (!nativeCalendarAvailable() || !handler) return Promise.resolve('unavailable');
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { window.__shellCalendarResult = null; resolve('cancelled'); }, timeoutMs);
+    window.__shellCalendarResult = (said) => { clearTimeout(timer); window.__shellCalendarResult = null; resolve(said === 'added' ? 'added' : 'cancelled'); };
+    handler.postMessage(event);
+  });
+}

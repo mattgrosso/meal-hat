@@ -2,6 +2,8 @@ import UIKit
 import WebKit
 import AuthenticationServices
 import UserNotifications
+import EventKit
+import EventKitUI
 import Capacitor
 
 // The house iOS shell (~/code/tools/ios-shell, from Cinema Roll's of 2026-12-10).
@@ -29,6 +31,12 @@ import Capacitor
 //   - <scheme>://open#/some/route opens that screen.
 //   - window.__shellStatus: how far down the phone's status items reach.
 //   - the shell-foreground event, for the page's new-version check.
+//   - Buttons on a notification (HouseShell/2, 2026-12-17, Suppergood): a
+//     push whose aps.category is house.snooze or house.snooze.calendar shows
+//     "Remind me in 30 min" (the phone shows it again by itself, no server)
+//     and "Add to calendar" (Apple's add-event sheet, filled in from the
+//     push's `calendar`; iOS 17+ needs no calendar permission for it). The
+//     page can open the same sheet (shellCalendar).
 //
 // The page knows it is in here by "HouseShell/<n>" in the user agent
 // (capacitor.config.json appendUserAgent; the page's houseShell.js). Raise the
@@ -67,6 +75,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             launchRoute = args[at + 1]
         }
         UNUserNotificationCenter.current().delegate = self
+        registerNotificationButtons()
         return true
     }
     var launchRoute: String?
@@ -397,7 +406,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
     var hooksAdded = false
     func addHooks() {
         guard !hooksAdded, let web = webView else { return }
-        for name in ["shellAuth", "shellPush", "shellBadge", "shellClear", "shellDelivered"] {
+        for name in ["shellAuth", "shellPush", "shellBadge", "shellClear", "shellDelivered", "shellCalendar"] {
             web.configuration.userContentController.add(self, name: name)
         }
         hooksAdded = true
@@ -425,6 +434,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             } else if let ids = body?["ids"] as? [String], !ids.isEmpty {
                 center.removeDeliveredNotifications(withIdentifiers: ids)
             }
+        } else if message.name == "shellCalendar" {
+            if let event = message.body as? [String: Any] { DispatchQueue.main.async { self.offerCalendar(event) } }
         } else if message.name == "shellDelivered" {
             UNUserNotificationCenter.current().getDeliveredNotifications { shown in
                 let list = shown.map { ["id": $0.request.identifier, "tag": $0.request.content.userInfo["tag"] as? String ?? ""] }
@@ -497,7 +508,18 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
     // A tap opens the screen the notification names: one of the site's addresses
     // becomes its route; anything else (a theater's ticket page) opens in Safari.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.actionIdentifier == "house.snooze" {
+            snooze(response.notification, then: completionHandler)
+            return
+        }
         defer { completionHandler() }
+        if response.actionIdentifier == "house.calendar" {
+            if let event = response.notification.request.content.userInfo["calendar"] as? [String: Any] {
+                // The app is coming forward (a foreground action): wait for a window to present from.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.offerCalendar(event) }
+            }
+            return
+        }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let navigate = response.notification.request.content.userInfo["navigate"] as? String else { return }
         var route: String?
@@ -527,6 +549,53 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
         }
     }
     let launchedAt = Date()
+
+    // ----- notification buttons: snooze, and add to calendar
+    func registerNotificationButtons() {
+        let snooze = UNNotificationAction(identifier: "house.snooze", title: "Remind me in 30 min", options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
+        let calendar = UNNotificationAction(identifier: "house.calendar", title: "Add to calendar", options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "calendar.badge.plus"))
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "house.snooze", actions: [snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "house.snooze.calendar", actions: [snooze, calendar], intentIdentifiers: [], options: [])
+        ])
+    }
+
+    /// Shows the same notification again later, from the phone itself; it keeps its buttons, so it can be snoozed again.
+    func snooze(_ notification: UNNotification, then done: @escaping () -> Void) {
+        let content = notification.request.content.mutableCopy() as! UNMutableNotificationContent
+        let minutes = (content.userInfo["snoozeMinutes"] as? NSNumber)?.doubleValue ?? 30
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(60, minutes * 60), repeats: false)
+        let request = UNNotificationRequest(identifier: "snooze-\(UUID().uuidString)", content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { NSLog("\(AppDelegate.name): snooze failed: \(error)") }
+            done()
+        }
+    }
+
+    let eventStore = EKEventStore()
+
+    /// Apple's add-event sheet, filled in: { title, notes, start (ISO 8601), minutes, url }. One tap on Add.
+    func offerCalendar(_ info: [String: Any]) {
+        guard let root = keyWindow?.rootViewController else { return }
+        var top = root
+        while let shown = top.presentedViewController { top = shown }
+        let event = EKEvent(eventStore: eventStore)
+        event.title = (info["title"] as? String) ?? AppDelegate.name
+        event.notes = info["notes"] as? String
+        let iso = ISO8601DateFormatter()
+        let start = (info["start"] as? String).flatMap { iso.date(from: $0) } ?? Date().addingTimeInterval(15 * 60)
+        let minutes = (info["minutes"] as? NSNumber)?.doubleValue ?? 15
+        event.startDate = start
+        event.endDate = start.addingTimeInterval(max(5, minutes) * 60)
+        if let link = info["url"] as? String, let url = URL(string: link) { event.url = url }
+        event.addAlarm(EKAlarm(relativeOffset: 0))
+        let sheet = EKEventEditViewController()
+        sheet.eventStore = eventStore
+        sheet.event = event
+        sheet.editViewDelegate = self
+        top.present(sheet, animated: true)
+    }
 
     // ----- Google sign-in, in the system sheet
     var session: ASWebAuthenticationSession?
@@ -600,5 +669,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
 
     func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
+    }
+}
+
+extension AppDelegate: EKEventEditViewDelegate {
+    func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+        controller.dismiss(animated: true)
+        let said = action == .saved ? "added" : "cancelled"
+        webView?.evaluateJavaScript("window.__shellCalendarResult && window.__shellCalendarResult('\(said)')", completionHandler: nil)
     }
 }

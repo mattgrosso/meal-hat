@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import webpush from 'web-push';
 import apns from './apnsSend.cjs';
-import { dueNotices, recipients } from './plan.mjs';
+import { dueNotices, recipients, prepTimeOf } from './plan.mjs';
 import { mirrorMenuFeed, sameMirrorFeed } from '../../src/store/menu.js';
 
 const DATABASE_URL = 'https://meal-hat-default-rtdb.firebaseio.com';
@@ -44,7 +44,7 @@ async function db (path, { method = 'GET', body, query = '' } = {}) {
 }
 
 let vapid = false;
-const payloadFor = (notice) => JSON.stringify({ web_push: 8030, notification: { title: notice.title, body: notice.body, navigate: `${APP_URL}/#${notice.path}`, tag: `meal-hat-${notice.kind}`, app_badge: notice.badge } });
+const payloadFor = (notice) => JSON.stringify({ web_push: 8030, notification: { title: notice.title, body: notice.body, navigate: `${APP_URL}/#${notice.path}`, tag: `meal-hat-${notice.kind}`, app_badge: notice.badge, ...(notice.data ? { data: notice.data } : {}) } });
 
 async function send (hat, uid, subscriptions, payload) {
   if (!vapid) { webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:mattgrosso@gmail.com', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); vapid = true; }
@@ -107,11 +107,12 @@ async function sweepHat (hat, now) {
   ]);
   const lastCheckAt = Date.parse(Object.values(lastRun || {})[0]?.at || '') || 0;
   const listCount = Object.values(list || {}).filter((row) => row && !row.purchased).length;
-  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, state: push.state || {}, now });
+  const prepTimes = Object.fromEntries(recipients(push, 'prep').map(({ uid }) => [uid, prepTimeOf(push[uid])]));
+  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, state: push.state || {}, prepTimes, now });
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
   for (const notice of notices) {
-    for (const person of recipients(push, notice.kind)) sent += await send(hat, person.uid, person.subscriptions, payloadFor(notice));
+    for (const person of recipients(push, notice.kind).filter((p) => !notice.to || notice.to.includes(p.uid))) sent += await send(hat, person.uid, person.subscriptions, payloadFor(notice));
   }
   if (notices.length) console.log(`${hat}: ${notices.map((n) => n.kind).join(', ')}`);
   return sent;

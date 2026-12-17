@@ -12,13 +12,15 @@
 //          restocked past four
 //   check  when nobody has read out the kitchen for a week: the menu is
 //          working from old information. Once per lapse.
-//   prep   now and then, in the MORNING: "some time before 2 pm, ten
-//          minutes of prep makes the longer dinner quick tonight" (Matt,
-//          2026-12-17: early enough "that she could find a time to fit it
-//          into her day"). Only for a dinner the menu says has early work
-//          (dinner.ahead) whose deadline leaves room after the morning. At
-//          most twice a week, never two days running, and not the same
-//          dinner twice in ten days.
+//   prep   now and then, at a time each person picks (9 am unless they
+//          change it): "ten minutes of prep, any time before 2 pm, makes
+//          the longer dinner quick tonight" (Matt, 2026-12-17: early enough
+//          "that she could find a time to fit it into her day", and "Carrie
+//          should get to pick the time"). Only for a dinner the menu says
+//          has early work (dinner.ahead) whose deadline leaves room. At most
+//          twice a week, never two days running, and not the same dinner
+//          twice in ten days. On the iOS app it carries "Remind me in 30
+//          min" and "Add to calendar" (data.category / data.calendar).
 import { menuNow } from '../../src/store/menu.js';
 
 export const ZONE = 'America/New_York';
@@ -30,9 +32,9 @@ export const SHOP_AT = 2;                 // dinners left that mean "shop soon"
 export const SHOP_REARM = 4;              // restocked past this, it may be said again
 export const CHECK_AFTER_DAYS = 7;
 export const DINNER_AT = 18 * 60;         // the prep deadline is counted back from 6 pm
-export const PREP_AT = 9 * 60;            // the heads-up goes at 9 am
-export const PREP_WINDOW = 75;            // (or the first sweep after, until 10:15)
-export const PREP_ROOM = 90;              // a deadline sooner than this after it leaves no choice of when: skip
+export const PREP_AT = 9 * 60;            // when the heads-up goes unless the person picked a time
+export const PREP_ROOM = 90;              // a deadline sooner than this after the choice leaves no choice of when: skip
+export const PREP_SNOOZE = 30;            // "Remind me in 30 min"
 export const PREP_PER_WEEK = 2;
 export const PREP_SAME_DINNER_DAYS = 10;
 
@@ -41,6 +43,18 @@ const dayNumber = (day) => Math.round(Date.parse(`${day}T12:00:00Z`) / DAY);
 /** The latest the early work can be done: minutes of the day. */
 export function prepDeadline (ahead) {
   return DINNER_AT - Math.max(60, Math.round(Number(ahead?.hoursBefore || 0) * 60));
+}
+
+/** A moment on a household day, for the calendar: "2026-12-18T18:00:00Z". */
+export function zonedIso (day, minuteOfDay, zone = ZONE) {
+  const [y, m, d] = day.split('-').map(Number);
+  let guess = Date.UTC(y, m - 1, d, 0, minuteOfDay) + 5 * 3600000;
+  for (let i = 0; i < 2; i += 1) {
+    const seen = localTime(new Date(guess), zone);
+    const off = (dayNumber(seen.day) - dayNumber(day)) * 1440 + seen.minute - minuteOfDay;
+    guess -= off * 60000;
+  }
+  return new Date(guess).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 /** 840 -> "2 pm", 870 -> "2:30 pm". */
@@ -67,7 +81,7 @@ const clip = (text, max) => (String(text).length <= max ? String(text) : `${Stri
  * ({ cookDay, shopTold, checkToldFor }); `lastCheckAt` is when the kitchen
  * was last read out (ms), `listCount` how many rows wait on the shopping list.
  */
-export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, state = {}, now = new Date() } = {}) {
+export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, state = {}, prepTimes = {}, now = new Date() } = {}) {
   const { day, minute } = localTime(now);
   const next = { ...state };
   const out = [];
@@ -76,27 +90,58 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
 
   const cookedToday = list(log).some((entry) => entry.date === day);
 
-  // prep: a few minutes now for a longer dinner tonight, now and then.
-  if (view && !cookedToday && state.prepDay !== day) {
+  // prep: a few minutes of early work for a longer dinner tonight, now and
+  // then. The household's dinner for the day is chosen at the earliest time
+  // anyone asked for; each person is told at their own time (`prepTimes`,
+  // uid -> minute of the day), while there is still time to do it.
+  const people = Object.entries(prepTimes || {}).filter(([, at]) => Number.isFinite(at));
+  if (view && !cookedToday && people.length) {
     const today = dayNumber(day);
-    const recentDays = list(state.prepDays).filter((d) => today - dayNumber(d) < 7);
-    const yesterday = recentDays.some((d) => today - dayNumber(d) === 1);
-    const lately = (name) => {
-      const told = state.prepNames?.[name.toLowerCase()];
-      return told && today - dayNumber(told) < PREP_SAME_DINNER_DAYS;
-    };
-    if (recentDays.length < PREP_PER_WEEK && !yesterday) {
-      const inWindow = minute >= PREP_AT && minute < PREP_AT + PREP_WINDOW;
-      const pick = inWindow && makeable.find((dinner) => dinner.ahead && !lately(dinner.name) &&
-        prepDeadline(dinner.ahead) >= minute + PREP_ROOM);
+    let chosen = state.prepFor?.day === day ? state.prepFor : null;
+    const earliest = Math.min(...people.map(([, at]) => at));
+    if (!chosen && state.prepDay !== day && minute >= earliest && minute < COOK_AT) {
+      const recentDays = list(state.prepDays).filter((d) => today - dayNumber(d) < 7);
+      const yesterday = recentDays.some((d) => today - dayNumber(d) === 1);
+      const lately = (name) => {
+        const told = state.prepNames?.[name.toLowerCase()];
+        return told && today - dayNumber(told) < PREP_SAME_DINNER_DAYS;
+      };
+      const pick = recentDays.length < PREP_PER_WEEK && !yesterday &&
+        makeable.find((dinner) => dinner.ahead && !lately(dinner.name) && prepDeadline(dinner.ahead) >= minute + PREP_ROOM);
       if (pick) {
-        const { ahead } = pick;
+        chosen = { day, id: pick.id, name: pick.name, thenMinutes: pick.ahead.thenMinutes };
         next.prepDay = day;
         next.prepDays = [...recentDays, day];
         next.prepNames = { ...Object.fromEntries(Object.entries(state.prepNames || {}).filter(([, told]) => today - dayNumber(told) < PREP_SAME_DINNER_DAYS)), [pick.name.toLowerCase()]: day };
-        next.prepFor = { day, name: pick.name, thenMinutes: ahead.thenMinutes };
+        next.prepFor = chosen;
+        next.prepTold = {};
+      }
+    }
+    // The menu may have been rewritten since: find the dinner again by name.
+    const dinner = chosen && makeable.find((d) => d.name === chosen.name && d.ahead);
+    if (dinner) {
+      const { ahead } = dinner;
+      const deadline = prepDeadline(ahead);
+      const due = people.filter(([uid, at]) => minute >= at && minute <= deadline - 30 && next.prepTold?.[uid] !== day).map(([uid]) => uid);
+      if (due.length) {
+        next.prepTold = { ...(next.prepTold || {}), ...Object.fromEntries(due.map((uid) => [uid, day])) };
         const what = ahead.what.replace(/[.\s]+$/, '');
-        out.push({ kind: 'prep', title: `${ahead.minutes} minutes of prep, any time before ${clockText(prepDeadline(ahead))}`, body: clip(`${what.charAt(0).toUpperCase()}${what.slice(1)}, and ${pick.name} is a ${ahead.thenMinutes} minute dinner tonight.`, 150), path: `/dinner/${pick.id}`, badge: 1 });
+        const What = `${what.charAt(0).toUpperCase()}${what.slice(1)}`;
+        // The calendar's suggestion: an hour before the deadline, never in the past. She can move it in the sheet.
+        const suggest = Math.max(Math.ceil((minute + 15) / 15) * 15, deadline - 60 - ahead.minutes);
+        out.push({
+          kind: 'prep',
+          to: due,
+          title: `${ahead.minutes} minutes of prep, any time before ${clockText(deadline)}`,
+          body: clip(`${What}, and ${dinner.name} is a ${ahead.thenMinutes} minute dinner tonight.`, 150),
+          path: `/dinner/${dinner.id}`,
+          badge: 1,
+          data: {
+            category: 'house.snooze.calendar',
+            snoozeMinutes: PREP_SNOOZE,
+            calendar: { title: `Prep for ${dinner.name}`, notes: `${What}. Done by ${clockText(deadline)}, and ${dinner.name} is a ${ahead.thenMinutes} minute dinner.`, start: zonedIso(day, Math.min(suggest, deadline - ahead.minutes)), minutes: ahead.minutes }
+          }
+        });
       }
     }
   }
@@ -144,6 +189,12 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
   }
 
   return { notices: out, state: next };
+}
+
+/** When a person wants the prep heads-up: `prepAt` minutes of the day, 6 am to 2 pm, else 9 am. */
+export function prepTimeOf (person) {
+  const at = Number(person?.prepAt);
+  return Number.isInteger(at) && at >= 6 * 60 && at <= 14 * 60 ? at : PREP_AT;
 }
 
 /** Who gets a notice: every member who turned that kind on and has a device. */

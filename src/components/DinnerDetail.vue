@@ -10,7 +10,14 @@
           <span v-if="!dinner.canMake" class="rv-tag rv-tag--no">not enough in the house</span>
         </p>
         <p class="rv-lead">{{ dinner.line }}</p>
-        <p v-if="dinner.ahead" class="rv-carrie" data-testid="dinner-ahead"><strong>Earlier in the day ({{ dinner.ahead.minutes }} min, at least {{ dinner.ahead.hoursBefore }} {{ dinner.ahead.hoursBefore === 1 ? 'hour' : 'hours' }} before):</strong> {{ dinner.ahead.what }} Then it's {{ dinner.ahead.thenMinutes }} minutes at dinner.</p>
+        <div v-if="dinner.ahead" class="rv-carrie" data-testid="dinner-ahead">
+          <p class="m-0"><strong>Earlier in the day ({{ dinner.ahead.minutes }} min, at least {{ dinner.ahead.hoursBefore }} {{ dinner.ahead.hoursBefore === 1 ? 'hour' : 'hours' }} before):</strong> {{ dinner.ahead.what }} Then it's {{ dinner.ahead.thenMinutes }} minutes at dinner.</p>
+          <!-- Matt, 2026-12-17: "a 1-tap that could add it to her calendar for that day". -->
+          <template v-if="prepEvent">
+            <button v-if="nativeCalendar" type="button" class="dinner-cal" data-testid="dinner-calendar" @click="addToCalendar"><i class="bi bi-calendar-plus" aria-hidden="true"/> {{ calendarSaid || 'Add the prep to my calendar' }}</button>
+            <a v-else :href="googleLink" target="_blank" rel="noopener" class="dinner-cal" data-testid="dinner-calendar"><i class="bi bi-calendar-plus" aria-hidden="true"/> Add the prep to my calendar</a>
+          </template>
+        </div>
         <p v-if="dinner.forCarrie" class="rv-carrie"><strong>For Carrie:</strong> {{ dinner.forCarrie }}</p>
 
         <!-- Cooking happens on the kitchen screens (the same ones the wall
@@ -47,17 +54,21 @@
 import Header from '@/components/Header.vue';
 import { menuNow } from '@/store/menu.js';
 import { readMenu } from '@/utils/fridge/menu.js';
+import { addToNativeCalendar, nativeCalendarAvailable } from '@/utils/houseShell.js';
+import { prepEventFor, googleCalendarLink } from '@/utils/prepCalendar.js';
 
 export default {
   name: 'DinnerDetail',
   components: { Header },
   props: { id: { type: String, required: true } },
   data () {
-    return { menu: null, timers: {}, loaded: false };
+    return { menu: null, timers: {}, loaded: false, nativeCalendar: nativeCalendarAvailable(), calendarSaid: '' };
   },
   computed: {
     fridgeKey () { return this.$store.state.fridgeKeyForHat; },
     dinner () { return menuNow(this.menu, this.timers).dinners.find((d) => d.id === this.id) || null; },
+    prepEvent () { return this.dinner ? prepEventFor(this.dinner) : null; },
+    googleLink () { return this.prepEvent ? googleCalendarLink(this.prepEvent) : ''; },
     // The kitchen screens name a dinner by its menu and its place on it.
     cookTo () { return { path: '/kitchen', query: { cook: `menu-${this.menu.madeAt}-${this.id}` } }; }
   },
@@ -77,7 +88,16 @@ export default {
     }
   },
   methods: {
+    async addToCalendar () {
+      const said = await addToNativeCalendar(this.prepEvent);
+      this.calendarSaid = said === 'added' ? 'On your calendar' : '';
+    },
     titleOf (cardId) { return this.timers[cardId]?.title || 'Something no longer in the house'; }
   }
 };
 </script>
+
+<style scoped>
+.dinner-cal { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; margin-top: 0.6rem; padding: 0 1rem; border: 2px solid #274c77; border-radius: 999px; background: #fff; color: #274c77; font: inherit; font-weight: 800; text-decoration: none; }
+.dinner-cal:active { background: #e6edf5; }
+</style>

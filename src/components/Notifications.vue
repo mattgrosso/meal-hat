@@ -24,6 +24,13 @@
             </span>
             <input type="checkbox" role="switch" class="notify-switch" :checked="wants[kind.id]" :disabled="saving" :data-testid="`notify-${kind.id}`" @change="setWant(kind.id, $event.target.checked)">
           </label>
+          <!-- Matt, 2026-12-17: "Carrie should get to pick the time". -->
+          <label v-if="kind.id === 'prep' && wants.prep" class="notify-time">
+            <span>Tell me at</span>
+            <select :value="prepAt" :disabled="saving" data-testid="notify-prep-at" @change="setPrepAt(Number($event.target.value))">
+              <option v-for="at in PREP_TIMES" :key="at" :value="at">{{ clockText(at) }}</option>
+            </select>
+          </label>
         </li>
       </ul>
 
@@ -43,11 +50,15 @@ import { auth, db } from '@/firebase';
 import Header from '@/components/Header.vue';
 import { KINDS, deviceSubscribed, subscribeThisDevice, unsubscribeThisDevice } from '@/utils/push.js';
 
+// 6 am to 2 pm by half hours; the Lambda reads the same range (prepTimeOf).
+const PREP_TIMES = Array.from({ length: 17 }, (_, i) => 6 * 60 + i * 30);
+const clockText = (at) => `${((Math.floor(at / 60) + 11) % 12) + 1}:${String(at % 60).padStart(2, '0')} ${at < 720 ? 'am' : 'pm'}`;
+
 export default {
   name: 'Notifications',
   components: { Header },
   data () {
-    return { KINDS, wants: {}, on: false, working: false, saving: false, message: '' };
+    return { KINDS, PREP_TIMES, wants: {}, prepAt: 540, on: false, working: false, saving: false, message: '' };
   },
   computed: {
     hat () { return this.$store.state.databaseTopKey; },
@@ -62,6 +73,8 @@ export default {
       if (!this.mine) return;
       try {
         this.wants = (await get(ref(db, `${this.mine}/wants`))).val() || {};
+        const at = (await get(ref(db, `${this.mine}/prepAt`))).val();
+        if (PREP_TIMES.includes(at)) this.prepAt = at;
       } catch { /* nothing chosen yet */ }
     },
     async setWant (kind, value) {
@@ -74,6 +87,16 @@ export default {
         this.message = `Could not save that: ${error.message || error}`;
       } finally {
         this.saving = false;
+      }
+    },
+    clockText,
+    async setPrepAt (at) {
+      if (!this.mine || !PREP_TIMES.includes(at)) return;
+      this.prepAt = at;
+      try {
+        await update(ref(db, this.mine), { prepAt: at });
+      } catch (error) {
+        this.message = `Could not save that: ${error.message || error}`;
       }
     },
     // From the tap itself: iOS only asks for permission inside one.
@@ -128,5 +151,7 @@ export default {
 .notify-switch:checked { background: #274c77; }
 .notify-switch:checked::after { transform: translateX(20px); }
 .notify-switch:disabled { opacity: 0.6; }
+.notify-time { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0 0.8rem; border-bottom: 1px solid #eef0f2; color: #4a5560; }
+.notify-time select { min-height: 44px; padding: 0 0.8rem; border: 1px solid #cfd6de; border-radius: 0.6rem; background: #fff; color: #274c77; font: inherit; font-weight: 700; }
 .notify-switch:focus-visible { outline: 3px solid #9bb4d3; outline-offset: 2px; }
 </style>
