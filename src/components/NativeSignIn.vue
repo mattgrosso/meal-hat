@@ -83,6 +83,7 @@ export default {
 .native-signin__icon { width: 72px; height: 72px; border-radius: 16px; }
 .native-signin__title { margin: 0.4rem 0 0; font-family: "Playfair Display", serif; font-size: 2rem; font-weight: 700; }
 .native-signin__line { margin: 0 0 1.2rem; color: #c8d6e8; font-size: 1.02rem; line-height: 1.45; }
+
 .native-signin__go {
   display: flex; align-items: center; justify-content: center; gap: 0.6rem;
   width: 100%; min-height: 54px; border: 0; border-radius: 0.8rem;

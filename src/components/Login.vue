@@ -48,6 +48,7 @@ export default {
 .login__icon { width: 96px; height: 96px; border-radius: 22px; }
 .login__name { margin: 0.5rem 0 0; font-family: "Playfair Display", serif; font-size: 2.6rem; font-weight: 700; }
 .login__line { margin: 0 0 1.5rem; color: #c8d6e8; font-size: 1.05rem; }
+
 .login__go {
   display: flex; align-items: center; justify-content: center; gap: 0.6rem;
   width: 100%; min-height: 54px; border: 0; border-radius: 0.8rem;
