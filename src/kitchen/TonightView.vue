@@ -6,6 +6,7 @@
       <p class="tonight__day">{{ dayLine }}</p>
       <p class="tonight__clock">{{ clock }}</p>
     </header>
+    <button v-if="onWall" type="button" class="kbtn kbtn--quiet tonight__tolist" @click="$emit('list')">Grocery list &rsaquo;</button>
 
     <!-- A dinner already under way (the screen reloaded mid-cook). -->
     <section v-if="resume && resumeName" class="tonight__block">
@@ -101,7 +102,7 @@ const props = defineProps({
   writing: { type: Boolean, default: false },
   onWall: { type: Boolean, default: true }
 });
-const emit = defineEmits(['cook', 'resume', 'refresh']);
+const emit = defineEmits(['cook', 'resume', 'refresh', 'list']);
 
 const minutes = ref(0); // what she said she has; 0 = not asked yet
 const declined = ref([]); // meal ids she passed on tonight, in order

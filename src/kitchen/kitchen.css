@@ -187,3 +187,6 @@ body.kitchen-body .bug-report-trigger { left: auto !important; right: 20px; }
 
 .tonight__home { align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; color: var(--k-muted); font-size: var(--k-sm); text-decoration: none; }
 .tonight__home:active { color: var(--k-text); }
+
+/* The wall's way across to the grocery list, out of dinner hours too. */
+.tonight__tolist { align-self: flex-end; min-height: 44px; margin-top: calc(-1 * clamp(14px, 3vw, 30px)); }

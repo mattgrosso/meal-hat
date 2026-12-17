@@ -26,8 +26,17 @@
         @finished="onFinished"
         @quit="onQuit"
       />
+      <GroceryView
+        v-else-if="screen === 'list'"
+        :hat="hat"
+        :list="data.list"
+        :catalog="data.catalog"
+        @dinner="pick('dinner')"
+        @changed="loadList"
+      />
       <TonightView
         v-else
+        @list="pick('list')"
         :hat="hat"
         :data="data"
         :loading="loading"
@@ -47,9 +56,12 @@
 // to the kitchen ready to make dinner and the tablet tells her what to make
 // ... She taps 'let's cook it'". See pick.js for what is offered and
 // CookView.vue for the cooking.
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import TonightView from './TonightView.vue';
+import GroceryView from './GroceryView.vue';
+import { wallScreen } from './groceries.js';
+import { dbGet } from './db.js';
 import CookView from './CookView.vue';
 import { ensureKitchenSession } from './session.js';
 import { loadTonight, todayString } from './data.js';
@@ -62,7 +74,7 @@ const problem = ref('');
 const hat = ref(null);
 const loading = ref(true);
 const view = ref('tonight');
-const data = reactive({ meals: {}, recipes: {}, log: {}, catalog: {}, timers: {}, fridgeKey: null, menu: null, menuWanted: 0, menuJob: null });
+const data = reactive({ meals: {}, recipes: {}, log: {}, catalog: {}, timers: {}, fridgeKey: null, menu: null, menuWanted: 0, menuJob: null, list: {} });
 const writing = ref(false); // a new menu is being written right now
 const onWall = ref(false); // the wall tablet's own account, as against a person on a phone
 const fromMealHat = ref(false); // this cook was started from Meal Hat's dinner page
@@ -75,6 +87,35 @@ const dinnerFor = (mealId) => menuDinner(data.menu, data.timers, mealId);
 // outlives a reload (the kiosk reloads itself), but not the day.
 const cooking = ref(null);
 let refreshTimer = null;
+let listTimer = null;
+
+// Which screen the wall shows (Matt, 2026-12-17): the grocery list all day,
+// dinner from 4:30 to 8:30 pm (groceries.js wallScreen). Either screen can
+// cross to the other; that choice holds for ten minutes, then the clock
+// takes over again. Off the wall (a person on a phone) it is always dinner,
+// unless the address asks for the list (`?screen=list`).
+const clockNow = ref(new Date());
+const override = ref(null); // { screen, until }
+const askedScreen = ref(null);
+const screen = computed(() => {
+  if (override.value && override.value.until > clockNow.value.getTime()) return override.value.screen;
+  if (askedScreen.value) return askedScreen.value;
+  return onWall.value ? wallScreen(clockNow.value) : 'dinner';
+});
+function pick (which) {
+  override.value = { screen: which, until: Date.now() + 10 * 60 * 1000 };
+  if (which === 'list') loadList();
+}
+async function loadList () {
+  if (!hat.value) return;
+  try {
+    const [list, catalog] = await Promise.all([dbGet(`${hat.value}/shopping-list`), dbGet(`${hat.value}/grocery-catalog`)]);
+    data.list = list || {};
+    if (catalog) data.catalog = catalog;
+  } catch (error) {
+    console.error('Could not read the grocery list', error);
+  }
+}
 
 function readCooking () {
   try {
@@ -146,6 +187,8 @@ async function connect () {
       if (!cooking.value && dinnerFor(asked)) { fromMealHat.value = true; startCooking({ mealId: asked, timeChoice: null }); }
     }
     onWall.value = session.wall;
+    if (route.query.screen === 'list' || route.query.screen === 'dinner') askedScreen.value = route.query.screen;
+    await loadList();
     state.value = 'ready';
   } catch (error) {
     state.value = 'error';
@@ -187,9 +230,16 @@ onMounted(() => {
   connect();
   // Fresh fridge and schedule through the day, and a new day's offer after midnight.
   refreshTimer = setInterval(() => { if (state.value === 'ready' && view.value === 'tonight') load(); }, 3 * 60 * 1000);
+  // The list changes from phones all day: read it every minute while it is up,
+  // and move the clock on so 4:30 brings dinner.
+  listTimer = setInterval(() => {
+    clockNow.value = new Date();
+    if (state.value === 'ready' && view.value !== 'cook' && screen.value === 'list') loadList();
+  }, 60 * 1000);
 });
 onBeforeUnmount(() => {
   document.body.classList.remove('kitchen-body');
   clearInterval(refreshTimer);
+  clearInterval(listTimer);
 });
 </script>
