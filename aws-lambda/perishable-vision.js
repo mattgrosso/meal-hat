@@ -93,6 +93,8 @@ const MODEL = 'claude-opus-5';
 const ALLOWED_ORIGINS = [
   'https://mealhat.com',
   'https://www.mealhat.com',
+  'https://suppergood.com',
+  'https://www.suppergood.com',
   // Vue CLI's dev server. 8087 is what the merge was driven against; 8080 is
   // the default. Perishable's Vite port (5173) is gone with perishable.
   'http://localhost:8087',
