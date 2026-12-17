@@ -1,7 +1,7 @@
 <template>
   <main class="tonight">
     <!-- On a phone (a person, not the wall): the way back to the rest of Meal Hat. -->
-    <a v-if="!onWall" href="/" class="tonight__home">&lsaquo; Meal Hat</a>
+    <a v-if="!onWall" href="/" class="tonight__home">&lsaquo; Suppergood</a>
     <header class="tonight__top">
       <p class="tonight__day">{{ dayLine }}</p>
       <p class="tonight__clock">{{ clock }}</p>
@@ -29,7 +29,7 @@
 
     <section v-else-if="!hasRecipes" class="tonight__block">
       <p class="tonight__eyebrow">Dinner tonight</p>
-      <p class="tonight__why">No menu yet. Do a fridge check in Meal Hat and one follows in a few minutes.</p>
+      <p class="tonight__why">No menu yet. Do a fridge check in Suppergood and one follows in a few minutes.</p>
     </section>
 
     <!-- First: how long does she have? Nothing is offered until she says. -->

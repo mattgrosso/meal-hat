@@ -1,6 +1,6 @@
 <template>
-  <nav class="shell-column" aria-label="Meal Hat">
-    <div class="shell-column__name">Meal Hat</div>
+  <nav class="shell-column" aria-label="Suppergood">
+    <div class="shell-column__name">Suppergood</div>
     <button
       v-for="band in bands"
       :key="band.id"

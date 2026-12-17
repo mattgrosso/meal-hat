@@ -110,7 +110,7 @@ export default {
       const code = await this.$store.dispatch('getHatJoinCode', this.hat);
       const url = `${window.location.origin}/#/meal-hats/${this.hat}${code ? `?code=${encodeURIComponent(code)}` : ''}`;
       if (navigator.share) {
-        try { await navigator.share({ title: 'Meal Hat', text: 'Join our household on Meal Hat', url }); } catch { /* they closed the sheet */ }
+        try { await navigator.share({ title: 'Suppergood', text: 'Join our household on Suppergood', url }); } catch { /* they closed the sheet */ }
       } else {
         try { await navigator.clipboard.writeText(url); this.inviteNote = 'Invite link copied. Send it to them.'; } catch { this.inviteNote = url; }
       }

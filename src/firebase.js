@@ -20,7 +20,9 @@ export const firebaseConfig = {
   // partitioning could strip it of its session state ("missing initial
   // state"). CloudFront proxies /__/auth/* to the Firebase handler, so the
   // flow is first-party; the OAuth client lists this domain's handler.
-  authDomain: "mealhat.com",
+  // Since the rename (2026-12-16) the app answers at suppergood.com too, and
+  // a sign-in must stay on the page's own site, so it follows the address.
+  authDomain: (typeof window !== 'undefined' && /(^|\.)suppergood\.com$/.test(window.location.hostname)) ? window.location.hostname.replace(/^www\./, '') : "mealhat.com",
   projectId: "meal-hat",
   storageBucket: "meal-hat.appspot.com",
   messagingSenderId: "871807065045",

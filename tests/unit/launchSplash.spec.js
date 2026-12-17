@@ -28,7 +28,7 @@ describe('launch splash', () => {
     const app = html.match(/<div id="app">([\s\S]*?)<\/div>\s*<\/body>/)[1];
     expect(app).toContain('class="launch-splash"');
     expect(app).toContain('src="/img/splash-icon.png"');
-    expect(app).toContain('Meal Hat');
+    expect(app).toContain('Suppergood');
     expect(existsSync(resolve(root, 'public/img/splash-icon.png'))).toBe(true);
   });
 

@@ -25,7 +25,7 @@ async function setupAuthenticatedPage (page) {
   await page.goto('/');
 
   // Wait for the app to load and verify we're not on login page
-  await page.waitForSelector('text=Meal Hat', { timeout: 15000 });
+  await page.waitForSelector('text=Suppergood', { timeout: 15000 });
 
   // Should be at home page, not login
   await expect(page).toHaveURL('/#/');

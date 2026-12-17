@@ -2,7 +2,7 @@
   <div class="likes-screen">
     <Header headerText="What we like"/>
     <div class="rv-body">
-      <p class="rv-lead">The dinners you make, as Meal Hat knows them. It reads these as taste and method, not as fixed recipes: it will swap in what the house has, and bring new ones in the same spirit.</p>
+      <p class="rv-lead">The dinners you make, as Suppergood knows them. It reads these as taste and method, not as fixed recipes: it will swap in what the house has, and bring new ones in the same spirit.</p>
       <router-link to="/add-meal" class="btn btn-primary w-100 mb-3" data-testid="likes-add">Add a dinner you like</router-link>
 
       <ul class="rv-dinners" data-testid="likes-list">

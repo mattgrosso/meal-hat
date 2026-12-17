@@ -1,5 +1,5 @@
 <template>
-  <nav class="tabbar" aria-label="Meal Hat">
+  <nav class="tabbar" aria-label="Suppergood">
     <router-link v-for="tab in tabs" :key="tab.to" :to="tab.to" class="tabbar__tab" :class="{ 'is-on': tab.on }" :aria-current="tab.on ? 'page' : null" :data-testid="`tab-${tab.id}`">
       <i class="bi" :class="tab.icon" aria-hidden="true"/>
       <span>{{ tab.label }}</span>

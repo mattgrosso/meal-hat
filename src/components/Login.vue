@@ -4,7 +4,7 @@
   <div class="login">
     <div class="login__inner">
       <img class="login__icon" src="/img/icons/apple-touch-icon-180x180.png" alt="" width="96" height="96">
-      <h1 class="login__name">Meal Hat</h1>
+      <h1 class="login__name">Suppergood</h1>
       <p class="login__line">Dinner worked out from what's in the house.</p>
       <button type="button" class="login__go" @click="login">
         <i class="bi bi-google" aria-hidden="true"/>

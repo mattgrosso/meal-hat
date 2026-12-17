@@ -14,8 +14,8 @@
 
       <!-- No house yet: nothing can be worked out until it is described. -->
       <section v-if="fridgeChecked && !fridgeKey" class="rv-card" data-testid="tonight-nohouse">
-        <h2 class="rv-title">Tell Meal Hat what's in the house</h2>
-        <p>Walk round the kitchen and read out what you have. Meal Hat works out what you can cook from it and what to buy.</p>
+        <h2 class="rv-title">Tell Suppergood what's in the house</h2>
+        <p>Walk round the kitchen and read out what you have. Suppergood works out what you can cook from it and what to buy.</p>
         <router-link to="/fridge" class="btn btn-primary">Open the kitchen</router-link>
       </section>
 

@@ -91,7 +91,7 @@ async function sweepHat (hat, now) {
   for (const [uid, person] of Object.entries(push)) {
     if (uid === 'state' || !person?.hello) continue;
     const only = person.subscriptions?.[person.hello] ? { [person.hello]: person.subscriptions[person.hello] } : null;
-    if (only) sent += await send(hat, uid, only, payloadFor({ kind: 'hello', title: 'Meal Hat', body: 'Notifications are on for this device.', path: '/', badge: 0 }));
+    if (only) sent += await send(hat, uid, only, payloadFor({ kind: 'hello', title: 'Suppergood', body: 'Notifications are on for this device.', path: '/', badge: 0 }));
     await db(`${hat}/push/${uid}/hello`, { method: 'DELETE' }).catch(() => {});
   }
   const anyone = ['cook', 'shop', 'check'].some((kind) => recipients(push, kind).length);

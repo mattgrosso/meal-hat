@@ -58,7 +58,7 @@ export async function subscribeThisDevice () {
   const support = pushSupport();
   if (!support.supported) {
     throw new Error(support.needsInstall
-      ? 'Add Meal Hat to your Home Screen first. An iPhone only allows notifications for apps on the Home Screen.'
+      ? 'Add Suppergood to your Home Screen first. An iPhone only allows notifications for apps on the Home Screen.'
       : 'This browser cannot receive notifications.');
   }
   if (shell) {
@@ -67,7 +67,7 @@ export async function subscribeThisDevice () {
     return { id: nativeSubscriptionId(device.token), record: { apns: device.token, sandbox: Boolean(device.sandbox), ua: navigator.userAgent, savedAt: Date.now() } };
   }
   const permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw new Error('Notifications are turned off for Meal Hat in this device\'s settings.');
+  if (permission !== 'granted') throw new Error('Notifications are turned off for Suppergood in this device\'s settings.');
   const registration = await navigator.serviceWorker.ready;
   const subscription = (await registration.pushManager.getSubscription()) ||
     (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) }));

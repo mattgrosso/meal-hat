@@ -1,7 +1,7 @@
 <template>
   <div class="native-signin">
     <p>{{ message }}</p>
-    <a v-if="back" class="btn btn-primary" :href="back">Back to Meal Hat</a>
+    <a v-if="back" class="btn btn-primary" :href="back">Back to Suppergood</a>
     <button v-else type="button" class="btn btn-primary" :disabled="busy" @click="signIn">Continue with Google</button>
   </div>
 </template>
@@ -33,7 +33,7 @@ function handoffAuth () {
 export default {
   name: 'NativeSignIn',
   data () {
-    return { message: 'Sign in with the Google account you use for Meal Hat.', busy: false, back: '' };
+    return { message: 'Sign in with the Google account you use for Suppergood.', busy: false, back: '' };
   },
   mounted () {
     handoffAuth();
@@ -45,12 +45,12 @@ export default {
         const result = await signInWithPopup(handoffAuth(), new GoogleAuthProvider());
         const credential = GoogleAuthProvider.credentialFromResult(result);
         if (!(await isOwner(result.user?.email))) {
-          this.message = 'This page is only for the Meal Hat iPhone app. Use mealhat.com to sign in.';
+          this.message = 'This page is only for the Suppergood iPhone app. Use suppergood.com to sign in.';
           return;
         }
         if (!credential?.idToken && !credential?.accessToken) throw new Error('Google sent nothing back');
         this.back = handBackUrl({ idToken: credential.idToken, accessToken: credential.accessToken });
-        this.message = 'Signed in. Going back to Meal Hat…';
+        this.message = 'Signed in. Going back to Suppergood…';
         window.location.href = this.back;
       } catch (error) {
         this.message = `Google sign-in didn't finish (${error?.code || error?.message || 'unknown'}). Try again.`;

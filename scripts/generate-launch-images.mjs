@@ -10,7 +10,7 @@
 //
 //   node scripts/generate-launch-images.mjs \
 //     --icon public/img/icons/android-chrome-512x512.png \
-//     --bg '#ffffff' --fg '#274C77' --name 'Meal Hat' \
+//     --bg '#ffffff' --fg '#274C77' --name 'Suppergood' \
 //     --out public/img/launch --href /img/launch
 //
 // Needs ImageMagick (`magick`, Homebrew) and macOS's San Francisco font, the
