@@ -2,6 +2,7 @@
 
 import { register } from 'register-service-worker'
 import store from './store'
+import { isBlockedRegistration } from './utils/blockedServiceWorker.js'
 
 // A deploy should reach an open app on its own, without anyone knowing to pull
 // down to refresh.
@@ -70,6 +71,12 @@ if (process.env.NODE_ENV === 'production') {
       console.log('No internet connection found. App is running in offline mode.')
     },
     error (error) {
+      // A browser that blocked the worker (a robot) is not a crash worth
+      // reporting; console.warn stays out of Sentry. See blockedServiceWorker.js.
+      if (isBlockedRegistration(error)) {
+        console.warn('Service worker registration was blocked:', error.message)
+        return
+      }
       console.error('Error during service worker registration:', error)
     }
   })
