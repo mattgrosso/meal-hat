@@ -81,15 +81,15 @@ test.describe('the shopping list, worked out on open', () => {
 
     await navigateDirectly(page, '/shopping-list');
     await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
-    await expect(page.locator('.planned-line')).toContainText('Worked out at', { timeout: 15000 });
+    await expect(page.locator('.shop-status')).toContainText('to buy', { timeout: 15000 });
 
-    const toBuy = await names(page, '.list-group[data-step="2"] > li .fw-bold');
+    const toBuy = await names(page, '.shop-item');
     expect(toBuy.some((t) => t.startsWith('Beef patties'))).toBe(true);
     expect(toBuy.some((t) => t.startsWith('Diet coke') && t.includes('running low'))).toBe(true);
     expect(toBuy.some((t) => t.startsWith('Ketchup'))).toBe(true);
     // The kitchen has the buns.
     expect(toBuy.some((t) => t.startsWith('Hamburger Buns'))).toBe(false);
-    await expect(page.locator('.cupboard-toggle')).toContainText('Already have (1)');
+    await expect(page.locator('summary', { hasText: 'Already in the house' })).toContainText('Already in the house (1)');
 
     // The stored list is clean: fixed ids, nothing stale, his row untouched.
     const stored = await (await request.get(`${DB}/${HAT}/shopping-list.json${NS}`, { headers: OWNER })).json();
@@ -99,15 +99,15 @@ test.describe('the shopping list, worked out on open', () => {
     await page.screenshot({ path: 'test-results/shopping-list-plan.png', fullPage: true });
 
     // At the store: tick the beef, then open the list again.
-    const beef = page.locator('.list-group[data-step="2"] > li').filter({ hasText: 'Beef patties' });
-    await beef.locator('button[title="Got it"]').click();
+    const beef = page.locator('.shop-item').filter({ hasText: 'Beef patties' });
+    await beef.locator('.shop-item__tick').click();
     await page.waitForTimeout(500);
     await page.reload();
-    await expect(page.locator('.planned-line')).toContainText('Worked out at', { timeout: 15000 });
+    await expect(page.locator('.shop-status')).toContainText('to buy', { timeout: 15000 });
 
-    const after = await names(page, '.list-group[data-step="2"] > li .fw-bold');
+    const after = await names(page, '.shop-item');
     expect(after.some((t) => t.startsWith('Beef patties'))).toBe(false);
-    await expect(page.locator('.purchased-toggle')).toContainText('Bought (1)');
+    await expect(page.locator('summary', { hasText: 'In the cart' })).toContainText('In the cart (1)');
     const again = await (await request.get(`${DB}/${HAT}/shopping-list.json${NS}`, { headers: OWNER })).json();
     expect(again['meal-beef'].purchased).toBe(true);
 
@@ -140,9 +140,9 @@ test.describe('the shopping list, worked out on open', () => {
 
     await navigateDirectly(page, '/shopping-list');
     await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
-    await expect(page.locator('.planned-line')).toContainText('Worked out at', { timeout: 15000 });
+    await expect(page.locator('.shop-status')).toContainText('to buy', { timeout: 15000 });
 
-    const box = page.locator('.regular-suggestions');
+    const box = page.locator('.shop-regulars');
     await expect(box).toContainText('Maybe add these?');
     await expect(box.locator('li')).toHaveCount(2);
     await expect(box.locator('li').first()).toContainText('Lime seltzer');
@@ -173,8 +173,8 @@ test.describe('the shopping list, worked out on open', () => {
 
     // Open it again: still one seltzer row, and the box stays empty.
     await page.reload();
-    await expect(page.locator('.planned-line')).toContainText('Worked out at', { timeout: 15000 });
-    await expect(page.locator('.regular-suggestions')).toHaveCount(0);
+    await expect(page.locator('.shop-status')).toContainText('to buy', { timeout: 15000 });
+    await expect(page.locator('.shop-regulars')).toHaveCount(0);
     const list = await (await request.get(`${DB}/${HAT}/shopping-list.json${NS}`, { headers: OWNER })).json();
     expect(Object.values(list).filter((row) => row.groceryId === 'seltzer')).toHaveLength(1);
 
@@ -212,13 +212,13 @@ test.describe('the shopping list, worked out on open', () => {
 
     await navigateDirectly(page, '/shopping-list');
     await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
-    await expect(page.locator('.planned-line')).toContainText('Worked out at', { timeout: 15000 });
+    await expect(page.locator('.shop-status')).toContainText('to buy', { timeout: 15000 });
 
-    const mozz = page.locator('.list-group[data-step="2"] > li').filter({ hasText: 'Mozzarella' });
+    const mozz = page.locator('.shop-item').filter({ hasText: 'Mozzarella' });
     await expect(mozz).toContainText('1 more package');
     await expect(mozz).toContainText('you have 2 packages (4 cups), meals need 5 cups');
     // The amount on the right is the shortfall, not the meals' whole 5 cups.
-    await expect(mozz.locator('.justify-content-between').first().locator(':scope > span').last()).toHaveText('1 more package');
+    await expect(mozz.locator('.shop-item__amount')).toHaveText('1 more package');
 
     await mozz.screenshot({ path: 'test-results/shopping-list-partly.png' });
     const fits = await mozz.evaluate((li) => [li, ...li.querySelectorAll('*')]

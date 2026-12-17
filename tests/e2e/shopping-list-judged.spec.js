@@ -76,7 +76,7 @@ test('the reader\'s verdicts decide the list, once', async ({ page, request }) =
 
   await navigateDirectly(page, '/shopping-list');
   await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
-  await expect(page.locator('.planned-line')).toContainText('Checked against the kitchen by Claude', { timeout: 30000 });
+  await expect(page.locator('.shop-status')).toContainText('checked against the house', { timeout: 30000 });
 
   // What it was asked: the rows, the meal, and both cards.
   expect(asked).toHaveLength(1);
@@ -86,12 +86,12 @@ test('the reader\'s verdicts decide the list, once', async ({ page, request }) =
   expect(asked[0].pantry.inventory.map((card) => card.title).sort()).toEqual(['Hamburger Buns', 'Heinz Tomato Ketchup']);
 
   // The buns are back on the list with the reader's sum; the ketchup is off it.
-  const buns = page.locator('.list-group[data-step="2"] > li').filter({ hasText: 'Hamburger Buns' });
+  const buns = page.locator('.shop-item').filter({ hasText: 'Hamburger Buns' });
   await expect(buns).toContainText('Hamburgers need 8 buns; your bag goes off before then.');
   await expect(buns).toContainText('1 more bag');
-  await expect(page.locator('.list-group[data-step="2"] > li').filter({ hasText: 'Ketchup' })).toHaveCount(0);
-  await page.locator('.cupboard-toggle').click();
-  await expect(page.locator('.cupboard-item').filter({ hasText: 'Ketchup' })).toContainText('The Heinz in the fridge is your ketchup.');
+  await expect(page.locator('.shop-item').filter({ hasText: 'Ketchup' })).toHaveCount(0);
+  await page.locator('summary', { hasText: 'Already in the house' }).click();
+  await expect(page.locator('.shop-more li').filter({ hasText: 'Ketchup' })).toContainText('The Heinz in the fridge is your ketchup.');
 
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
   expect(fits, 'the list fits a 402px phone').toBe(true);
@@ -103,9 +103,9 @@ test('the reader\'s verdicts decide the list, once', async ({ page, request }) =
   expect(stored.rows.mine.verdict).toBe('have');
 
   // Ticking a row off is not a reason to ask again.
-  const beef = page.locator('.list-group[data-step="2"] > li').filter({ hasText: 'Beef patties' });
-  await beef.locator('button[title="Got it"]').click();
+  const beef = page.locator('.shop-item').filter({ hasText: 'Beef patties' });
+  await beef.locator('.shop-item__tick').click();
   await page.waitForTimeout(6000);
   expect(asked).toHaveLength(1);
-  await expect(page.locator('.planned-line')).toContainText('Checked against the kitchen by Claude');
+  await expect(page.locator('.shop-status')).toContainText('checked against the house');
 });

@@ -1,374 +1,155 @@
 <template>
   <div class="shopping-list">
-    <Header headerText="Shopping List"/>
-    <div class="shopping-list-body p-3">
-      <div class="row">
-        <div class="col-12">
-          <!-- Quick Add Section -->
-          <div class="my-3" data-step="1">
-            <div class="input-group mb-2">
-              <input
-                type="text"
-                class="form-control"
-                placeholder="Add item to shopping list..."
-                v-model="quickAddInput"
-                @keyup.enter="handleQuickAdd"
-                @input="updateSuggestions"
-                ref="quickAddInput"
-              >
-              <button
-                class="btn btn-primary"
-                :disabled="!quickAddInput.trim()"
-                @click="handleQuickAdd"
-              >
-                Add
-              </button>
-            </div>
-
-            <!-- Suggestions Dropdown -->
-            <div v-if="showSuggestions && filteredSuggestions.length" class="suggestions-dropdown">
-              <div
-                v-for="suggestion in filteredSuggestions"
-                :key="suggestion.id"
-                class="suggestion-item"
-                @click="selectSuggestion(suggestion)"
-              >
-                <span class="suggestion-name">{{ suggestion.name }}</span>
-                <span class="suggestion-details">{{ suggestion.quantity }} {{ suggestion.units }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Worked out fresh on every open (shoppingPlan.js) — from the
-               schedule, the kitchen snapshot and the regulars. Safe to repeat:
-               ticks and hand-added rows are never touched. -->
-          <p class="planned-line small text-muted mb-2">
-            <template v-if="planning">Working out the list…</template>
-            <template v-else-if="plannedAtLabel">Worked out at {{ plannedAtLabel }} from the menu and the kitchen ·
-              <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="planList">Refresh</button>
-            </template>
-            <!-- The reader's check of the list against the fridge
-                 (store/listJudgement.js). Until it lands the rows are judged
-                 by the old rules, so nothing waits on it. -->
-            <span v-if="!planning && judgingList" class="d-block">Checking it against the kitchen…</span>
-            <span v-else-if="!planning && judgementCurrent" class="d-block">Checked against the kitchen by Claude at {{ judgedAtLabel }}</span>
-          </p>
-
-          <!-- Maybe add these? Foods that look like regulars but are not
-               staples yet (regularSuggestions.js). Worked out on read and
-               written only when he answers: Yes makes it a staple and puts it
-               on this list, No hides it for about two months. -->
-          <div v-if="regularSuggestions.length" class="regular-suggestions my-3" data-step="6">
-            <p class="regular-suggestions-title mb-1">Maybe add these?</p>
-            <p class="small text-muted mb-2">Yes adds it to this list and keeps it coming back when you're due.</p>
-            <ul class="list-group">
-              <li class="list-group-item d-flex justify-content-between align-items-center gap-2" v-for="suggestion in regularSuggestions" :key="suggestion.groceryId">
-                <span class="regular-suggestion-text">
-                  {{ suggestion.name }}
-                  <span class="staple-due-note">{{ suggestionReason(suggestion) }}</span>
-                </span>
-                <span class="d-flex gap-1 flex-shrink-0">
-                  <button class="btn btn-sm btn-success" :aria-label="`Yes, add ${suggestion.name}`" @click="answerSuggestion(suggestion, true)">Yes</button>
-                  <button class="btn btn-sm btn-outline-secondary" :aria-label="`No, not ${suggestion.name}`" @click="answerSuggestion(suggestion, false)">No</button>
-                </span>
-              </li>
-            </ul>
-          </div>
-
-          <!-- Sort Toggle -->
-          <div v-if="sortedShoppingList.length" class="d-flex gap-2 mb-3">
-            <button
-              class="btn btn-sm"
-              :class="sortMode === 'aisle' ? 'btn-primary' : 'btn-outline-secondary'"
-              @click="sortMode = 'aisle'"
-            >Sort by Aisle</button>
-            <button
-              class="btn btn-sm"
-              :class="sortMode === 'location' ? 'btn-primary' : 'btn-outline-secondary'"
-              @click="sortMode = 'location'"
-            >Sort by Home Location</button>
-          </div>
-
-          <!-- Shopping List -->
-          <div v-if="sortedShoppingList.length">
-            <h3>Your Shopping List</h3>
-            <ul class="list-group my-3" data-step="2">
-              <li class="list-group-item" v-for="ingredient in sortedShoppingList" :key="ingredient.id">
-                <!-- First line: Item name and quantity -->
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                  <span class="fw-bold">
-                    {{ ingredient.groceryItem ? ingredient.groceryItem.name : ingredient.name }}
-                    <button
-                      type="button"
-                      class="edit-grocery"
-                      title="Edit this ingredient"
-                      aria-label="Edit this ingredient"
-                      @click="openGroceryEditor(ingredient)"
-                    ><i class="bi bi-pencil"></i></button>
-                    <!-- What to get, when the name alone isn't enough. -->
-                    <span v-if="ingredient.groceryItem && ingredient.groceryItem.note" class="item-note">
-                      {{ ingredient.groceryItem.note }}
-                    </span>
-                    <!-- A staple that came back says why, rather than just
-                         reappearing without explanation. -->
-                    <!-- Added by a talk-through because it is about to run
-                         out — says how fast it goes, so a bad guess shows. -->
-                    <span v-if="ingredient.runningLow" class="staple-due-note">
-                      {{ runningLowNote(ingredient.runningLow) }}
-                    </span>
-                    <!-- The reader's sum: what the meals need, what is here. -->
-                    <span v-else-if="ingredient.judged && ingredient.judged.why" class="staple-due-note">
-                      {{ ingredient.judged.why }}
-                    </span>
-                    <span v-else-if="ingredient.stapleDue" class="staple-due-note">
-                      {{ ingredient.daysSincePurchase === null || ingredient.daysSincePurchase === undefined
-                        ? 'staple — not bought yet'
-                        : `staple — last bought ${ingredient.daysSincePurchase} days ago` }}
-                    </span>
-                    <!-- Partly covered. The row stays, because a meal short of
-                         an ingredient is the failure this whole area exists to
-                         avoid — but saying what is already here stops it
-                         reading as "buy the whole amount again". -->
-                    <span v-else-if="ingredient.partlyOnHand" class="staple-due-note">
-                      {{ partlyText(ingredient).note }}
-                    </span>
-                  </span>
-                  <!-- Partly covered: the amount still to buy, not the whole
-                       of what the meals need — the note carries the sum. -->
-                  <span v-if="ingredient.judged && judgedBuy(ingredient)" class="text-nowrap ms-2">{{ judgedBuy(ingredient) }}</span>
-                  <span v-else-if="ingredient.partlyOnHand && partlyText(ingredient).amount" class="text-nowrap ms-2">{{ partlyText(ingredient).amount }}</span>
-                  <span v-else>{{ ingredient.quantity }} {{ pluralizedUnits(ingredient) }}</span>
-                </div>
-                <!-- Second line: Aisle input and location selector -->
-                <div class="d-flex align-items-center gap-2 mb-2">
-                  <label class="form-label me-1 mb-0 small text-muted">Aisle:</label>
-                  <div class="input-group input-group-sm aisle-input-group" style="width: 120px;" :data-step="ingredient === sortedShoppingList[0] ? '3' : undefined">
-                    <input type="number" class="form-control aisle-input" :value="ingredient.aisle" @focus="showAisleButton(ingredient)" @blur="handleAisleBlur" @input="updateAisleValue" placeholder="##">
-                    <button v-if="activeAisleInputs[ingredient.id]" class="btn btn-outline-secondary btn-sm" type="button" @click="updateGroceryItemAisle(ingredient)"><i class="bi bi-arrow-right"></i></button>
-                  </div>
-                  <label class="form-label ms-2 me-1 mb-0 small text-muted">Location:</label>
-                  <select
-                    class="form-select form-select-sm location-select"
-                    :value="ingredient.location || ''"
-                    @change="updateItemLocation(ingredient, $event.target.value)"
-                  >
-                    <option value="">—</option>
-                    <option value="upstairs">Upstairs</option>
-                    <option value="downstairs">Downstairs</option>
-                  </select>
-                </div>
-                <!-- Third line: +/- buttons -->
-                <!-- Staple sits HERE rather than on the aisle/location line.
-                     On a 402px phone that line was already using its full width:
-                     adding a 52px control overflowed the row by 15px and
-                     squeezed the aisle input from 72px down to 18px, which is
-                     what "ruined the layout" meant. This line has three 40px
-                     buttons and room to spare. -->
-                <div class="d-flex justify-content-between align-items-center gap-2" :data-step="ingredient === sortedShoppingList[0] ? '4' : undefined">
-                  <label class="staple-toggle" :title="stapleTitle(ingredient)">
-                    <input type="checkbox" :checked="isStaple(ingredient)" @change="toggleStaple(ingredient, $event.target.checked)">
-                    <span>Staple</span>
-                  </label>
-                  <span class="d-flex gap-2">
-                  <button class="btn btn-sm btn-primary" @click="increaseShoppingListQuantity(ingredient)" style="width: 40px;">+1</button>
-                  <button class="btn btn-sm btn-secondary" @click="decreaseShoppingListQuantity(ingredient)" style="width: 40px;">-1</button>
-                  <!-- Marks it bought rather than deleting it. Same gesture and
-                       the same immediate result — it leaves the list — but it is
-                       now recorded, so a regeneration cannot bring it back. -->
-                  <button class="btn btn-sm btn-success" title="Got it" aria-label="Got it" @click="markPurchased(ingredient)" style="width: 40px;"><i class="bi bi-check-lg" style="font-size: 1.2em;"></i></button>
-                  </span>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          <!-- Already here: food the fridge holds enough of, plus staples
-               bought recently enough that you should still have them. NOT
-               hidden and NOT deleted — the rows are intact, and each one can be
-               pulled onto the list in a tap. Staples also return on their own
-               once past their interval. -->
-          <div v-if="cupboardItems.length" class="cupboard-section my-3" data-step="5">
-            <button type="button" class="cupboard-toggle" @click="showCupboard = !showCupboard">
-              <i :class="showCupboard ? 'bi bi-chevron-down' : 'bi bi-chevron-right'"></i>
-              Already have ({{ cupboardItems.length }})
-            </button>
-
-            <ul v-if="showCupboard" class="list-group my-2">
-              <li class="list-group-item d-flex justify-content-between align-items-center cupboard-item" v-for="ingredient in cupboardItems" :key="ingredient.id">
-                <span>
-                  {{ ingredient.groceryItem ? ingredient.groceryItem.name : ingredient.name }}
-                  <!-- Which reason is keeping this off the list. "The fridge
-                       has one" is evidence; "you bought one recently" is a
-                       guess from a date. Saying which lets a wrong call be
-                       spotted rather than silently trusted. -->
-                  <span class="cupboard-meta">
-                    {{ cupboardReason(ingredient) }}
-                  </span>
-                </span>
-                <button class="btn btn-sm btn-outline-secondary" title="Add to the list anyway" aria-label="Add to the list anyway" @click="needStapleNow(ingredient)">
-                  Need it
-                </button>
-              </li>
-            </ul>
-          </div>
-
-          <!-- Bought. Collapsed by default: this is a record, not a worklist.
-               Meal-sourced rows clear themselves once their meal is in the past,
-               because regeneration stops deriving them. -->
-          <div v-if="purchasedItems.length" class="purchased-section my-3" :data-step="cupboardItems.length ? null : '5'">
-            <button type="button" class="purchased-toggle" @click="showPurchased = !showPurchased">
-              <i :class="showPurchased ? 'bi bi-chevron-down' : 'bi bi-chevron-right'"></i>
-              Bought ({{ purchasedItems.length }})
-            </button>
-
-            <ul v-if="showPurchased" class="list-group my-2">
-              <li class="list-group-item d-flex justify-content-between align-items-center purchased-item" v-for="ingredient in purchasedItems" :key="ingredient.id">
-                <span>{{ ingredient.groceryItem ? ingredient.groceryItem.name : ingredient.name }}</span>
-                <span class="d-flex align-items-center gap-2">
-                  <span class="small">{{ ingredient.quantity }} {{ pluralizedUnits(ingredient) }}</span>
-                  <button class="btn btn-sm btn-outline-secondary" title="Put it back" aria-label="Put it back" @click="unmarkPurchased(ingredient)">
-                    <i class="bi bi-arrow-counterclockwise"></i>
-                  </button>
-                </span>
-              </li>
-            </ul>
-          </div>
-
-          <!-- Empty State. Conditions spelled out rather than chained with
-               v-else: the bought section sits between this and the list, so an
-               v-else would attach to the wrong sibling. -->
-          <div v-if="!sortedShoppingList.length && !purchasedItems.length" class="text-center py-4 text-muted">
-            <i class="bi bi-cart3" style="font-size: 3rem; opacity: 0.5;"></i>
-            <p class="mt-2">Start typing to add items to your shopping list</p>
-          </div>
-        </div>
+    <Header headerText="Shopping"/>
+    <div class="rv-body">
+      <!-- Add something: a food the household already buys, or a new one. -->
+      <div class="shop-add" ref="quickAddInput">
+        <input
+          v-model="quickAddInput"
+          class="shop-add__input"
+          type="text"
+          placeholder="Add something"
+          aria-label="Add something to the list"
+          autocomplete="off"
+          enterkeyhint="done"
+          @keyup.enter="handleQuickAdd"
+          @input="updateSuggestions"
+        >
+        <button type="button" class="shop-add__go" :disabled="!quickAddInput.trim()" @click="handleQuickAdd">Add</button>
+        <ul v-if="showSuggestions && filteredSuggestions.length" class="shop-suggest">
+          <li v-for="suggestion in filteredSuggestions" :key="suggestion.id">
+            <button type="button" @click="selectSuggestion(suggestion)">{{ suggestion.name }}</button>
+          </li>
+        </ul>
       </div>
+
+      <p class="shop-status rv-muted">
+        <template v-if="planning">Working out the list…</template>
+        <template v-else>
+          <strong class="shop-status__count">{{ sortedShoppingList.length }} to buy</strong>
+          <span v-if="judgingList"> · checking it against the house…</span>
+          <span v-else-if="judgementCurrent"> · checked against the house at {{ judgedAtLabel }}</span>
+        </template>
+      </p>
+
+      <!-- Regulars it noticed you keep buying (regularSuggestions.js). -->
+      <section v-if="regularSuggestions.length" class="shop-regulars">
+        <h2 class="rv-label">Maybe add these?</h2>
+        <ul class="rv-plain">
+          <li v-for="suggestion in regularSuggestions" :key="suggestion.groceryId">
+            <span>{{ suggestion.name }} <span class="rv-muted shop-why">{{ suggestionReason(suggestion) }}</span></span>
+            <span class="shop-regulars__answer">
+              <button type="button" class="rv-pill" :aria-label="`Yes, add ${suggestion.name}`" @click="answerSuggestion(suggestion, true)">Yes</button>
+              <button type="button" class="rv-pill rv-pill--quiet" :aria-label="`No, not ${suggestion.name}`" @click="answerSuggestion(suggestion, false)">No</button>
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- The list, aisle by aisle. A tap on the circle and it's in the cart. -->
+      <section v-for="group in aisleGroups" :key="group.label" class="shop-group">
+        <h2 class="rv-label">{{ group.label }}</h2>
+        <ul class="shop-items">
+          <li v-for="ingredient in group.items" :key="ingredient.id" class="shop-item">
+            <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
+            <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
+              <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
+              <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
+            </button>
+            <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <div v-if="!sortedShoppingList.length && !planning" class="rv-empty shop-empty">
+        <i class="bi bi-cart-check" aria-hidden="true"/>
+        <p>Nothing to buy. The menu adds what it needs after each fridge check.</p>
+      </div>
+
+      <!-- Food the house already holds enough of: kept, a tap from the list. -->
+      <details v-if="cupboardItems.length" class="rv-more shop-more">
+        <summary>Already in the house ({{ cupboardItems.length }})</summary>
+        <ul class="rv-plain">
+          <li v-for="ingredient in cupboardItems" :key="ingredient.id">
+            <span>{{ nameOf(ingredient) }} <span class="rv-muted shop-why">{{ cupboardReason(ingredient) }}</span></span>
+            <button type="button" class="rv-pill rv-pill--quiet" @click="needStapleNow(ingredient)">Need it</button>
+          </li>
+        </ul>
+      </details>
+
+      <details v-if="purchasedItems.length" class="rv-more shop-more">
+        <summary>In the cart ({{ purchasedItems.length }})</summary>
+        <ul class="rv-plain">
+          <li v-for="ingredient in purchasedItems" :key="ingredient.id" class="shop-bought">
+            <span>{{ nameOf(ingredient) }}</span>
+            <button type="button" class="rv-pill rv-pill--quiet" :aria-label="`Put ${nameOf(ingredient)} back`" @click="unmarkPurchased(ingredient)"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"/></button>
+          </li>
+        </ul>
+      </details>
+
+      <p class="rv-foot"><button type="button" class="rv-link" :disabled="planning" @click="planList">Work the list out again</button></p>
     </div>
 
-    <!-- Edit the GROCERY, not this week's row. Everything here lives on the
-         catalog entry, so a rename shows up in every meal that uses it — meals
-         reference the grocery by id, never by name. -->
+    <!-- A food on the list: how many this trip, and the food itself (a rename
+         shows everywhere it is used; meals point at the food by id). -->
     <AppModal
       v-if="editingGrocery"
       :showModal="Boolean(editingGrocery)"
-      title="Edit ingredient"
+      :title="editingGrocery.name"
       primaryButtonText="Save"
       secondaryButtonText="Cancel"
       :closeModalCallback="closeGroceryEditor"
       :primaryButtonCallback="saveGrocery"
       :secondaryButtonCallback="closeGroceryEditor"
     >
-      <div class="row g-2 text-start">
-        <div class="col-12">
-          <label class="form-label">Name</label>
-          <input type="text" class="form-control" v-model="editForm.name">
-          <p v-if="nameClash" class="edit-warning">
-            "{{ editForm.name }}" is already another ingredient. Two entries with the same
-            name will both keep appearing — merge them instead if that isn't what you want.
-          </p>
+      <div class="shop-edit text-start">
+        <div v-if="editingRow" class="shop-edit__qty">
+          <span>How many this trip</span>
+          <span class="shop-edit__stepper">
+            <button type="button" class="rv-pill rv-pill--quiet" aria-label="One fewer" @click="decreaseShoppingListQuantity(liveRow || editingRow)"><i class="bi bi-dash-lg" aria-hidden="true"/></button>
+            <strong>{{ liveRow ? liveRow.quantity : editingRow.quantity }}</strong>
+            <button type="button" class="rv-pill rv-pill--quiet" aria-label="One more" @click="increaseShoppingListQuantity(liveRow || editingRow)"><i class="bi bi-plus-lg" aria-hidden="true"/></button>
+          </span>
         </div>
-        <div class="col-12">
-          <label class="form-label">Note for the shop</label>
-          <input type="text" class="form-control" v-model="editForm.note" placeholder="e.g. not black cherry">
-        </div>
-        <div class="col-6">
-          <label class="form-label">Default units</label>
-          <input type="text" class="form-control" v-model="editForm.defaultUnits" placeholder="cups, lbs…">
-        </div>
-        <div class="col-6">
-          <label class="form-label">Default aisle</label>
-          <input type="number" step="0.1" class="form-control" v-model="editForm.defaultAisle">
-        </div>
-        <div class="col-12">
-          <label class="form-label">Default home location</label>
-          <select class="form-select" v-model="editForm.defaultLocation">
-            <option :value="null">—</option>
-            <option value="upstairs">Upstairs</option>
-            <option value="downstairs">Downstairs</option>
-          </select>
-        </div>
-        <div class="col-12">
-          <label class="staple-toggle">
-            <input type="checkbox" v-model="editForm.staple">
-            <span>Something you always have (a staple)</span>
+        <label class="shop-edit__field">Name
+          <input v-model="editForm.name" type="text" class="form-control">
+        </label>
+        <p v-if="nameClash" class="edit-warning">"{{ editForm.name }}" is already another food. Two with one name both keep appearing.</p>
+        <label class="shop-edit__field">Note for the shop
+          <input v-model="editForm.note" type="text" class="form-control" placeholder="e.g. not black cherry">
+        </label>
+        <div class="shop-edit__pair">
+          <label class="shop-edit__field">Aisle
+            <input v-model="editForm.defaultAisle" type="number" step="0.1" class="form-control">
+          </label>
+          <label class="shop-edit__field">Units
+            <input v-model="editForm.defaultUnits" type="text" class="form-control" placeholder="cups, lbs…">
           </label>
         </div>
-        <!-- The per-item interval has existed in the data since staples shipped
-             but had no way to set it. Salt and flour plainly want different
-             numbers from the 60-day default. -->
-        <div v-if="editForm.staple" class="col-12">
-          <label class="form-label">Put it back on the list after</label>
-          <div class="input-group">
-            <input type="number" min="1" class="form-control" v-model="editForm.stapleIntervalDays" :placeholder="String(defaultStapleInterval)">
-            <span class="input-group-text">days</span>
-          </div>
-          <p class="edit-hint">Leave blank for the default of {{ defaultStapleInterval }} days.</p>
-        </div>
-
-        <!-- How much of this food comes in one package.
-             This is the bridge between a recipe and the fridge. Meal quantities
-             are recorded in whatever unit suits the recipe — 28 for a can of
-             tomato sauce, meaning 28 OUNCES — while the fridge holds physical
-             packages. One number per food reconciles them, and without it
-             checking a meal off has to assume a whole package. -->
-        <div class="col-12">
-          <label class="form-label">One package contains</label>
-          <div class="input-group">
-            <input type="number" min="0" step="any" class="form-control" v-model="editForm.packageSize" placeholder="1">
-            <span class="input-group-text">{{ editForm.defaultUnits || 'units' }}</span>
-          </div>
-          <p class="edit-hint">
-            What one package holds, in the units your recipes use for it. A
-            28&nbsp;oz can of tomato sauce is 28. A box of orzo you use one of
-            is 1.
-          </p>
-        </div>
+        <label class="shop-edit__field">One package holds
+          <span class="shop-edit__inline">
+            <input v-model="editForm.packageSize" type="number" min="0" step="any" class="form-control" placeholder="1">
+            <span class="rv-muted">{{ editForm.defaultUnits || 'units' }}</span>
+          </span>
+        </label>
+        <label class="shop-edit__check">
+          <input v-model="editForm.staple" type="checkbox">
+          <span>A regular: put it back on the list when it's due</span>
+        </label>
+        <label v-if="editForm.staple" class="shop-edit__field">Due again after
+          <span class="shop-edit__inline">
+            <input v-model="editForm.stapleIntervalDays" type="number" min="1" class="form-control" :placeholder="String(defaultStapleInterval)">
+            <span class="rv-muted">days</span>
+          </span>
+        </label>
       </div>
     </AppModal>
-
-    <!-- Quick Details Modal -->
-    <div class="modal fade" id="quickDetailsModal" tabindex="-1">
-      <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">Add "{{ pendingItemName }}"</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-          </div>
-          <div class="modal-body">
-            <div class="row g-2">
-              <div class="col-6">
-                <label class="form-label">Quantity</label>
-                <input type="number" class="form-control" v-model="pendingQuantity" min="1">
-              </div>
-              <div class="col-6">
-                <label class="form-label">Units</label>
-                <input type="text" class="form-control" v-model="pendingUnits" placeholder="lbs, cans, etc.">
-              </div>
-              <div class="col-12">
-                <label class="form-label">Aisle (optional)</label>
-                <input type="number" class="form-control" v-model="pendingAisle" placeholder="Aisle number">
-              </div>
-            </div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-            <button type="button" class="btn btn-primary" @click="confirmAddItem">Add to List</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <span class="start-tour-button" @click="this.startTour()">
-      <i class="bi bi-question-circle"/>
-    </span>
   </div>
 </template>
 
 <script>
 import pluralize from 'pluralize';
 import { v4 as uuidv4 } from 'uuid';
-import { Modal } from 'bootstrap';
-// Shepherd is loaded ON DEMAND, inside startTour().
 //
 // It was a static import here and in five other components, so the tour library
 // and its stylesheet were downloaded by every visit — to power a "?" button most
@@ -408,27 +189,14 @@ export default {
       pendingUnits: '',
       pendingAisle: null,
 
-      // Track which aisle inputs are being used
-      activeAisleInputs: {},
-
       // Track if user is actively interacting with the shopping list
       userInteracting: false,
-
-      // Temporarily store aisle value while editing
-      tempAisleValue: undefined,
-
-      // Sort mode: 'aisle' or 'location'
-      sortMode: 'aisle',
-
-      // The bought list is a record you occasionally need, not part of shopping.
-      showPurchased: false,
-
-      // Same for the cupboard: a reassurance, not a worklist.
-      showCupboard: false,
 
       // The grocery being edited (a catalog entry), and a working copy so
       // Cancel really cancels.
       editingGrocery: null,
+      // The list row the editor was opened from (its quantity is edited there).
+      editingRow: null,
       editForm: {},
 
       // True while the list is being worked out (see planList).
@@ -623,20 +391,25 @@ export default {
       });
     },
 
-    sortedShoppingList () {
-      const items = [...this.stapleSplit.list];
-      if (this.sortMode === 'location') {
-        const order = { upstairs: 0, downstairs: 1 };
-        return items.sort((a, b) => {
-          const aHas = a.location in order;
-          const bHas = b.location in order;
-          if (!aHas && !bHas) return 0;
-          if (!aHas) return -1;
-          if (!bHas) return 1;
-          return order[a.location] - order[b.location];
-        });
+    // The row being edited, as the database has it now.
+    liveRow () {
+      return this.editingRow ? (this.$store.state.shoppingList || {})[this.editingRow.id] || null : null;
+    },
+
+    // The list in aisle order, one section per aisle; no aisle yet comes last.
+    aisleGroups () {
+      const groups = new Map();
+      for (const item of this.sortedShoppingList) {
+        const aisle = Number(item.aisle) || 0;
+        const label = aisle ? `Aisle ${aisle}` : 'Anywhere in the store';
+        if (!groups.has(label)) groups.set(label, { label, aisle: aisle || Infinity, items: [] });
+        groups.get(label).items.push(item);
       }
-      return items.sort((a, b) => {
+      return [...groups.values()].sort((a, b) => a.aisle - b.aisle);
+    },
+
+    sortedShoppingList () {
+      return [...this.stapleSplit.list].sort((a, b) => {
         if (!a.aisle && b.aisle) return 1;
         if (a.aisle && !b.aisle) return -1;
         if (!a.aisle && !b.aisle) return 0;
@@ -735,21 +508,15 @@ export default {
       this.showSuggestions = false;
     },
 
-    // Show modal for new item details
+    // A food the household has never bought: it joins the catalog and the
+    // list at once (one of it, no aisle yet). Its details are a tap away on
+    // the row, for whoever cares about aisles.
     showNewItemModal (itemName) {
       this.pendingItemName = itemName;
       this.pendingQuantity = 1;
       this.pendingUnits = '';
       this.pendingAisle = null;
-
-      // Use Bootstrap's Modal API directly. Relying on a global window.bootstrap
-      // (which our ESM build never sets) forced a manual show that Bootstrap's own
-      // data-bs-dismiss handler then couldn't close, leaving the modal stuck on top
-      // of the page and the whole screen unresponsive.
-      this.$nextTick(() => {
-        const modalEl = document.getElementById('quickDetailsModal');
-        Modal.getOrCreateInstance(modalEl).show();
-      });
+      this.confirmAddItem();
     },
 
     // Confirm adding new item from modal
@@ -786,9 +553,7 @@ export default {
       // Add to shopping list
       this.addToShoppingList(newItem);
 
-      // Close modal and clear inputs
-      const modalEl = document.getElementById('quickDetailsModal');
-      Modal.getOrCreateInstance(modalEl).hide();
+      // Clear the box
       this.quickAddInput = '';
       this.showSuggestions = false;
     },
@@ -896,9 +661,30 @@ export default {
     },
 
     // Remove item entirely from shopping list
+    nameOf (item) {
+      return item.groceryItem ? item.groceryItem.name : (item.name || 'Something');
+    },
+    // Why it is on the list, in a few words. A row the menu put there carries
+    // "amount: why" (store/menu.js buyListWrites).
+    whyOf (item) {
+      if (item.runningLow) return runningLowNote(item.runningLow);
+      if (item.judged && item.judged.why) return item.judged.why;
+      if (item.fromMenu) return item.fromMenu.includes(':') ? item.fromMenu.slice(item.fromMenu.indexOf(':') + 1).trim() : item.fromMenu;
+      if (item.stapleDue) return item.daysSincePurchase === null || item.daysSincePurchase === undefined ? 'a regular, not bought yet' : `a regular, last bought ${item.daysSincePurchase} days ago`;
+      if (item.partlyOnHand) return this.partlyText(item).note;
+      return item.groceryItem && item.groceryItem.note ? item.groceryItem.note : '';
+    },
+    amountOf (item) {
+      if (item.judged && this.judgedBuy(item)) return this.judgedBuy(item);
+      if (item.partlyOnHand && this.partlyText(item).amount) return this.partlyText(item).amount;
+      if (item.fromMenu && item.fromMenu.includes(':') && Number(item.quantity) === 1) return item.fromMenu.slice(0, item.fromMenu.indexOf(':')).trim();
+      const units = this.pluralizedUnits(item);
+      return Number(item.quantity) === 1 && !units ? '' : `${item.quantity} ${units}`.trim();
+    },
     openGroceryEditor (item) {
       const entry = (this.$store.state.groceryCatalog || {})[item.groceryId];
       if (!entry) return;
+      this.editingRow = item;
 
       this.editingGrocery = entry;
       // A copy, so Cancel leaves the catalog untouched.
@@ -915,6 +701,7 @@ export default {
     },
     closeGroceryEditor () {
       this.editingGrocery = null;
+      this.editingRow = null;
       this.editForm = {};
     },
     saveGrocery () {
@@ -949,27 +736,12 @@ export default {
         }
       });
 
-      this.$emit('showToast', { delay: 3000, message: `Updated ${name}.` });
-      this.closeGroceryEditor();
-    },
-    isStaple (item) {
-      return Boolean((this.$store.state.groceryCatalog || {})[item.groceryId]?.staple);
-    },
-    stapleTitle (item) {
-      return this.isStaple(item)
-        ? 'A staple — kept in the cupboard section until it is due again'
-        : 'Mark as something you always have';
-    },
-    // Staple-ness belongs to the grocery, not to this week's row, so it is
-    // written to the catalog — the same place aisle and location defaults go.
-    toggleStaple (item, staple) {
-      const entry = (this.$store.state.groceryCatalog || {})[item.groceryId];
-      if (!entry) return;
+      // The row moves to the food's aisle now, not just next time.
+      const row = this.liveRow;
+      const aisle = Number(this.editForm.defaultAisle) || 0;
+      if (row && (Number(row.aisle) || 0) !== aisle) this.$store.dispatch('updateDBValue', { path: `shopping-list/${row.id}/aisle`, value: aisle });
 
-      this.$store.dispatch('updateDBValue', {
-        path: `grocery-catalog/${item.groceryId}`,
-        value: { ...entry, staple }
-      });
+      this.closeGroceryEditor();
     },
     // "I'm out of it after all." Session-scoped: it puts the row back on this
     // list without editing the grocery, and ticking it off records the real
@@ -1060,54 +832,6 @@ export default {
       }, 500);
     },
 
-    // Show update button when input is focused
-    showAisleButton (ingredient) {
-      this.activeAisleInputs[ingredient.id] = true;
-      this.userInteracting = true;
-    },
-
-    // Hide update button when input loses focus
-    hideAisleButton (ingredient) {
-      // Delay hiding to allow button click
-      setTimeout(() => {
-        this.activeAisleInputs[ingredient.id] = false;
-        // Check if any inputs are still active
-        const hasActiveInputs = Object.values(this.activeAisleInputs).some(active => active);
-        if (!hasActiveInputs) {
-          this.userInteracting = false;
-        }
-      }, 150);
-    },
-
-    // Track aisle input changes
-    updateAisleValue (event) {
-      // Store the value temporarily - we'll save it on blur
-      this.tempAisleValue = parseFloat(event.target.value) || 0;
-    },
-
-    // Handle blur event on aisle input - update aisle AND hide button
-    handleAisleBlur (event) {
-      const ingredient = this.getIngredientFromInputEvent(event);
-      if (ingredient && this.tempAisleValue !== undefined) {
-        // Update the ingredient's aisle value
-        ingredient.aisle = this.tempAisleValue;
-        // Save to database
-        this.updateGroceryItemAisle(ingredient);
-      }
-      // Hide the button
-      this.hideAisleButton(ingredient);
-      this.tempAisleValue = undefined;
-    },
-
-    // Helper to find ingredient from input event
-    getIngredientFromInputEvent (event) {
-      const inputElement = event.target;
-      // Find the ingredient by looking at the input's data or closest list item
-      const listItem = inputElement.closest('li');
-      const ingredientIndex = Array.from(listItem.parentElement.children).indexOf(listItem);
-      return this.sortedShoppingList[ingredientIndex];
-    },
-
     // Setup protection against service worker reloads
     setupReloadProtection () {
       // Create a flag to prevent reloads
@@ -1156,67 +880,6 @@ export default {
         }
       };
       setTimeout(checkAndReload, 1000);
-    },
-
-    updateItemLocation (ingredient, location) {
-      const updatedItem = { ...ingredient, location: location || null };
-
-      // Update local shopping list state
-      this.$store.state.shoppingList[ingredient.id] = updatedItem;
-
-      // Persist shopping list item
-      this.$store.dispatch('updateDBValue', {
-        path: `shopping-list/${ingredient.id}`,
-        value: updatedItem
-      });
-
-      // Also persist as defaultLocation on the grocery catalog entry
-      const groceryId = ingredient.groceryId;
-      if (groceryId && this.$store.state.groceryCatalog && this.$store.state.groceryCatalog[groceryId]) {
-        this.$store.state.groceryCatalog[groceryId].defaultLocation = location || null;
-        this.$store.dispatch('updateDBValue', {
-          path: `grocery-catalog/${groceryId}/defaultLocation`,
-          value: location || null
-        });
-      }
-    },
-
-    updateGroceryItemAisle (ingredient) {
-      // Update the local state immediately
-      const updatedIngredient = {
-        ...ingredient,
-        aisle: ingredient.aisle
-      };
-
-      // Update in local shopping list state
-      if (this.$store.state.shoppingList[ingredient.id]) {
-        this.$store.state.shoppingList[ingredient.id] = updatedIngredient;
-      }
-
-      // Update the shopping list item in database
-      const shoppingListEntry = {
-        path: `shopping-list/${ingredient.id}`,
-        value: updatedIngredient
-      };
-      this.$store.dispatch('updateDBValue', shoppingListEntry);
-
-      // Also update the grocery catalog default aisle for future items
-      const groceryId = ingredient.groceryId;
-      if (groceryId && this.$store.state.groceryCatalog && this.$store.state.groceryCatalog[groceryId]) {
-        // Update local grocery catalog state
-        this.$store.state.groceryCatalog[groceryId].defaultAisle = ingredient.aisle;
-
-        const catalogEntry = {
-          path: `grocery-catalog/${groceryId}/defaultAisle`,
-          value: ingredient.aisle
-        };
-        this.$store.dispatch('updateDBValue', catalogEntry);
-      }
-
-      this.$nextTick(() => {
-        // Hide the button after successful update
-        this.activeAisleInputs[ingredient.id] = false;
-      });
     },
 
     pluralizedUnits (ingredient) {
@@ -1271,377 +934,54 @@ export default {
       }
       return `bought ${ingredient.daysSincePurchase} days ago`;
     },
-    async startTour () {
-      const [{ default: Shepherd }] = await Promise.all([
-        import(/* webpackChunkName: "tour" */ 'shepherd.js'),
-        import(/* webpackChunkName: "tour" */ 'shepherd.js/dist/css/shepherd.css')
-      ]);
-
-      const tour = new Shepherd.Tour({
-        defaultStepOptions: {
-          classes: 'mx-auto col-9',
-          cancelIcon: {
-            enabled: true
-          }
-        },
-        useModalOverlay: true
-      });
-
-      tour.addStep({
-        title: 'Shopping List - Now Enhanced!',
-        text: 'Your shopping list now includes both ingredients from your meals and items you can add directly. Plus easy quantity adjustments for when you already have some items at home!',
-        buttons: [
-          {
-            text: 'Next',
-            action: tour.next,
-            classes: 'btn-success btn btn-sm'
-          }
-        ]
-      });
-
-      tour.addStep({
-        title: 'Quick Add Items',
-        text: 'Type any grocery item to add it to your shopping list. If you\'ve used it before, it will suggest it with saved details. Press Enter or click Add.',
-        attachTo: {
-          element: '[data-step="1"]',
-          on: 'bottom'
-        },
-        buttons: [
-          {
-            text: 'Back',
-            action: tour.back,
-            classes: 'btn-secondary btn btn-sm'
-          },
-          {
-            text: 'Next',
-            action: tour.next,
-            classes: 'btn-success btn btn-sm'
-          }
-        ]
-      });
-
-      tour.addStep({
-        title: 'Your Shopping List',
-        text: 'This shows all items you need - from meals and items you added directly. Items are sorted by aisle number to make shopping easier.',
-        attachTo: {
-          element: '[data-step="2"]',
-          on: 'bottom'
-        },
-        buttons: [
-          {
-            text: 'Back',
-            action: tour.back,
-            classes: 'btn-secondary btn btn-sm'
-          },
-          {
-            text: 'Next',
-            action: tour.next,
-            classes: 'btn-success btn btn-sm'
-          }
-        ]
-      });
-
-      tour.addStep({
-        title: 'Aisle Numbers',
-        text: 'Edit aisle numbers to match your store layout. Your list will automatically sort by aisle to make shopping efficient.',
-        attachTo: {
-          element: '[data-step="3"]',
-          on: 'bottom'
-        },
-        buttons: [
-          {
-            text: 'Back',
-            action: tour.back,
-            classes: 'btn-secondary btn btn-sm'
-          },
-          {
-            text: 'Next',
-            action: tour.next,
-            classes: 'btn-success btn btn-sm'
-          }
-        ]
-      });
-
-      tour.addStep({
-        title: 'Quantity Controls',
-        text: 'Use + to add more of an item, or - to reduce the quantity if you already have some at home. The - button will remove the item entirely when quantity reaches zero.',
-        attachTo: {
-          element: '[data-step="4"]',
-          on: 'bottom'
-        },
-        buttons: [
-          {
-            text: 'Back',
-            action: tour.back,
-            classes: 'btn-secondary btn btn-sm'
-          },
-          {
-            text: 'Next',
-            action: tour.next,
-            classes: 'btn-success btn btn-sm'
-          }
-        ]
-      });
-
-      if (document.querySelector('[data-step="6"]')) {
-        tour.addStep({
-          title: 'Maybe add these?',
-          text: 'Things Meal Hat thinks you buy regularly but has not been told about. Yes adds it to this list and brings it back on its own when you are due. No hides it for about two months. Nothing is added unless you say yes.',
-          attachTo: {
-            element: '[data-step="6"]',
-            on: 'bottom'
-          },
-          buttons: [
-            {
-              text: 'Back',
-              action: tour.back,
-              classes: 'btn-secondary btn btn-sm'
-            },
-            {
-              text: 'Next',
-              action: tour.next,
-              classes: 'btn-success btn btn-sm'
-            }
-          ]
-        });
-      }
-
-      // Only when the section is actually on screen: both the cupboard and the
-      // bought list are conditional, and Shepherd cannot attach a step to an
-      // element that is not rendered. Same guard MealHats uses for its delete
-      // step.
-      if (document.querySelector('[data-step="5"]')) {
-        tour.addStep({
-          title: 'Bought, and the cupboard',
-          text: 'Things you tick off collect under "Bought", where the curved arrow puts one back if you tapped it by mistake. Staples you already have sit under "In the cupboard" — they come back to the list on their own once it has been a while, so you will not quietly run out.',
-          attachTo: {
-            element: '[data-step="5"]',
-            on: 'top'
-          },
-          buttons: [
-            {
-              text: 'Back',
-              action: tour.back,
-              classes: 'btn-secondary btn btn-sm'
-            },
-            {
-              text: 'Next',
-              action: tour.next,
-              classes: 'btn-success btn btn-sm'
-            }
-          ]
-        });
-      }
-
-      // Closing step, matching every other screen's tour. It is also what lets
-      // the step above be optional without leaving the tour ending on a "Next"
-      // that goes nowhere.
-      tour.addStep({
-        title: 'That\'s all',
-        text: 'Happy shopping!',
-        buttons: [
-          {
-            text: 'Done',
-            action: tour.complete,
-            classes: 'btn-success btn btn-sm'
-          }
-        ]
-      });
-
-      tour.start();
-    },
   },
 };
 </script>
 
-<style lang="scss">
-.shopping-list {
-  .shopping-list-body {
-    max-width: 600px;
-    margin: 0 auto 30vh;
+<style scoped>
+/* The shopping list (2026-12-16, the refresh): an add box, then the list
+   aisle by aisle, a circle to tick, a tap on the name for the details. */
+.shop-add { position: relative; display: flex; gap: 0.5rem; margin-bottom: 0.6rem; }
+.shop-add__input { flex: 1; min-width: 0; min-height: 50px; padding: 0 0.9rem; border: 2px solid #dee2e6; border-radius: 0.75rem; font: inherit; font-size: 1.05rem; }
+.shop-add__input:focus { outline: none; border-color: #274c77; }
+.shop-add__go { flex: 0 0 auto; min-width: 70px; min-height: 50px; border: 0; border-radius: 0.75rem; background: #274c77; color: #fff; font: inherit; font-weight: 800; }
+.shop-add__go:disabled { background: #b8c4d3; }
+.shop-suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 78px; z-index: 20; list-style: none; margin: 0; padding: 0.3rem; background: #fff; border: 2px solid #dee2e6; border-radius: 0.75rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+.shop-suggest button { display: block; width: 100%; min-height: 44px; padding: 0 0.7rem; border: 0; border-radius: 0.5rem; background: transparent; text-align: left; font: inherit; }
+.shop-suggest button:active { background: #f3f6fa; }
 
-    // Suggestions dropdown styling
-    .suggestions-dropdown {
-      position: relative;
-      border: 1px solid #ced4da;
-      border-top: 0;
-      border-radius: 0 0 0.375rem 0.375rem;
-      background: white;
-      box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
-      z-index: 1000;
+.shop-status { margin: 0 0 0.4rem; }
+.shop-status__count { color: #212529; }
 
-      .suggestion-item {
-        padding: 0.75rem;
-        cursor: pointer;
-        border-bottom: 1px solid #eee;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
+.shop-regulars .rv-plain li { align-items: center; }
+.shop-regulars__answer { display: flex; gap: 0.4rem; flex: 0 0 auto; }
+.shop-regulars__answer .rv-pill { min-height: 40px; padding: 0 0.8rem; }
 
-        &:hover {
-          background-color: #f8f9fa;
-        }
+.shop-items { list-style: none; margin: 0; padding: 0; }
+.shop-item { display: flex; align-items: center; gap: 0.5rem; min-height: 56px; border-bottom: 1px solid #eef0f2; }
+.shop-item__tick { flex: 0 0 auto; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; }
+.shop-item__tick span { width: 26px; height: 26px; border: 2px solid #274c77; border-radius: 50%; }
+.shop-item__tick:active span { background: #274c77; }
+.shop-item__main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0.4rem 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; }
+.shop-item__name { font-weight: 700; overflow-wrap: anywhere; }
+.shop-why { color: #4a5560; font-size: 0.88rem; font-weight: 400; overflow-wrap: anywhere; }
+.shop-item__amount { flex: 0 0 auto; max-width: 35%; color: #4a5560; text-align: right; font-size: 0.92rem; }
 
-        &:last-child {
-          border-bottom: 0;
-        }
+.shop-empty { text-align: center; padding: 1.5rem 0; }
+.shop-empty .bi { font-size: 2.4rem; color: #8a949e; }
+.shop-more .rv-plain li { align-items: center; }
+.shop-more .rv-pill { min-height: 40px; padding: 0 0.8rem; flex: 0 0 auto; }
+.rv-pill--quiet { border-color: #dee2e6; color: #4a5560; }
 
-        .suggestion-name {
-          font-weight: 500;
-          color: #212529;
-        }
-
-        .suggestion-details {
-          font-size: 0.875rem;
-          color: #6c757d;
-        }
-      }
-    }
-
-    // Empty state styling
-    .text-muted {
-      i {
-        display: block;
-        margin-bottom: 1rem;
-      }
-    }
-
-    // Modal styling
-    .modal-content {
-      border-radius: 0.5rem;
-    }
-
-    // Prevent iOS zoom on aisle inputs
-    .aisle-input {
-      font-size: 16px !important;
-    }
-
-    .location-select {
-      font-size: 16px !important;
-      width: auto;
-    }
-  }
-}
-
-  /* Bought items: present but plainly secondary to what is still to buy. */
-  .purchased-section {
-    .purchased-toggle {
-      background: none;
-      border: 0;
-      padding: 0.25rem 0;
-      color: #6a6a6a;
-      font-size: 0.9rem;
-      display: flex;
-      align-items: center;
-      gap: 0.4rem;
-      /* Small to look at, big to tap. */
-      min-height: 40px;
-    }
-
-    .purchased-toggle:active {
-      color: #212529;
-    }
-
-    .purchased-item {
-      color: #6a6a6a;
-      text-decoration: line-through;
-      text-decoration-color: #b9b9b9;
-    }
-
-    /* The undo control is not struck through — it is an action, not a record. */
-    .purchased-item .btn {
-      text-decoration: none;
-    }
-  }
-
-  .staple-toggle {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-size: 0.75rem;
-    color: #6a6a6a;
-    white-space: nowrap;
-    /* Small text, but the label and box together clear the tap minimum. */
-    min-height: 40px;
-  }
-
-  .regular-suggestions-title {
-    font-weight: 700;
-  }
-
-  .regular-suggestion-text {
-    min-width: 0;
-  }
-
-  .staple-due-note {
-    display: block;
-    font-size: 0.7rem;
-    font-weight: 400;
-    /* #7a6a2a on white is ~5.5:1 — readable, and not the same green as the
-       affirmative buttons. */
-    color: #7a6a2a;
-  }
-
-  /* The cupboard is reassurance, not a worklist — quieter than the real list. */
-  .item-note {
-    display: block;
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: #b02a37;
-  }
-
-  .cupboard-section {
-    .cupboard-toggle {
-      background: none;
-      border: 0;
-      padding: 0.25rem 0;
-      color: #6a6a6a;
-      font-size: 0.9rem;
-      display: flex;
-      align-items: center;
-      gap: 0.4rem;
-      min-height: 40px;
-    }
-
-    .cupboard-toggle:active {
-      color: #212529;
-    }
-
-    .cupboard-item {
-      color: #6a6a6a;
-    }
-
-    .cupboard-meta {
-      display: block;
-      font-size: 0.7rem;
-      color: #9a9a9a;
-    }
-  }
-
-  .edit-grocery {
-    background: none;
-    border: 0;
-    color: #9a9a9a;
-    font-size: 0.8rem;
-    line-height: 1;
-    padding: 0 0.25rem;
-    vertical-align: baseline;
-  }
-
-  .edit-grocery:active {
-    color: #408558;
-  }
-
-  /* #7a6a2a on white is ~5.5:1. Bootstrap's .text-warning is unreadable here. */
-  .edit-warning {
-    color: #7a6a2a;
-    font-size: 0.75rem;
-    margin: 0.35rem 0 0;
-  }
-
-  .edit-hint {
-    color: #6a6a6a;
-    font-size: 0.72rem;
-    margin: 0.25rem 0 0;
-  }
+.shop-edit { display: flex; flex-direction: column; gap: 0.7rem; }
+.shop-edit__qty { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-bottom: 0.7rem; border-bottom: 1px solid #eef0f2; font-weight: 700; }
+.shop-edit__stepper { display: flex; align-items: center; gap: 0.6rem; }
+.shop-edit__stepper .rv-pill { width: 44px; min-height: 44px; padding: 0; }
+.shop-edit__stepper strong { min-width: 2ch; text-align: center; font-size: 1.15rem; }
+.shop-edit__field { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 600; font-size: 0.9rem; }
+.shop-edit__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.shop-edit__inline { display: flex; align-items: center; gap: 0.5rem; }
+.shop-edit__check { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; font-weight: 600; }
+.shop-edit__check input { width: 1.3rem; height: 1.3rem; }
+.edit-warning { margin: 0; color: #8a5a12; font-size: 0.88rem; }
 </style>

@@ -49,3 +49,41 @@ test('the house is what is here, and the household is who is in it', async ({ pa
   await put(`${HAT}/fridgeKey`, 'null');
   await put(`fridge/${KEY}`, 'null');
 });
+
+test('the shopping list: add, aisles, tick, and the details sheet', async ({ page, request }) => {
+  await page.setViewportSize({ width: 402, height: 850 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/shopping-list');
+  const read = async (path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
+  const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+  await put(`${HAT}/grocery-catalog/sl-garlic`, { id: 'sl-garlic', name: 'SL Garlic', defaultAisle: 4, defaultUnits: 'head' });
+  await expect(page.locator('.shop-status')).toContainText('to buy', { timeout: 15000 });
+
+  // A food the household buys: from the suggestions, into its aisle.
+  await page.locator('.shop-add__input').fill('sl gar');
+  await page.locator('.shop-suggest button', { hasText: 'SL Garlic' }).click();
+  await expect(page.locator('.shop-group', { hasText: 'Aisle 4' }).locator('.shop-item__name')).toHaveText(['SL Garlic']);
+
+  // A brand-new food goes straight on, no questions.
+  await page.locator('.shop-add__input').fill('SL Gnocchi');
+  await page.locator('.shop-add__go').click();
+  await expect(page.locator('.shop-group', { hasText: 'Anywhere in the store' }).locator('.shop-item__name')).toContainText(['SL Gnocchi']);
+  await expect(page.locator('.shop-add__input')).toHaveValue('');
+  await page.screenshot({ path: 'test-results/shopping.png' });
+
+  // The details: one more, and a new aisle moves the row.
+  await page.locator('.shop-item__main', { hasText: 'SL Gnocchi' }).click();
+  await page.getByRole('button', { name: 'One more' }).click();
+  await expect(page.locator('.shop-edit__stepper strong')).toHaveText('2');
+  await page.locator('.shop-edit__field', { hasText: 'Aisle' }).locator('input').fill('7');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.shop-group', { hasText: 'Aisle 7' }).locator('.shop-item__name')).toHaveText(['SL Gnocchi']);
+  await expect(page.locator('.shop-group', { hasText: 'Aisle 7' }).locator('.shop-item__amount')).toHaveText('2');
+
+  // Tick: into the cart, and recorded as bought.
+  await page.locator('.shop-item', { hasText: 'SL Garlic' }).locator('.shop-item__tick').click();
+  await expect(page.locator('summary', { hasText: 'In the cart' })).toContainText('In the cart (1)');
+  const rows = Object.values(await read(`${HAT}/shopping-list`) || {});
+  expect(rows.find((row) => row.groceryId === 'sl-garlic').purchased).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

@@ -1,5 +1,5 @@
 <template>
-  <div class="modal fade" id="meal-hat-modal" tabindex="-1" aria-labelledby="mealHatModalLabel" aria-hidden="true" v-bind:class="{ 'show d-block': showModal }">
+  <div class="modal fade" id="meal-hat-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="mealHatModalLabel" :aria-hidden="showModal ? null : 'true'" v-bind:class="{ 'show d-block': showModal }">
     <div class="modal-dialog">
       <div class="modal-content">
         <div class="modal-header">
