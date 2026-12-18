@@ -144,6 +144,16 @@ describe('Something new on the list', async () => {
     expect(rows[0]).toMatchObject({ aisle: 6, menuStamp: 7, tryLine: 'Chickpeas and spinach in a mild coconut sauce over rice.', fromMenu: '1 can: for Coconut Chickpea Curry' });
   });
 
+  it('a dinner he said yes to keeps its food on the list through the next menu, in the aisles', () => {
+    const shoppingList = { y: { id: 'y', groceryId: 'cm', quantity: 1, purchased: false, menuStamp: 3, tryFor: 'Coconut Chickpea Curry', tryConfirmed: true }, old: { id: 'old', groceryId: 'x', quantity: 1, purchased: false, menuStamp: 3 } };
+    const catalog = { cm: { id: 'cm', name: 'Coconut Milk' }, cp: { id: 'cp', name: 'Chickpeas' } };
+    const { writes } = buyListWrites({ madeAt: 9, buy: [], tryNext }, { catalog, shoppingList, newId: id });
+    expect(writes['shopping-list/y']).toBeUndefined();
+    expect(writes['shopping-list/old']).toBeNull();
+    const chickpeas = Object.values(writes).find((w) => w && w.groceryId && w.tryFor);
+    expect(chickpeas.tryConfirmed).toBe(true);
+  });
+
   it('tells the next menu what it chose, and what they turned down', () => {
     const timers = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`t${i}`, { title: `Food ${i}`, quantity: 1, expiryDate: '2027-01-30' }]));
     const { pantry } = menuRequest({ timers, chosen: [...tryNext, { name: 'Fennel Gratin', line: 'x', buy: [] }], turnedDown: { a: { name: 'Fennel Gratin', date: '2026-12-17' } }, now: new Date('2026-12-17T12:00:00') });

@@ -218,6 +218,9 @@ const whereFrom = (item, menu) => (item?.shop === 'creamery'
   ? { shop: 'creamery', ...(item.creameryId ? { creameryId: String(item.creameryId) } : {}), ...(menu?.creamery?.orderBy ? { orderBy: menu.creamery.orderBy, arrives: menu.creamery.arrives } : {}) }
   : {});
 
+/** A Something new row still waiting for a yes or no (its own box on the list). */
+export const inNewBox = (row) => Boolean(row?.tryFor) && !row.tryConfirmed;
+
 export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId }) {
   const stamp = Number(menu?.madeAt) || 0;
   const writes = {};
@@ -225,8 +228,10 @@ export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId })
   let removed = 0;
   const rows = Object.entries(shoppingList || {}).filter(([, row]) => row);
   for (const [key, row] of rows) {
-    if (row.menuStamp && row.menuStamp !== stamp && !row.purchased) { writes[`shopping-list/${key}`] = null; removed += 1; }
+    // A dinner to try he said yes to stays bought-for until he buys it.
+    if (row.menuStamp && row.menuStamp !== stamp && !row.purchased && !row.tryConfirmed) { writes[`shopping-list/${key}`] = null; removed += 1; }
   }
+  const confirmed = new Set(rows.filter(([, row]) => row.tryConfirmed && row.tryFor).map(([, row]) => row.tryFor));
   const waiting = new Set(rows.filter(([key, row]) => !row.purchased && writes[`shopping-list/${key}`] !== null).map(([, row]) => row.groceryId));
   const foods = list(catalog).filter((entry) => entry?.id && entry?.name);
   for (const item of list(menu?.buy)) {
@@ -283,6 +288,8 @@ export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId })
         purchased: false,
         menuStamp: stamp,
         tryFor: String(dinner.name).slice(0, 80),
+        // Offered again after he said yes: it goes straight to the aisles.
+        ...(confirmed.has(String(dinner.name).slice(0, 80)) ? { tryConfirmed: true } : {}),
         ...whereFrom(item, menu),
         ...(dinner.line ? { tryLine: String(dinner.line).slice(0, 240) } : {}),
         fromMenu: [item.amount, `for ${dinner.name}`].filter(Boolean).join(': ').slice(0, 200)

@@ -139,3 +139,30 @@ test('Something new shows a dinner to try with what it needs, and "Not this one"
   const turned = Object.values(await read(request, `${HAT}/cooking/kitchen/turnedDown`) || {});
   expect(turned.map((t) => t.name)).toEqual(['Coconut Chickpea Curry']);
 });
+
+test('"We\'ll try it" moves a new dinner\'s food into the aisles', async ({ page, request }) => {
+  await page.setViewportSize({ width: 382, height: 590 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+  await put(request, `${HAT}/grocery-catalog`, {
+    cm: { id: 'cm', name: 'Coconut milk', ht: { id: '2', name: 'HT Traders Coconut Milk', size: '13.5 fl oz', aisle: { number: 1, label: '', side: 'L', bay: 12 }, price: 2.19, promo: 0, stock: 'HIGH', categories: [], at: Date.now() } },
+    ketchup: { id: 'ketchup', name: 'Ketchup', ht: { id: '7', name: 'Heinz Ketchup', size: '32 oz', aisle: { number: 1, label: '', side: 'R', bay: 9 }, price: 6.99, promo: 0, stock: 'HIGH', categories: [], at: Date.now() } }
+  });
+  await put(request, `${HAT}/shopping-list`, {
+    a: { id: 'a', groceryId: 'cm', quantity: 1, source: 'manual', purchased: false, menuStamp: 7, tryFor: 'Coconut Chickpea Curry', tryLine: 'x', fromMenu: '1 can: for Coconut Chickpea Curry' },
+    mine: { id: 'mine', groceryId: 'ketchup', quantity: 1, source: 'manual', purchased: false }
+  });
+  await page.route('**/scan**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) }));
+
+  await navigateDirectly(page, '/shopping-list');
+  await expect(page.locator('.shop-new')).toContainText('Coconut Chickpea Curry', { timeout: 20000 });
+  await page.screenshot({ path: 'test-results/try-it-1.png' });
+  await page.getByRole('button', { name: 'We\'ll try it' }).click();
+  await expect(page.locator('.shop-new')).toHaveCount(0);
+  const aisle = page.locator('.shop-group', { hasText: 'Aisle 1' });
+  await expect(aisle.locator('.shop-item__name')).toHaveText(['Coconut milk', 'Ketchup']);
+  await expect(aisle.locator('.shop-item', { hasText: 'Coconut milk' })).toContainText('for Coconut Chickpea Curry');
+  await expect.poll(async () => (await read(request, `${HAT}/shopping-list/a/tryConfirmed`))).toBe(true);
+  await page.screenshot({ path: 'test-results/try-it-2.png' });
+});

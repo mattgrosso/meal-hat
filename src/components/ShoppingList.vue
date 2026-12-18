@@ -80,7 +80,14 @@
             <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
           </li>
         </ul>
-        <button type="button" class="rv-pill rv-pill--quiet shop-new__no" @click="turnDown(dish.name)">Not this one</button>
+        <!-- "We'll try it" (Matt, 2026-12-17: "When I'm at the store I want
+             to ... progress through the store linearly ... put a button at
+             the bottom of each of the new meals that confirms them and moves
+             them into the normal flow by aisle"). -->
+        <div class="shop-new__answer">
+          <button type="button" class="rv-pill rv-pill--quiet shop-new__no" @click="turnDown(dish.name)">Not this one</button>
+          <button type="button" class="rv-pill shop-new__yes" @click="keepNew(dish.name)">We'll try it</button>
+        </div>
       </section>
 
       <!-- The creamery's order (store/creamery.js): what the menu wants from
@@ -262,6 +269,7 @@ import { openRowForGrocery } from '@/store/purchases';
 import { suggestRegulars, suggestionReason, answerPatch } from '@/store/regularSuggestions';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { sectionOf, spotOf, outOfStock, runningLow } from '@/store/harrisTeeter';
+import { inNewBox } from '@/store/menu';
 import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
@@ -509,7 +517,7 @@ export default {
 
     // What the menu wants from the creamery (Something new keeps its own).
     creameryRows () {
-      return this.sortedShoppingList.filter((row) => isCreamery(row) && !row.tryFor);
+      return this.sortedShoppingList.filter((row) => isCreamery(row) && !inNewBox(row));
     },
     creameryOrder () {
       return openOrder(this.sortedShoppingList.filter(isCreamery));
@@ -531,7 +539,7 @@ export default {
     newDishes () {
       const dishes = new Map();
       for (const item of this.sortedShoppingList) {
-        if (!item.tryFor) continue;
+        if (!inNewBox(item)) continue;
         if (!dishes.has(item.tryFor)) dishes.set(item.tryFor, { name: item.tryFor, line: item.tryLine || '', items: [] });
         dishes.get(item.tryFor).items.push(item);
       }
@@ -548,7 +556,7 @@ export default {
         return a ? (Number(a.number) || 0) * 10000 + (a.side === 'R' ? 5000 : 0) + (Number(a.bay) || 0) : 1e9;
       };
       for (const item of this.sortedShoppingList) {
-        if (item.tryFor || isCreamery(item)) continue; // shown in their own boxes
+        if (inNewBox(item) || isCreamery(item)) continue; // shown in their own boxes
         const section = sectionOf(catalog[item.groceryId]?.ht);
         if (!groups.has(section.key)) groups.set(section.key, { label: section.label, order: section.order, items: [] });
         groups.get(section.key).items.push(item);
@@ -570,6 +578,15 @@ export default {
     runningLowNote,
     suggestionReason,
 
+    // Yes to a dinner to try: its food joins the aisles (and the creamery
+    // box), each row still saying which dinner it is for.
+    async keepNew (name) {
+      const patch = {};
+      for (const row of this.sortedShoppingList) {
+        if (row.tryFor === name && inNewBox(row)) patch[`${row.id}/tryConfirmed`] = true;
+      }
+      if (Object.keys(patch).length) await this.$store.dispatch('mergeDBValue', { path: 'shopping-list', value: patch });
+    },
     async turnDown (name) {
       await this.$store.dispatch('turnDownNew', name);
     },
@@ -861,7 +878,7 @@ export default {
       const amount = this.amountOf(item);
       if (amount) parts.push({ key: 'qty', text: amount });
       if (isCreamery(item)) {
-        if (item.tryFor) parts.push({ key: 'spot', text: `From the creamery, order by ${dayLabel(this.creameryOrder.orderBy).split(',')[0]}` });
+        if (inNewBox(item)) parts.push({ key: 'spot', text: `From the creamery, order by ${dayLabel(this.creameryOrder.orderBy).split(',')[0]}` });
         return parts;
       }
       const ht = this.htOf(item);
@@ -1225,7 +1242,9 @@ export default {
 .shop-new__name { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; font-weight: 800; color: #274c77; }
 .shop-new__line { margin: 0 0 0.3rem; color: #4a5560; }
 .shop-new .shop-item { border-bottom-color: #e3e9f1; }
-.shop-new__no { display: flex; margin: 0.5rem 0 0 auto; min-height: 40px; }
+.shop-new__answer { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.6rem; }
+.shop-new__answer .rv-pill { min-height: 44px; }
+.shop-new__yes { background: #274c77; border-color: #274c77; color: #fff; }
 .shop-status__count { color: #212529; }
 
 .shop-regulars .rv-plain li { align-items: center; }
