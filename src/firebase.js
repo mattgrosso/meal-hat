@@ -64,6 +64,28 @@ if (useEmulators) {
 const auth = getAuth(app);
 if (useEmulators) {
   connectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true });
+  // The Duo Lab simulator can't sign in with Google, nor be seeded the way
+  // Playwright seeds a browser. Against the EMULATORS only (never a real
+  // build: the flag is unset there), `?emulatorSignIn` signs in the e2e
+  // tester and reloads without it, so `sh scripts/ios.sh sim local` can show
+  // the real screens on the Duo's own WebKit with test data.
+  try {
+    const url = new URL(window.location.href);
+    // In the query, or in the hash route (the shell's `--open` takes a route).
+    if (url.hash.includes('emulatorSignIn')) {
+      url.hash = url.hash.replace(/[?&]emulatorSignIn(=[^&]*)?/, '');
+      url.searchParams.set('emulatorSignIn', '1');
+    }
+    if (url.searchParams.has('emulatorSignIn')) {
+      window.localStorage.setItem('mealHatUserEmail', 'test@example.com');
+      window.localStorage.setItem('mealHatDatabaseTopKey', 'test-example-com');
+      window.localStorage.setItem('mealHat-tutorial-completed', 'true');
+      url.searchParams.delete('emulatorSignIn');
+      import('firebase/auth').then(({ signInWithEmailAndPassword }) => signInWithEmailAndPassword(auth, 'test@example.com', 'test-password'))
+        .then(() => window.location.replace(url.toString()))
+        .catch((error) => console.error('emulator sign-in failed', error));
+    }
+  } catch { /* not a browser */ }
 }
 
 // Resolves with the restored user (or null) the first time Firebase reports auth
