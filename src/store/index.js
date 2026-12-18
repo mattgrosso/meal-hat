@@ -6,6 +6,7 @@ import { db, auth, authReady, firebaseConfig } from '@/firebase';
 import { judgedRows, judgementBasis, judgementRequest, readJudgement } from './listJudgement';
 import { requestPantry, requestStore } from '@/utils/fridge/pantry';
 import { storeRequest, storeWrites, chosenProduct } from './harrisTeeter';
+import { shopPlanDue, shopPlanWrites } from './menu';
 import { talkRequest, applyTalk, lessonLines } from './listTalk';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
@@ -525,6 +526,30 @@ export default createStore({
       const hat = context.state.databaseTopKey;
       if (!hat || !groceryId || !product?.id) return;
       await set(ref(db, `${hat}/grocery-catalog/${groceryId}/ht`), removeNaNAndUndefined(chosenProduct(product)));
+    },
+    /**
+     * "Plan the shop" (store/menu.js shopPlanDue): asks for a fresh menu
+     * whose buy list will go on the list. Returns the stamp.
+     */
+    async askShopPlan (context) {
+      const hat = context.state.databaseTopKey;
+      if (!hat) throw new Error('The household is not loaded yet.');
+      const wanted = Date.now();
+      await update(ref(db, `${hat}/shopPlan`), { wanted });
+      return wanted;
+    },
+    /** A planned menu's buy list onto the list, once. Returns true when it did. */
+    async applyShopPlan (context, menu) {
+      const hat = context.state.databaseTopKey;
+      if (!hat || !menu?.madeAt) return false;
+      const plan = (await get(ref(db, `${hat}/shopPlan`))).val();
+      if (!shopPlanDue(plan, menu)) return false;
+      // Read afresh: against an empty list every food looks new.
+      const [catalog, shoppingList] = await Promise.all([get(ref(db, `${hat}/grocery-catalog`)), get(ref(db, `${hat}/shopping-list`))]);
+      const { writes } = shopPlanWrites(menu, { catalog: catalog.val() || {}, shoppingList: shoppingList.val() || {}, newId: uuidv4 });
+      // One multi-path update, key by key (the shopping-list write invariant).
+      await update(ref(db, hat), removeNaNAndUndefined(writes));
+      return true;
     },
     /**
      * "Not this one" on the list's Something new: its food comes off the list

@@ -42,6 +42,9 @@ test('home is tonight: what can be cooked, by how long there is, with the shoppi
     }
   });
   await put(`${HAT}/fridgeKey`, JSON.stringify(KEY));
+  // "Plan the shop" was asked for before this menu was made (store/menu.js
+  // shopPlanDue): without it a new menu leaves the list alone.
+  await put(`${HAT}/shopPlan`, { wanted: at - 1 });
 
   await page.reload();
   const summary = page.getByTestId('tonight-summary');
@@ -58,7 +61,7 @@ test('home is tonight: what can be cooked, by how long there is, with the shoppi
   expect(await names(), 'a long night leads with the long dinner').toEqual(['TN Pizza', 'TN Pesto Pasta']);
   await page.screenshot({ path: 'test-results/tonight.png' });
 
-  // The shopping list follows the menu by itself.
+  // The planned shop's buying goes on the list, and the plan is closed.
   await expect.poll(async () => Object.values(await read(`${HAT}/shopping-list`) || {}).filter((row) => row.menuStamp === at).length, { timeout: 8000 }).toBe(2);
   const catalog = Object.values(await read(`${HAT}/grocery-catalog`));
   expect(catalog.find((food) => food.name === 'TN Gnocchi'), 'a new food joins the catalog').toBeTruthy();

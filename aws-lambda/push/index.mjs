@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import webpush from 'web-push';
 import apns from './apnsSend.cjs';
 import { dueNotices, recipients, prepTimeOf } from './plan.mjs';
-import { mirrorMenuFeed, sameMirrorFeed } from '../../src/store/menu.js';
+import { mirrorMenuFeed, sameMirrorFeed, shopPlanDue, shopPlanWrites } from '../../src/store/menu.js';
 
 const DATABASE_URL = 'https://meal-hat-default-rtdb.firebaseio.com';
 const APP_URL = 'https://mealhat.com';
@@ -82,6 +82,22 @@ async function publishMirror (hat, now) {
   await db(`mirrorFeed/${hat}/${secret}`, { method: 'PUT', body: { ...feed, updatedAt: now.getTime() } });
 }
 
+// "Plan the shop" asked for, and the menu it asked for has landed: its buy
+// list goes on the list here, so it arrives with every phone put away
+// (store/menu.js shopPlanDue; the app does the same when it's open).
+async function finishShopPlan (hat) {
+  const plan = await db(`${hat}/shopPlan`);
+  if (!plan?.wanted) return plan;
+  const fridgeKey = await db(`${hat}/fridgeKey`);
+  const menu = fridgeKey ? await db(`fridge/${fridgeKey}/menu`) : null;
+  if (!shopPlanDue(plan, menu)) return plan;
+  const [catalog, shoppingList] = await Promise.all([db(`${hat}/grocery-catalog`), db(`${hat}/shopping-list`)]);
+  const { writes } = shopPlanWrites(menu, { catalog: catalog || {}, shoppingList: shoppingList || {}, newId: () => crypto.randomUUID() });
+  await db(hat, { method: 'PATCH', body: writes });
+  console.log(`${hat}: shop plan landed from the menu of ${new Date(menu.madeAt).toISOString()}`);
+  return { ...plan, wanted: null, appliedFor: menu.madeAt, appliedAt: writes['shopPlan/appliedAt'] };
+}
+
 async function sweepHat (hat, now) {
   await publishMirror(hat, now).catch((error) => console.error(`mirror feed for ${hat} failed:`, error.message));
   const push = await db(`${hat}/push`);
@@ -94,6 +110,7 @@ async function sweepHat (hat, now) {
     if (only) sent += await send(hat, uid, only, payloadFor({ kind: 'hello', title: 'Suppergood', body: 'Notifications are on for this device.', path: '/', badge: 0 }));
     await db(`${hat}/push/${uid}/hello`, { method: 'DELETE' }).catch(() => {});
   }
+  const shopPlan = await finishShopPlan(hat).catch((error) => { console.error(`shop plan for ${hat} failed:`, error.message); return null; });
   const anyone = ['cook', 'shop', 'check', 'prep'].some((kind) => recipients(push, kind).length);
   if (!anyone) return sent;
 
@@ -109,7 +126,7 @@ async function sweepHat (hat, now) {
   const listCount = Object.values(list || {}).filter((row) => row && !row.purchased).length;
   const creameryCount = Object.values(list || {}).filter((row) => row && !row.purchased && row.shop === 'creamery').length;
   const prepTimes = Object.fromEntries(recipients(push, 'prep').map(({ uid }) => [uid, prepTimeOf(push[uid])]));
-  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, state: push.state || {}, prepTimes, now });
+  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, shopPlan, state: push.state || {}, prepTimes, now });
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
   for (const notice of notices) {

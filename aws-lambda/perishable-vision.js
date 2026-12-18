@@ -885,7 +885,7 @@ const storeMenu = async (store, menu) => {
   const now = Date.now();
   const stamp = store.force ? now : (store.wanted || now);
   try {
-    const stored = { madeAt: now, madeFor: stamp, note: menu?.note || '', dinners: menu?.dinners || [], buy: menu?.buy || [], tryNext: menu?.tryNext || [] };
+    const stored = { madeAt: now, madeFor: stamp, note: menu?.note || '', dinners: menu?.dinners || [], buy: menu?.buy || [], tryNext: menu?.tryNext || [], ...(menu?.creamery ? { creamery: menu.creamery } : {}) };
     const res = await fridgeWrite(store, 'menu', stored);
     if (!res.ok) throw new Error(`menu write answered ${res.status}`);
     if (store.force) await fridgeWrite(store, 'menuWanted', stamp);

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl } from '@/store/creamery.js';
-import { menuRequest, buyListWrites, storedMenu } from '@/store/menu.js';
+import { menuRequest, buyListWrites, storedMenu, shopPlanDue, shopPlanWrites } from '@/store/menu.js';
 import { dueNotices } from '../../aws-lambda/push/plan.mjs';
 import menuLambda from '../../aws-lambda/menu.js';
 import creameryLambda from '../../aws-lambda/creamery.js';
@@ -85,11 +85,32 @@ describe('the menu and the creamery', () => {
 describe('the Monday reminder', () => {
   // 9:30 am Eastern on Monday 21 December 2026.
   const monday = new Date(Date.UTC(2026, 11, 21, 14, 30));
-  it('says once, that morning, when the list holds creamery things', () => {
-    const first = dueNotices({ creameryCount: 2, now: monday });
+  const planned = { appliedAt: Date.UTC(2026, 11, 20, 15) };
+  it('says what to add when the list holds creamery things, once that morning', () => {
+    const first = dueNotices({ creameryCount: 2, shopPlan: planned, now: monday });
     expect(first.notices).toEqual([{ kind: 'shop', title: 'Creamery order closes today', body: '2 things on the list to add to the South Mountain order.', path: '/shopping-list', badge: 1 }]);
-    expect(dueNotices({ creameryCount: 2, state: first.state, now: monday }).notices).toEqual([]);
-    expect(dueNotices({ creameryCount: 0, now: monday }).notices).toEqual([]);
+    expect(dueNotices({ creameryCount: 2, shopPlan: planned, state: first.state, now: monday }).notices).toEqual([]);
     expect(dueNotices({ creameryCount: 2, now: new Date(Date.UTC(2026, 11, 22, 14, 30)) }).notices).toEqual([]);
+  });
+  it('asks for the shop to be planned when it hasn\'t been this week', () => {
+    expect(dueNotices({ creameryCount: 0, now: monday }).notices[0].body).toBe('Plan the shop to see what to get from the creamery this week.');
+    expect(dueNotices({ creameryCount: 0, shopPlan: { appliedAt: Date.UTC(2026, 11, 10) }, now: monday }).notices).toHaveLength(1);
+    expect(dueNotices({ creameryCount: 0, shopPlan: planned, now: monday }).notices).toEqual([]);
+  });
+});
+
+describe('planning the shop is asked for', () => {
+  const menu = { madeAt: 200, buy: [{ name: 'Milk', amount: '1 gal', why: 'out', shop: 'store' }], tryNext: [] };
+  it('a menu changes the list only when the shop was asked for before it was made, and once', () => {
+    expect(shopPlanDue(null, menu)).toBe(false);
+    expect(shopPlanDue({ wanted: 100 }, menu)).toBe(true);
+    expect(shopPlanDue({ wanted: 300 }, menu)).toBe(false);
+    expect(shopPlanDue({ wanted: 100, appliedFor: 200 }, menu)).toBe(false);
+    let n = 0;
+    const { writes } = shopPlanWrites(menu, { catalog: {}, shoppingList: {}, newId: () => `id${++n}`, now: 999 });
+    expect(writes['shopPlan/wanted']).toBeNull();
+    expect(writes['shopPlan/appliedFor']).toBe(200);
+    expect(writes['shopPlan/appliedAt']).toBe(999);
+    expect(Object.values(writes).some((w) => w && w.groceryId)).toBe(true);
   });
 });

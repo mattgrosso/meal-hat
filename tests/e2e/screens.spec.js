@@ -78,7 +78,7 @@ test('the shopping list: add, aisles, tick, and the details sheet', async ({ pag
   await page.locator('.shop-edit__field', { hasText: 'Aisle' }).locator('input').fill('7');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.shop-group', { hasText: 'Aisle 7' }).locator('.shop-item__name')).toHaveText(['SL Gnocchi']);
-  await expect(page.locator('.shop-group', { hasText: 'Aisle 7' }).locator('.shop-item__amount')).toHaveText('2');
+  await expect(page.locator('.shop-group', { hasText: 'Aisle 7' }).locator('.shop-meta__part--qty')).toHaveText('2');
 
   // Tick: into the cart, and recorded as bought.
   await page.locator('.shop-item', { hasText: 'SL Garlic' }).locator('.shop-item__tick').click();

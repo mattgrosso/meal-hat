@@ -81,7 +81,7 @@ const clip = (text, max) => (String(text).length <= max ? String(text) : `${Stri
  * ({ cookDay, shopTold, checkToldFor }); `lastCheckAt` is when the kitchen
  * was last read out (ms), `listCount` how many rows wait on the shopping list.
  */
-export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, state = {}, prepTimes = {}, now = new Date() } = {}) {
+export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, shopPlan = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
   const { day, minute } = localTime(now);
   const next = { ...state };
   const out = [];
@@ -174,17 +174,22 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
     if (daytime && view.together <= SHOP_AT && !next.shopTold) {
       next.shopTold = { at: now.getTime(), left: view.together };
       const left = view.together === 0 ? 'No full dinners' : `${view.together} dinner${view.together === 1 ? '' : 's'}`;
-      out.push({ kind: 'shop', title: 'Time to shop', body: clip(`${left} left in the house.${listCount ? ` ${listCount} on the list.` : ''}`, 90), path: '/shopping-list', badge: 1 });
+      out.push({ kind: 'shop', title: 'Time to shop', body: clip(`${left} left in the house. Time to plan the shop.`, 90), path: '/shopping-list', badge: 1 });
     }
   }
 
   // creamery: the farm order closes on Mondays (2026-12-17, Matt: "we need to
-  // update our order by a certain date"). Said once that morning, and only
-  // when the list holds something the menu wants from it. Rides on "shop".
+  // update our order by a certain date"). Said once that morning. Planning
+  // the shop is by hand now, so when it hasn't been done this week the
+  // notice asks for it; when it has, it says what to add. Rides on "shop".
   const monday = new Date(`${day}T12:00:00Z`).getUTCDay() === 1;
-  if (daytime && monday && creameryCount > 0 && state.creameryToldFor !== day) {
+  const plannedLately = Number(shopPlan?.appliedAt) > 0 && now.getTime() - Number(shopPlan.appliedAt) < 6 * DAY;
+  if (daytime && monday && state.creameryToldFor !== day && (creameryCount > 0 || !plannedLately)) {
     next.creameryToldFor = day;
-    out.push({ kind: 'shop', title: 'Creamery order closes today', body: `${creameryCount} thing${creameryCount === 1 ? '' : 's'} on the list to add to the South Mountain order.`, path: '/shopping-list', badge: 1 });
+    const body = creameryCount > 0
+      ? `${creameryCount} thing${creameryCount === 1 ? '' : 's'} on the list to add to the South Mountain order.`
+      : 'Plan the shop to see what to get from the creamery this week.';
+    out.push({ kind: 'shop', title: 'Creamery order closes today', body, path: '/shopping-list', badge: 1 });
   }
 
   // check: once per lapse.

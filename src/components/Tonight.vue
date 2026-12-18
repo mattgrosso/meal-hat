@@ -85,11 +85,10 @@
 // for a new menu (the kitchen wall does the same; a marker in the fridge
 // keeps them from both asking), and where the menu's "to buy" is put onto
 // the shopping list.
-import { v4 as uuidv4 } from 'uuid';
-import { get, ref, set } from 'firebase/database';
+import { ref, set } from 'firebase/database';
 import { auth, db } from '@/firebase';
 import Header from '@/components/Header.vue';
-import { buyListWrites, hasSettled, jobIsLive, menuIsStale, menuNow } from '@/store/menu.js';
+import { hasSettled, jobIsLive, menuIsStale, menuNow } from '@/store/menu.js';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { refreshThisDevice } from '@/utils/push.js';
@@ -209,29 +208,16 @@ export default {
         this.look();
       }
     },
-    // The menu's "to buy" goes onto the shopping list by itself, once per
-    // menu (buyListWrites is safe to repeat, so a second phone doing the same
-    // adds nothing).
+    // The menu's "to buy" reaches the shopping list only when the shop was
+    // asked to be planned (store/menu.js shopPlanDue); otherwise a new menu
+    // changes Tonight and leaves the list alone.
     async syncShopping (menu) {
       if (!menu?.madeAt || this.syncedFor === menu.madeAt || !this.hat) return;
       this.syncedFor = menu.madeAt;
-      try {
-        // Read both afresh: this screen can be up before the store's own
-        // copies arrive, and against an empty list every food looks new.
-        const [catalog, shoppingList] = await Promise.all([
-          get(ref(db, `${this.hat}/grocery-catalog`)), get(ref(db, `${this.hat}/shopping-list`))
-        ]);
-        const { writes } = buyListWrites(menu, { catalog: catalog.val() || {}, shoppingList: shoppingList.val() || {}, newId: uuidv4 });
-        const byNode = { 'grocery-catalog': {}, 'shopping-list': {} };
-        for (const [path, value] of Object.entries(writes)) { const [node, id] = path.split('/'); byNode[node][id] = value; }
-        // Merged key by key, never a whole-node write (CLAUDE.md, the shopping-list write invariant).
-        for (const [node, value] of Object.entries(byNode)) {
-          if (Object.keys(value).length) await this.$store.dispatch('mergeDBValue', { path: node, value });
-        }
-      } catch (error) {
+      this.$store.dispatch('applyShopPlan', menu).catch((error) => {
         this.syncedFor = 0;
         console.warn('Could not put the menu\'s shopping on the list:', error);
-      }
+      });
     }
   }
 };

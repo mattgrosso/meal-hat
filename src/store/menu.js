@@ -218,6 +218,24 @@ const whereFrom = (item, menu) => (item?.shop === 'creamery'
   ? { shop: 'creamery', ...(item.creameryId ? { creameryId: String(item.creameryId) } : {}), ...(menu?.creamery?.orderBy ? { orderBy: menu.creamery.orderBy, arrives: menu.creamery.arrives } : {}) }
   : {});
 
+/**
+ * Planning the shop is asked for, never automatic (Matt, 2026-12-17: "Maybe
+ * the meal generator should only happen manually. So, I'll see that the
+ * runway is getting short and I'll load the list and tell it to generate").
+ * The menu still rewrites itself after every read-out and receipt, so
+ * Tonight stays true; its buy list reaches the shopping list only when
+ * <hat>/shopPlan.wanted was set ("Plan the shop") before the menu was made.
+ * Used by the app and by the notifications Lambda, which applies it with
+ * nobody's phone open.
+ */
+export const shopPlanDue = (plan, menu) => Boolean(plan?.wanted && menu?.madeAt && Number(menu.madeAt) >= Number(plan.wanted) && plan.appliedFor !== menu.madeAt);
+
+/** The writes (paths under the hat) that put a planned menu's buy list on the list and close the plan. */
+export function shopPlanWrites (menu, { catalog = {}, shoppingList = {}, newId, now = Date.now() }) {
+  const { writes, added, removed } = buyListWrites(menu, { catalog, shoppingList, newId });
+  return { writes: { ...writes, 'shopPlan/wanted': null, 'shopPlan/appliedFor': menu.madeAt, 'shopPlan/appliedAt': now }, added, removed };
+}
+
 /** A Something new row still waiting for a yes or no (its own box on the list). */
 export const inNewBox = (row) => Boolean(row?.tryFor) && !row.tryConfirmed;
 

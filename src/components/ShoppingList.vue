@@ -43,6 +43,18 @@
       </div>
       <p v-if="reworkNote" class="shop-rework__note" role="status">{{ reworkNote }}</p>
 
+      <!-- Planning the shop is asked for, never automatic (store/menu.js
+           shopPlanDue; Matt, 2026-12-17: "I'll see that the runway is
+           getting short and I'll load the list and tell it to generate").
+           A fresh menu's buy list goes on the list when it lands, even with
+           the phone put away (the notifications Lambda applies it too). -->
+      <div class="shop-plan">
+        <button type="button" class="rv-pill shop-plan__go" :class="{ 'shop-rework--busy': planningShop }" :disabled="planningShop" :aria-busy="planningShop" @click="planShop">
+          <i class="bi bi-stars" aria-hidden="true"/> {{ planningShop ? 'Planning the shop…' : 'Plan the shop' }}
+        </button>
+        <p class="shop-plan__note" :class="{ 'shop-plan__note--done': shopPlanDone }" role="status">{{ shopPlanLine }}</p>
+      </div>
+
       <!-- Talking about the list (ListTalk.vue, store/listTalk.js). -->
       <button type="button" class="rv-pill shop-talk" @click="talking = true">
         <i class="bi bi-chat-dots" aria-hidden="true"/> Talk about the list
@@ -269,8 +281,11 @@ import { openRowForGrocery } from '@/store/purchases';
 import { suggestRegulars, suggestionReason, answerPatch } from '@/store/regularSuggestions';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { sectionOf, spotOf, outOfStock, runningLow } from '@/store/harrisTeeter';
-import { inNewBox } from '@/store/menu';
-import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, CREAMERY_STORE } from '@/store/creamery';
+import { inNewBox, jobIsLive } from '@/store/menu';
+import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
+import { get, ref } from 'firebase/database';
+import { auth, db } from '@/firebase';
+import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, creameryWeek, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
 const BUSY_REASON = 'shopping-list';
@@ -316,6 +331,12 @@ export default {
 
       // True while the list is being worked out (see planList).
       planning: false,
+      // "Plan the shop": the household's plan (<hat>/shopPlan), whether this
+      // screen is waiting on it, and what happened.
+      shopPlan: null,
+      planningShop: false,
+      shopPlanProblem: '',
+      shopPlanDone: '',
       // "Work it out again" pressed: spinning, then what it changed.
       reworking: false,
       reworkNote: '',
@@ -329,6 +350,7 @@ export default {
   async mounted () {
     this.planList();
     this.askForJudgement();
+    this.watchShopPlan();
 
     // Close suggestions when clicking outside
     this.handleDocumentClick = (e) => {
@@ -346,6 +368,7 @@ export default {
     // accumulate on every visit to this page.
     clearTimeout(this.judgementTimer);
     clearTimeout(this.reworkTimer);
+    clearInterval(this.shopPlanPoll);
     document.removeEventListener('click', this.handleDocumentClick);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     if (this.handleServiceWorkerMessage && 'serviceWorker' in navigator) {
@@ -515,6 +538,16 @@ export default {
       return this.editingRow ? (this.$store.state.shoppingList || {})[this.editingRow.id] || null : null;
     },
 
+    shopPlanLine () {
+      if (this.shopPlanProblem) return this.shopPlanProblem;
+      if (this.shopPlanDone) return this.shopPlanDone;
+      if (this.planningShop) return 'About four minutes. You can leave; the list fills in by itself.';
+      const at = Number(this.shopPlan?.appliedAt);
+      const when = at ? new Date(at).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' }) : '';
+      const creamery = `Creamery order closes ${dayLabel(creameryWeek().orderBy).split(',')[0]}.`;
+      return when ? `Last planned ${when}. ${creamery}` : `Plans the next week's buying from what's in the house. ${creamery}`;
+    },
+
     // What the menu wants from the creamery (Something new keeps its own).
     creameryRows () {
       return this.sortedShoppingList.filter((row) => isCreamery(row) && !inNewBox(row));
@@ -557,7 +590,10 @@ export default {
       };
       for (const item of this.sortedShoppingList) {
         if (inNewBox(item) || isCreamery(item)) continue; // shown in their own boxes
-        const section = sectionOf(catalog[item.groceryId]?.ht);
+        // A food the store doesn't know goes by the aisle typed in its sheet.
+        const ht = catalog[item.groceryId]?.ht;
+        const typed = Number(item.aisle) || 0;
+        const section = sectionOf((!ht || ht.missing) && typed ? { aisle: { number: typed } } : ht);
         if (!groups.has(section.key)) groups.set(section.key, { label: section.label, order: section.order, items: [] });
         groups.get(section.key).items.push(item);
       }
@@ -578,6 +614,87 @@ export default {
     runningLowNote,
     suggestionReason,
 
+    // Plan the shop: a fresh menu, asked for here; its buy list goes on the
+    // list when it lands (applyShopPlan), here or wherever it's seen first.
+    async planShop () {
+      if (this.planningShop) return;
+      this.shopPlanProblem = '';
+      this.shopPlanDone = '';
+      const fridgeKey = this.$store.state.fridgeKeyForHat;
+      if (!fridgeKey) { this.shopPlanProblem = 'The house isn\'t set up yet: read out the kitchen first.'; return; }
+      this.planningShop = true;
+      markBusy('shop-plan');
+      try {
+        await this.$store.dispatch('askShopPlan');
+        await this.readShopPlan();
+        this.pollShopPlan();
+        const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+        const fresh = await ensureMenu({ hat: this.$store.state.databaseTopKey, fridgeKey, idToken, meals: this.$store.state.meals || {}, catalog: this.$store.state.groceryCatalog || {}, force: true });
+        if (fresh) await this.landShopPlan(fresh);
+      } catch (error) {
+        this.shopPlanProblem = `Couldn't plan the shop: ${error.message || error}. Try again in a moment.`;
+        this.planningShop = false;
+        clearInterval(this.shopPlanPoll);
+        this.$store.dispatch('mergeDBValue', { path: 'shopPlan', value: { wanted: null } }).catch(() => {});
+      } finally {
+        clearBusy('shop-plan');
+      }
+    },
+    async readShopPlan () {
+      const hat = this.$store.state.databaseTopKey;
+      if (!hat) return null;
+      this.shopPlan = (await get(ref(db, `${hat}/shopPlan`))).val();
+      return this.shopPlan;
+    },
+    // On open: a plan asked for (here or on another phone) and not landed
+    // yet shows as working, and is watched until it lands.
+    async watchShopPlan () {
+      for (let waited = 0; waited < 8000 && !this.$store.state.databaseTopKey; waited += 250) await new Promise((resolve) => setTimeout(resolve, 250));
+      const plan = await this.readShopPlan().catch(() => null);
+      if (plan?.wanted) { this.planningShop = true; this.pollShopPlan(); this.checkShopPlan(); }
+    },
+    pollShopPlan () {
+      clearInterval(this.shopPlanPoll);
+      this.shopPlanPoll = setInterval(() => this.checkShopPlan(), 10000);
+    },
+    async checkShopPlan () {
+      const fridgeKey = this.$store.state.fridgeKeyForHat;
+      if (!fridgeKey) return;
+      try {
+        const plan = await this.readShopPlan();
+        const { menu, job } = await readMenu(fridgeKey);
+        if (!plan?.wanted) {
+          // Landed elsewhere (another phone, or the server's sweep).
+          if (this.planningShop) this.finishShopPlan(plan);
+          return;
+        }
+        if (menu && Number(menu.madeAt) >= Number(plan.wanted)) return this.landShopPlan(menu);
+        // Nothing working on it and nothing came: say so rather than spin.
+        if (!jobIsLive(job) && Date.now() - Number(plan.wanted) > 15 * 60 * 1000) {
+          this.planningShop = false;
+          clearInterval(this.shopPlanPoll);
+          this.shopPlanProblem = 'The plan never came back. Try again.';
+          this.$store.dispatch('mergeDBValue', { path: 'shopPlan', value: { wanted: null } }).catch(() => {});
+        }
+      } catch (error) {
+        console.warn('Could not check the shop plan:', error);
+      }
+    },
+    async landShopPlan (menu) {
+      const before = this.sortedShoppingList.length;
+      await this.$store.dispatch('applyShopPlan', menu);
+      const plan = await this.readShopPlan();
+      if (!plan?.wanted) this.finishShopPlan(plan, before);
+    },
+    finishShopPlan (plan, before = null) {
+      this.planningShop = false;
+      clearInterval(this.shopPlanPoll);
+      this.$nextTick(() => {
+        const creamery = this.creameryRows.length;
+        const total = this.sortedShoppingList.length;
+        this.shopPlanDone = `Planned: ${total} to buy${creamery ? `, ${creamery} of them from the creamery` : ''}.${before !== null && total !== before ? ` (${total > before ? '+' : ''}${total - before} since before.)` : ''}`;
+      });
+    },
     // Yes to a dinner to try: its food joins the aisles (and the creamery
     // box), each row still saying which dinner it is for.
     async keepNew (name) {
@@ -1236,6 +1353,12 @@ export default {
 .shop-rework--busy .bi { animation: shop-spin 0.8s linear infinite; }
 @keyframes shop-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .shop-rework--busy .bi { animation: none; } }
+.shop-plan { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.2rem 0 0.6rem; }
+.shop-plan__go { width: 100%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; background: #274c77; border-color: #274c77; color: #fff; font-weight: 800; }
+.shop-plan__go.shop-rework--busy { background: #eef2f7; color: #274c77; }
+.shop-plan__go.shop-rework--busy .bi { animation: shop-spin 1.2s linear infinite; }
+.shop-plan__note { margin: 0; color: #4a5560; font-size: 0.88rem; }
+.shop-plan__note--done { color: #1f4d2c; font-weight: 600; }
 .shop-rework__note { margin: 0 0 0.6rem; padding: 0.45rem 0.7rem; border-radius: 0.6rem; background: #e8f3ec; color: #1f4d2c; font-weight: 600; font-size: 0.92rem; }
 .shop-new { margin: 0 0 1.2rem; padding: 0.9rem 1rem 0.6rem; border: 2px solid #274c77; border-radius: 1rem; background: #f5f8fc; }
 .shop-new__eyebrow { margin: 0; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #c2410c; }
@@ -1253,7 +1376,7 @@ export default {
 
 .shop-items { list-style: none; margin: 0; padding: 0; }
 .shop-item { display: flex; align-items: center; gap: 0.5rem; min-height: 56px; border-bottom: 1px solid #eef0f2; }
-.shop-item__tick { flex: 0 0 auto; width: 48px; height: 48px; margin-right: -6px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; }
+.shop-item__tick { flex: 0 0 auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: flex-end; border: 0; background: transparent; }
 .shop-item__tick span { width: 26px; height: 26px; border: 2px solid #274c77; border-radius: 50%; }
 .shop-item__tick:active span { background: #274c77; }
 .shop-item__main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0.4rem 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; }

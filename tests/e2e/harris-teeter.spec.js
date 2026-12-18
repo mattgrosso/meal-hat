@@ -130,3 +130,61 @@ test('the creamery order is its own box, and a tick says where the food came fro
   await expect.poll(async () => (await read(request, `${HAT}/shopping-list/soy/shop`))).toBe('creamery');
   await page.screenshot({ path: 'test-results/creamery-2-sheet.png' });
 });
+
+// Planning the shop is asked for (store/menu.js shopPlanDue): "Plan the shop"
+// asks for a fresh menu, and its buy list goes on the list when it lands,
+// Harris Teeter food in the aisles and creamery food in its box.
+test('"Plan the shop" puts the new menu\'s buying on the list', async ({ page, request }) => {
+  await page.setViewportSize({ width: 382, height: 590 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+  await put(request, `${HAT}/grocery-catalog`, {
+    milk: { id: 'milk', name: 'Milk', ht: product('1', 'HT 2% Milk', '1 gal', { number: 61, label: 'Dairy', side: 'L', bay: 1 }, 4.39, 0, ['Dairy']) }
+  });
+  await put(request, `${HAT}/shopping-list`, null);
+  await put(request, `${HAT}/shopPlan`, null);
+  await put(request, `${HAT}/fridgeKey`, JSON.stringify(FRIDGE));
+  await put(request, `fridge/${FRIDGE}/timers`, Object.fromEntries(['Pasta', 'Rice', 'Beans', 'Cheese', 'Bread'].map((title, i) => [`t${i}`, { title, quantity: 1, expiryDate: '2027-06-01T00:00:00.000Z' }])));
+  await put(request, `fridge/${FRIDGE}/menu`, null);
+  await put(request, `fridge/${FRIDGE}/menuJob`, null);
+
+  let asked = 0;
+  await page.route('**/scan**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      const body = JSON.parse(req.postData() || '{}');
+      if (body.store) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) });
+      asked += 1;
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ jobId: '00000000-0000-4000-8000-000000000009', status: 'pending' }) });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'done',
+        kind: 'menu',
+        menu: {
+          note: 'Low on milk.',
+          dinners: [],
+          buy: [{ name: 'Milk', amount: '1 gal', why: 'out of it', shop: 'store' }, { name: 'Chicken - Thighs - Boneless', amount: '2 lb', why: 'stir fry all three eat', shop: 'creamery', creameryId: '11' }],
+          tryNext: [],
+          creamery: { orderBy: '2099-12-21', arrives: '2099-12-24' }
+        }
+      })
+    });
+  });
+
+  await navigateDirectly(page, '/shopping-list');
+  await expect(page.locator('.shop-plan__go')).toHaveText(/Plan the shop/, { timeout: 20000 });
+  await expect(page.locator('.shop-item')).toHaveCount(0);
+  await page.getByRole('button', { name: /Plan the shop/ }).click();
+  await expect(page.locator('.shop-plan__note')).toContainText('Planned: 2 to buy, 1 of them from the creamery', { timeout: 30000 });
+  expect(asked).toBe(1);
+  await expect(page.locator('.shop-group', { hasText: 'Dairy' })).toContainText('Milk');
+  await expect(page.locator('.shop-creamery')).toContainText('Chicken - Thighs - Boneless');
+  const plan = await read(request, `${HAT}/shopPlan`);
+  expect(plan.wanted).toBeUndefined();
+  expect(plan.appliedAt).toBeGreaterThan(0);
+  await page.screenshot({ path: 'test-results/plan-shop.png' });
+});

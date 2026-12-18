@@ -43,7 +43,7 @@ describe('time to shop', () => {
   const two = { tofu: full.tofu, dogs: full.dogs };
   it('is said once when the dinners run down to two, with what is on the list', () => {
     const first = dueNotices({ menu, timers: two, listCount: 14, now: at(10) });
-    expect(first.notices).toEqual([{ kind: 'shop', title: 'Time to shop', body: '2 dinners left in the house. 14 on the list.', path: '/shopping-list', badge: 1 }]);
+    expect(first.notices).toEqual([{ kind: 'shop', title: 'Time to shop', body: '2 dinners left in the house. Time to plan the shop.', path: '/shopping-list', badge: 1 }]);
     expect(dueNotices({ menu, timers: two, listCount: 14, state: first.state, now: at(11) }).notices).toEqual([]);
     expect(dueNotices({ menu, timers: { tofu: full.tofu }, state: first.state, now: at(12) }).notices, 'running lower is the same news').toEqual([]);
   });

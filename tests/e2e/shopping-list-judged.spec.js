@@ -63,7 +63,10 @@ test('the reader\'s verdicts decide the list, once', async ({ page, request }) =
   await page.route('**/scan**', async (route) => {
     const req = route.request();
     if (req.method() === 'POST') {
-      asked.push(JSON.parse(req.postData()));
+      const body = JSON.parse(req.postData());
+      // The list's Harris Teeter check: nothing to look up in this test.
+      if (body.store) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) });
+      asked.push(body);
       return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ jobId: '00000000-0000-4000-8000-000000000001', status: 'pending' }) });
     }
     const last = asked[asked.length - 1].pantry;

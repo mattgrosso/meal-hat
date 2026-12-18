@@ -54,7 +54,7 @@ const DEPARTMENTS = [
 
 /** Where a food is in the walk: { key, label, order, number? }. */
 export function sectionOf (ht) {
-  if (!ht) return { ...byKey.ask, label: 'Not looked up yet' }
+  if (!ht) return { ...byKey.ask, label: 'Anywhere in the store' }
   if (ht.missing) return byKey.none
   const number = Number(ht.aisle?.number) || 0
   if (number >= 1 && number < 50) return { key: `aisle-${number}`, label: `Aisle ${number}`, order: 10 + number, number }

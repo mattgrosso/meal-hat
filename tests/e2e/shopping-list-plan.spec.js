@@ -218,7 +218,7 @@ test.describe('the shopping list, worked out on open', () => {
     await expect(mozz).toContainText('1 more package');
     await expect(mozz).toContainText('you have 2 packages (4 cups), meals need 5 cups');
     // The amount on the right is the shortfall, not the meals' whole 5 cups.
-    await expect(mozz.locator('.shop-item__amount')).toHaveText('1 more package');
+    await expect(mozz.locator('.shop-meta__part--qty')).toHaveText('1 more package');
 
     await mozz.screenshot({ path: 'test-results/shopping-list-partly.png' });
     const fits = await mozz.evaluate((li) => [li, ...li.querySelectorAll('*')]
