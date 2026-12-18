@@ -51,12 +51,12 @@ export const logPass = (hat, { mealId, name, minutes }) =>
  * REALLY took), a new one or a twist she would make again is remembered, and
  * tonight is written on the hat's record of what was eaten.
  */
-export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now(), timeChoice = null, verdict = null, fridgeKey = null, timers = {} }) {
+export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now(), timeChoice = null, verdict = null, amount = null, fridgeKey = null, timers = {} }) {
   const today = todayString(new Date(finishedAt));
   const tookMinutes = Math.max(1, Math.round((finishedAt - startedAt) / 60000));
   const used = await useUp(fridgeKey, dinner, timers).catch(() => []);
   if (verdict) await dbPatch(`${hat}/cooking/kitchen/tried/${dinner.mealId}`, { name: dinner.name, minutes: dinner.minutes, verdict, date: today, tookMinutes, kind: dinner.kind, basedOn: dinner.basedOn || null }).catch(() => null);
-  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used });
+  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used, ...(amount ? { amount } : {}) });
   const row = (globalThis.crypto?.randomUUID?.() || `${finishedAt}-${Math.random().toString(16).slice(2)}`);
   await dbPatch(hat, { [`drawnMeals/${row}`]: { id: row, name: dinner.name.slice(0, 60), assignedDate: today, manual: true, cookedOn: today } }).catch(() => null);
 }

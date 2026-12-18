@@ -62,6 +62,13 @@
       <h1 class="cook__step-title">{{ dinner.name }}</h1>
       <p class="cook__step-text">{{ dinner.finish }}</p>
       <p class="cook__took">{{ tookMinutes }} minutes, start to table.</p>
+      <!-- Every dinner: was there enough? It sizes the next menu (Matt, 2026-12-18). -->
+      <div class="cook__verdict">
+        <p class="cook__eyebrow">How much was there?</p>
+        <div class="cook__amount-actions">
+          <button v-for="choice in AMOUNTS" :key="choice.id" type="button" class="kbtn kbtn--huge" :class="{ 'kbtn--primary': amount === choice.id }" @click="amount = amount === choice.id ? null : choice.id">{{ choice.label }}</button>
+        </div>
+      </div>
       <!-- A new dinner: one answer, and it is how the hat grows. -->
       <div v-if="dinner.kind !== 'standby'" class="cook__verdict">
         <p class="cook__eyebrow">Make it again sometime?</p>
@@ -174,6 +181,8 @@ const showHow = ref(false);
 const confirmQuit = ref(false);
 const saving = ref(false);
 const verdict = ref(null); // for a new dinner: 'again' | 'no'
+const AMOUNTS = [{ id: 'little', label: 'Too little' }, { id: 'right', label: 'About right' }, { id: 'much', label: 'Too much' }];
+const amount = ref(null); // 'little' | 'right' | 'much', or not said
 const notHere = ref([]); // cards she says are not actually in the house
 const toggleNotHere = (cardId) => { notHere.value = notHere.value.includes(cardId) ? notHere.value.filter((id) => id !== cardId) : [...notHere.value, cardId]; };
 function reportNotHere () {
@@ -255,7 +264,7 @@ const cycleSound = () => { primeAudio(); sound.value = nextSoundMode(sound.value
 async function finish () {
   saving.value = true;
   try {
-    await logCooked(props.hat, { dinner: props.dinner, startedAt: props.startedAt, finishedAt: finishedAt.value || Date.now(), timeChoice: props.timeChoice, verdict: verdict.value, fridgeKey: props.fridgeKey, timers: props.house });
+    await logCooked(props.hat, { dinner: props.dinner, startedAt: props.startedAt, finishedAt: finishedAt.value || Date.now(), timeChoice: props.timeChoice, verdict: verdict.value, amount: amount.value, fridgeKey: props.fridgeKey, timers: props.house });
   } catch (error) {
     // Dinner is on the table either way; the log is a nicety.
     console.error('Could not save the dinner', error);

@@ -65,6 +65,25 @@ describe('what Claude is sent', () => {
     expect(prompt).toMatch(/\[mozz\] Mozzarella \(count 1; one package is 4 cups; 6 days left\)/);
     expect(prompt).toMatch(/\[pesto\] Pesto \(count 1\)/); // a placeholder date is not a use-by date
     expect(prompt).toMatch(/Carrie is vegetarian/);
+    expect(prompt).toMatch(/a large 43-year-old man/); // who eats, so it can size dinners
+  });
+  it('carries what the cook said about how much there was', () => {
+    const { pantry: said } = menuRequest({
+      timers,
+      catalog,
+      meals,
+      log: {
+        a: { name: 'Pesto Pasta', date: '2026-12-14', amount: 'little', used: [{ title: 'Cavatappi', amount: '1 lb' }, { title: 'Pesto', amount: 'half the jar' }] },
+        b: { name: 'Tacos', date: '2026-12-15', amount: 'much' },
+        c: { name: 'Soup', date: '2026-12-15' },
+        d: { name: 'Stew', date: '2026-09-01', amount: 'much' }
+      },
+      now: NOW
+    });
+    expect(said.amounts).toEqual(['2026-12-15: Tacos: too much', '2026-12-14: Pesto Pasta: too little (drew on 1 lb Cavatappi, half the jar Pesto)']);
+    expect(menuRequestError(said)).toBeNull();
+    expect(buildMenuPrompt(said)).toMatch(/HOW MUCH THERE WAS[^\n]*\n- 2026-12-15: Tacos: too much/);
+    expect(pantry.amounts).toBeUndefined(); // nothing said, nothing sent
   });
 });
 

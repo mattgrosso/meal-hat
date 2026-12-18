@@ -109,6 +109,15 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
     ...list(tried).filter((t) => t.verdict === 'no' && t.name).map((t) => line(`${t.name}: tried it, not for them`)),
     ...Object.entries(passed).filter(([, times]) => times >= 2).map(([name, times]) => line(`${name}: passed on ${times} times lately`))
   ].slice(0, 40);
+  // "How much was there?" on the finish screen (CookView.vue): too little or too
+  // much, with what the dinner drew on, so the next menu sizes it better.
+  const SAID = { little: 'too little', right: 'about right', much: 'too much' };
+  const amounts = list(log).filter((entry) => entry.name && SAID[entry.amount] && toDay(entry.date) >= iso(new Date(now.getTime() - 60 * DAY)))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .map((entry) => {
+      const drew = list(entry.used).map((u) => (u && u.title ? `${u.amount || ''} ${u.title}`.trim() : '')).filter(Boolean).join(', ');
+      return line(`${toDay(entry.date)}: ${entry.name}: ${SAID[entry.amount]}${drew ? ` (drew on ${drew})` : ''}`);
+    }).slice(0, 30);
   const notThere = list(missing).filter((m) => m.food && toDay(m.date) >= since)
     .map((m) => line(`${toDay(m.date)}: no ${m.food}${m.dinner ? ` (for ${m.dinner})` : ''}`)).slice(0, 30);
 
@@ -120,7 +129,7 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
   const refusedNames = new Set(list(turnedDown).map((t) => String(t?.name || '').toLowerCase()));
   const already = list(chosen).filter((t) => t && t.name && !refusedNames.has(String(t.name).toLowerCase())).slice(0, 4)
     .map((t) => line(`${t.name}${t.line ? `: ${t.line}` : ''}${(t.buy || []).length ? ` (needs ${(t.buy || []).map((b) => b.name).join(', ')})` : ''}`));
-  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(shopping.length ? { shopping } : {}), ...(already.length ? { chosen: already } : {}), today } };
+  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(amounts.length ? { amounts } : {}), ...(shopping.length ? { shopping } : {}), ...(already.length ? { chosen: already } : {}), today } };
 }
 
 /** Can this dinner be made from the cards as they stand? Also what it lacks. A card within 15% of the amount counts: "about half a bag" is not a measurement. */

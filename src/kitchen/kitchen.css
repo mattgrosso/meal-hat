@@ -156,6 +156,7 @@ body.kitchen-body .bug-report-trigger { left: auto !important; right: 20px; }
 .newone__line { font-size: var(--k-sm); color: var(--k-muted); }
 .cook__verdict { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 .cook__verdict-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cook__amount-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 
 .tonight__check { color: var(--k-accent); }
 
