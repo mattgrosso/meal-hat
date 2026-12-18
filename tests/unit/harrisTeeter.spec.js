@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sectionOf, spotOf, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS } from '@/store/harrisTeeter.js';
+import { sectionOf, spotOf, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS, photoOf } from '@/store/harrisTeeter.js';
 import kroger from '../../aws-lambda/kroger.js';
 
 const { pickProduct, shapeProduct, searchTerm } = kroger;
@@ -90,3 +90,15 @@ describe('picking the product a food means (aws-lambda/kroger.js)', () => {
     expect(shaped).toMatchObject({ id: '0001', name: 'HT Traders Coconut Milk', aisle: { number: 1, label: '', side: 'L', bay: 12 }, price: 2.19, promo: 2, stock: 'HIGH' });
   });
 });
+
+describe('photoOf', () => {
+  it('builds the store photo address from the product id', () => {
+    expect(photoOf({ id: '0000000004515', name: 'Fennel' })).toBe('https://www.kroger.com/product/images/large/front/0000000004515')
+    expect(photoOf({ id: '0000000004515' }, 'thumbnail')).toBe('https://www.kroger.com/product/images/thumbnail/front/0000000004515')
+  })
+  it('has no photo for a food the store does not know', () => {
+    expect(photoOf(null)).toBe(null)
+    expect(photoOf({ missing: true, at: 1 })).toBe(null)
+    expect(photoOf({ id: '../x' })).toBe(null)
+  })
+})

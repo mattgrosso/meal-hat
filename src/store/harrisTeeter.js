@@ -99,6 +99,18 @@ export function priceOf (ht) {
     : { now: `${money(ht.price)}${per}`, was: '', sale: false }
 }
 
+/**
+ * The store's own photo of the product, so an unfamiliar food can be spotted
+ * on the shelf (Matt, 2026-12-18). Kroger serves every product's front photo
+ * at a fixed address built from its id (checked: loads from any site); a
+ * product without one 404s, and the sheet then hides the picture.
+ * Sizes: thumbnail, small, medium, large, xlarge.
+ */
+export function photoOf (ht, size = 'large') {
+  if (!ht || ht.missing || !/^\d{6,20}$/.test(String(ht.id || ''))) return null
+  return `https://www.kroger.com/product/images/${size}/front/${ht.id}`
+}
+
 export const outOfStock = (ht) => Boolean(ht && /OUT_OF_STOCK|NOT_CARRIED/.test(ht.stock || ''))
 export const runningLow = (ht) => Boolean(ht && ht.stock === 'LOW')
 

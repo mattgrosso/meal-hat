@@ -204,6 +204,7 @@
         <section v-if="!editingIsCreamery" class="shop-ht" aria-label="At Harris Teeter">
           <p class="shop-ht__head">At Harris Teeter</p>
           <template v-if="editHt && !editHt.missing">
+            <img v-if="photoOf(editHt) && !brokenPhotos[editHt.id]" :key="editHt.id" :src="photoOf(editHt)" class="shop-ht__photo" :alt="`What ${editHt.name} looks like`" @error="brokenPhotos[editHt.id] = true">
             <p class="shop-ht__name">{{ editHt.name }} <span class="rv-muted">{{ editHt.size }}</span></p>
             <p class="shop-ht__where">{{ sectionLabel(editHt) }}<template v-if="spotText(editHt)"> · {{ spotText(editHt) }}</template></p>
             <p v-if="outOfStockHt(editHt)" class="shop-out">Out of stock there right now</p>
@@ -221,8 +222,11 @@
             <ul class="shop-ht__results">
               <li v-for="product in productResults" :key="product.id">
                 <button type="button" @click="pickProduct(product)">
-                  <span class="shop-ht__name">{{ product.name }} <span class="rv-muted">{{ product.size }}</span></span>
-                  <span class="shop-ht__where">{{ sectionLabel(product) }}<template v-if="product.size"> · {{ product.size }}</template><template v-if="outOfStockHt(product)"> · out of stock</template></span>
+                  <img v-if="photoOf(product, 'thumbnail') && !brokenPhotos[product.id]" :src="photoOf(product, 'thumbnail')" class="shop-ht__thumb" alt="" loading="lazy" @error="brokenPhotos[product.id] = true">
+                  <span class="shop-ht__result-text">
+                    <span class="shop-ht__name">{{ product.name }} <span class="rv-muted">{{ product.size }}</span></span>
+                    <span class="shop-ht__where">{{ sectionLabel(product) }}<template v-if="product.size"> · {{ product.size }}</template><template v-if="outOfStockHt(product)"> · out of stock</template></span>
+                  </span>
                 </button>
               </li>
             </ul>
@@ -280,7 +284,7 @@ import { runningLowNote, packagesBought } from '@/store/usage';
 import { openRowForGrocery } from '@/store/purchases';
 import { suggestRegulars, suggestionReason, answerPatch } from '@/store/regularSuggestions';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
-import { sectionOf, spotOf, outOfStock, runningLow } from '@/store/harrisTeeter';
+import { sectionOf, spotOf, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
 import { inNewBox, jobIsLive } from '@/store/menu';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { get, ref } from 'firebase/database';
@@ -299,6 +303,8 @@ export default {
   },
   data () {
     return {
+      // Products whose store photo failed to load (none on file): hidden.
+      brokenPhotos: {},
       // The "Talk about the list" sheet is open.
       talking: false,
       // Quick add functionality
@@ -1030,6 +1036,9 @@ export default {
     outOfStockHt (ht) {
       return outOfStock(ht);
     },
+    photoOf (ht, size) {
+      return photoOf(ht, size);
+    },
     startPicking () {
       this.pickingProduct = true;
       this.productSearch = this.editingGrocery?.name || '';
@@ -1392,7 +1401,10 @@ export default {
 .shop-ht__search { display: flex; gap: 0.4rem; margin: 0.5rem 0; }
 .shop-ht__search input { flex: 1; min-width: 0; font-size: 16px; }
 .shop-ht__results { list-style: none; margin: 0; padding: 0; max-height: 40dvh; overflow-y: auto; }
-.shop-ht__results button { display: flex; flex-direction: column; width: 100%; padding: 0.5rem 0.2rem; border: 0; border-bottom: 1px solid #e3e9f1; background: transparent; text-align: left; font: inherit; color: inherit; }
+.shop-ht__photo { display: block; width: 100%; height: 11rem; margin: 0.4rem 0 0.5rem; object-fit: contain; background: #fff; border-radius: 0.6rem; }
+.shop-ht__thumb { flex: none; width: 3rem; height: 3rem; object-fit: contain; background: #fff; border-radius: 0.4rem; }
+.shop-ht__result-text { display: flex; flex-direction: column; min-width: 0; }
+.shop-ht__results button { display: flex; flex-direction: row; align-items: center; gap: 0.6rem; width: 100%; padding: 0.5rem 0.2rem; border: 0; border-bottom: 1px solid #e3e9f1; background: transparent; text-align: left; font: inherit; color: inherit; }
 .shop-creamery { margin: 0 0 1.2rem; padding: 0.9rem 1rem 0.8rem; border: 2px solid #2e6b3f; border-radius: 1rem; background: #f3f8f2; }
 .shop-creamery__eyebrow { color: #2e6b3f; }
 .shop-creamery__title { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; font-weight: 800; color: #1f4d2c; }
