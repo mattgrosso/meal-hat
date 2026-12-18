@@ -1,6 +1,9 @@
 const { test, expect } = require('@playwright/test');
 const { setupAuthAndDisableTutorial, navigateDirectly } = require('./test-utils.js');
 
+// Both tests write the same emulator hat.
+test.describe.configure({ mode: 'serial' });
+
 // The list walks Harris Teeter (src/store/harrisTeeter.js, 2026-12-17): each
 // food carries the product it means there, and the list is in the store's
 // order with where on the shelf, the price and any sale. A food it hasn't
@@ -76,4 +79,42 @@ test('the list is in Harris Teeter order, with where, price and sales; a new foo
   await page.setViewportSize({ width: 951, height: 669 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: 'test-results/ht-3-open.png' });
+});
+
+// South Mountain Creamery (src/store/creamery.js): what the menu sends there
+// sits in its own box under the order's deadline, out of the Harris Teeter
+// walk; a tick records on the food that it came from the creamery, which is
+// how the menu knows the meat is Carrie's too.
+test('the creamery order is its own box, and a tick says where the food came from', async ({ page, request }) => {
+  await page.setViewportSize({ width: 382, height: 590 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+  await put(request, `${HAT}/grocery-catalog`, {
+    th: { id: 'th', name: 'Chicken - Thighs - Boneless', ht: product('9', 'HT Boneless Chicken Thighs', '1 lb', null, 4.99, 0, ['Meat & Seafood']) },
+    soy: { id: 'soy', name: 'Soy sauce', ht: product('8', 'Kikkoman Soy Sauce', '15 fl oz', { number: 1, label: '', side: 'L', bay: 12 }, 5.79) }
+  });
+  await put(request, `${HAT}/shopping-list`, {
+    th: { id: 'th', groceryId: 'th', quantity: 1, source: 'manual', purchased: false, menuStamp: 7, fromMenu: '2 lb: for the stir fry', shop: 'creamery', creameryId: '11' },
+    soy: { id: 'soy', groceryId: 'soy', quantity: 1, source: 'manual', purchased: false }
+  });
+  await put(request, `${HAT}/fridgeKey`, JSON.stringify(FRIDGE));
+  await page.route('**/scan**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) }));
+
+  await navigateDirectly(page, '/shopping-list');
+  const box = page.locator('.shop-creamery');
+  await expect(box).toContainText('Chicken - Thighs - Boneless', { timeout: 20000 });
+  await expect(box.locator('.shop-creamery__title')).toContainText(/Order by Monday, /);
+  await expect(page.locator('.shop-group .shop-item__name', { hasText: 'Chicken' })).toHaveCount(0);
+  await expect(page.locator('.shop-group .shop-item__name', { hasText: 'Soy sauce' })).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/creamery-1-list.png' });
+
+  await box.getByRole('button', { name: /is in the creamery order/ }).click();
+  await expect.poll(async () => (await read(request, `${HAT}/grocery-catalog/th/boughtAt`))?.shop).toBe('creamery');
+
+  // Moving soy sauce to the creamery by hand, in its sheet.
+  await page.locator('.shop-item__main', { hasText: 'Soy sauce' }).click();
+  await page.getByRole('button', { name: 'The creamery' }).click();
+  await expect.poll(async () => (await read(request, `${HAT}/shopping-list/soy/shop`))).toBe('creamery');
+  await page.screenshot({ path: 'test-results/creamery-2-sheet.png' });
 });

@@ -65,6 +65,9 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
       const card = { id, title: String(timer.title).slice(0, 80), quantity: Number(timer.quantity) > 0 ? Number(timer.quantity) : 1 };
       // What one package holds, in the unit their own meals use: it is what lets "2 cups" become half a bag.
       if (entry && Number(entry.packageSize) > 0 && entry.defaultUnits) card.unit = `${entry.packageSize} ${entry.defaultUnits}`.slice(0, 40);
+      // Where the app last had it bought (the list records it on the tick):
+      // the creamery's meat is the only meat Carrie eats.
+      if (entry?.boughtAt?.shop === 'creamery') card.creamery = true;
       if (timer.shelfStable) card.pantry = true;
       else if (timer.seenAt) card.seen = toDay(timer.seenAt);
       else card.daysLeft = Math.floor((new Date(timer.expiryDate).getTime() - now.getTime()) / DAY);
@@ -189,7 +192,7 @@ export function jobIsLive (job, now = Date.now(), staleMs = 6 * 60 * 1000) {
 /** The answer from the service, as it is stored. */
 export function storedMenu (result, { wanted, now = Date.now() } = {}) {
   const menu = result?.menu || {};
-  return { madeAt: now, madeFor: Number(wanted) || now, note: menu.note || '', dinners: menu.dinners || [], buy: menu.buy || [], tryNext: menu.tryNext || [] };
+  return { madeAt: now, madeFor: Number(wanted) || now, note: menu.note || '', dinners: menu.dinners || [], buy: menu.buy || [], tryNext: menu.tryNext || [], ...(menu.creamery ? { creamery: menu.creamery } : {}) };
 }
 
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -208,6 +211,13 @@ const sameFood = (a, b) => String(a || '').trim().toLowerCase().replace(/e?s$/, 
  * to the hat. `newId()` makes ids. Rows are `source: 'manual'` (every reader
  * of the list already knows that kind) marked with `menuStamp` and `fromMenu`.
  */
+// Where the menu said to buy it (2026-12-17): a creamery row carries the
+// creamery's item and the order it belongs to, so the list can box it apart
+// from the Harris Teeter walk, and the tick can record where it came from.
+const whereFrom = (item, menu) => (item?.shop === 'creamery'
+  ? { shop: 'creamery', ...(item.creameryId ? { creameryId: String(item.creameryId) } : {}), ...(menu?.creamery?.orderBy ? { orderBy: menu.creamery.orderBy, arrives: menu.creamery.arrives } : {}) }
+  : {});
+
 export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId }) {
   const stamp = Number(menu?.madeAt) || 0;
   const writes = {};
@@ -242,7 +252,8 @@ export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId })
       source: 'manual',
       purchased: false,
       menuStamp: stamp,
-      fromMenu: [item.amount, item.why].filter(Boolean).join(': ').slice(0, 200)
+      fromMenu: [item.amount, item.why].filter(Boolean).join(': ').slice(0, 200),
+      ...whereFrom(item, menu)
     };
     added += 1;
   }
@@ -272,6 +283,7 @@ export function buyListWrites (menu, { catalog = {}, shoppingList = {}, newId })
         purchased: false,
         menuStamp: stamp,
         tryFor: String(dinner.name).slice(0, 80),
+        ...whereFrom(item, menu),
         ...(dinner.line ? { tryLine: String(dinner.line).slice(0, 240) } : {}),
         fromMenu: [item.amount, `for ${dinner.name}`].filter(Boolean).join(': ').slice(0, 200)
       };

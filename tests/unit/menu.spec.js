@@ -117,7 +117,7 @@ describe('what comes back is checked, not trusted', () => {
     expect(dropped).toEqual([]);
     expect(menu.dinners[0]).toMatchObject({ id: 'd1', name: 'Pesto Pasta', minutes: 20, uses: [{ cardId: 'a', packages: 1 }, { cardId: 'b', packages: 0.5 }] });
     expect(menu.dinners[0].steps).toEqual([{ title: 'Boil the water', text: 'Big pot, salted.' }, { title: 'Drop the pasta', text: 'Stir once.', timer: { label: 'Pasta', minutes: 9 } }]);
-    expect(menu.buy).toEqual([{ name: 'Milk', amount: '1 gal', why: 'out of it' }]);
+    expect(menu.buy).toEqual([{ name: 'Milk', amount: '1 gal', why: 'out of it', shop: 'store' }]);
   });
   it('drops a dinner that names a card that is not there, wants too much, or repeats', () => {
     const { menu, dropped } = checkMenu({ dinners: [

@@ -107,8 +107,9 @@ async function sweepHat (hat, now) {
   ]);
   const lastCheckAt = Date.parse(Object.values(lastRun || {})[0]?.at || '') || 0;
   const listCount = Object.values(list || {}).filter((row) => row && !row.purchased).length;
+  const creameryCount = Object.values(list || {}).filter((row) => row && !row.purchased && row.shop === 'creamery').length;
   const prepTimes = Object.fromEntries(recipients(push, 'prep').map(({ uid }) => [uid, prepTimeOf(push[uid])]));
-  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, state: push.state || {}, prepTimes, now });
+  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, state: push.state || {}, prepTimes, now });
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
   for (const notice of notices) {

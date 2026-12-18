@@ -2017,3 +2017,36 @@ both feet."
   only for things a supermarket like that stocks.
 - Tests: `tests/unit/harrisTeeter.spec.js`, `tests/e2e/harris-teeter.spec.js`
   (run e2e files one at a time: they share the emulator's hat).
+
+### South Mountain Creamery, and the meat Carrie eats (2026-12-17, 2.16.0)
+
+Matt: the planner should suggest things from the creamery, "but we need to
+update our order by a certain date", and "Carrie will eat meat from the
+creamery". Then, rather than tagging foods: "I think the app should keep
+track of where it told me to buy things."
+
+- **The menu sees the creamery** (`aws-lambda/creamery.js`): its meat,
+  seafood and produce from the public Algolia index (the cooking course's
+  reader), cached a day per warm Lambda, and the next order: closes Monday,
+  arrives Thursday (`creameryWeek`; a holiday can move it, nothing knows).
+  Each `buy` / `tryNext.buy` item says `shop: store | creamery`; `checkMenu`
+  keeps "creamery" only for a name on the creamery's list (with its
+  `creameryId`), else it's a Harris Teeter buy. The stored menu keeps
+  `creamery: { orderBy, arrives }`.
+- **Carrie's rule** (HOUSEHOLD text): vegetarian except the creamery's meat
+  and fish. A card marked "from the creamery" needs no meat-free portion;
+  any other meat does. Fresh meat and fish are to be bought at the creamery.
+- **Where it was bought is recorded, not tagged:** a creamery row carries
+  `shop: 'creamery'`, `creameryId`, `orderBy`, `arrives` (menu.js
+  `whereFrom`). Ticking any row writes `boughtAt: { shop, on }` on its food
+  (`src/store/creamery.js boughtAt`). `menuRequest` marks a card
+  `creamery: true` when its food's `boughtAt.shop` is the creamery.
+  NOT covered: receipts (a Harris Teeter receipt doesn't set `boughtAt`).
+- **The list:** a green "South Mountain Creamery · Order by Monday …" box
+  above the Harris Teeter walk (a tick = it's in the order; "Open the
+  creamery's store"); creamery rows are left out of the walk and the
+  estimate. The food's sheet has "Buy it at: Harris Teeter / The creamery".
+- **Reminder:** `meal-hat-push` says "Creamery order closes today" once on
+  a Monday morning when creamery rows wait (rides on the "shop" setting).
+- Tests: `tests/unit/creamery.spec.js`, the second test in
+  `tests/e2e/harris-teeter.spec.js`.

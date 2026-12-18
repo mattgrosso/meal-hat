@@ -24,17 +24,17 @@
 import { menuNow } from '../../src/store/menu.js';
 
 export const ZONE = 'America/New_York';
-export const COOK_AT = 16 * 60 + 30;      // 4:30 pm
-export const COOK_UNTIL = 19 * 60 + 30;   // not after 7:30: dinner is decided by then
-export const DAY_FROM = 9 * 60;           // the other two keep to daytime
+export const COOK_AT = 16 * 60 + 30; // 4:30 pm
+export const COOK_UNTIL = 19 * 60 + 30; // not after 7:30: dinner is decided by then
+export const DAY_FROM = 9 * 60; // the other two keep to daytime
 export const DAY_UNTIL = 20 * 60;
-export const SHOP_AT = 2;                 // dinners left that mean "shop soon"
-export const SHOP_REARM = 4;              // restocked past this, it may be said again
+export const SHOP_AT = 2; // dinners left that mean "shop soon"
+export const SHOP_REARM = 4; // restocked past this, it may be said again
 export const CHECK_AFTER_DAYS = 7;
-export const DINNER_AT = 18 * 60;         // the prep deadline is counted back from 6 pm
-export const PREP_AT = 9 * 60;            // when the heads-up goes unless the person picked a time
-export const PREP_ROOM = 90;              // a deadline sooner than this after the choice leaves no choice of when: skip
-export const PREP_SNOOZE = 30;            // "Remind me in 30 min"
+export const DINNER_AT = 18 * 60; // the prep deadline is counted back from 6 pm
+export const PREP_AT = 9 * 60; // when the heads-up goes unless the person picked a time
+export const PREP_ROOM = 90; // a deadline sooner than this after the choice leaves no choice of when: skip
+export const PREP_SNOOZE = 30; // "Remind me in 30 min"
 export const PREP_PER_WEEK = 2;
 export const PREP_SAME_DINNER_DAYS = 10;
 
@@ -81,7 +81,7 @@ const clip = (text, max) => (String(text).length <= max ? String(text) : `${Stri
  * ({ cookDay, shopTold, checkToldFor }); `lastCheckAt` is when the kitchen
  * was last read out (ms), `listCount` how many rows wait on the shopping list.
  */
-export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, state = {}, prepTimes = {}, now = new Date() } = {}) {
+export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, state = {}, prepTimes = {}, now = new Date() } = {}) {
   const { day, minute } = localTime(now);
   const next = { ...state };
   const out = [];
@@ -176,6 +176,15 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
       const left = view.together === 0 ? 'No full dinners' : `${view.together} dinner${view.together === 1 ? '' : 's'}`;
       out.push({ kind: 'shop', title: 'Time to shop', body: clip(`${left} left in the house.${listCount ? ` ${listCount} on the list.` : ''}`, 90), path: '/shopping-list', badge: 1 });
     }
+  }
+
+  // creamery: the farm order closes on Mondays (2026-12-17, Matt: "we need to
+  // update our order by a certain date"). Said once that morning, and only
+  // when the list holds something the menu wants from it. Rides on "shop".
+  const monday = new Date(`${day}T12:00:00Z`).getUTCDay() === 1;
+  if (daytime && monday && creameryCount > 0 && state.creameryToldFor !== day) {
+    next.creameryToldFor = day;
+    out.push({ kind: 'shop', title: 'Creamery order closes today', body: `${creameryCount} thing${creameryCount === 1 ? '' : 's'} on the list to add to the South Mountain order.`, path: '/shopping-list', badge: 1 });
   }
 
   // check: once per lapse.

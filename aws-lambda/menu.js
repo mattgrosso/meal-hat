@@ -28,6 +28,8 @@
 // those amounts (src/store/menu.js), so it stays true as dinners are cooked
 // without asking again.
 
+const { creameryCatalog, creamerySection, creameryWeek } = require('./creamery.js');
+
 const MODEL = 'claude-opus-5-5';
 const MAX_CARDS = 400;
 const MAX_MEALS = 80;
@@ -78,7 +80,7 @@ const MENU_SCHEMA = {
             }
           },
           basics: { type: 'array', items: { type: 'string' }, description: 'Assumed basics it uses that are not cards: salt, pepper, water, dried spices.' },
-          forCarrie: { type: 'string', description: 'If the dinner has meat: how her meat-free portion is made. Empty otherwise.' },
+          forCarrie: { type: 'string', description: 'If the dinner has meat that is NOT from the creamery: how her meat-free portion is made. Empty otherwise, including when its only meat is from the creamery.' },
           steps: {
             type: 'array',
             items: {
@@ -119,9 +121,10 @@ const MENU_SCHEMA = {
         properties: {
           name: { type: 'string', description: 'The food, as it would be written on a shopping list.' },
           amount: { type: 'string', description: 'How much to buy: "1 lb", "2 cans", "1 bunch".' },
-          why: { type: 'string', description: 'A few words: which dinners it brings back or makes possible, or "out of it".' }
+          why: { type: 'string', description: 'A few words: which dinners it brings back or makes possible, or "out of it".' },
+          shop: { type: 'string', enum: ['store', 'creamery'], description: 'store: Harris Teeter. creamery: South Mountain Creamery, only for something on its list, named exactly as it is there.' }
         },
-        required: ['name', 'amount', 'why'],
+        required: ['name', 'amount', 'why', 'shop'],
         additionalProperties: false
       }
     },
@@ -141,9 +144,10 @@ const MENU_SCHEMA = {
               type: 'object',
               properties: {
                 name: { type: 'string', description: 'The food, as it would be written on a shopping list.' },
-                amount: { type: 'string', description: 'How much to buy: "1 lb", "1 can", "1 bunch".' }
+                amount: { type: 'string', description: 'How much to buy: "1 lb", "1 can", "1 bunch".' },
+                shop: { type: 'string', enum: ['store', 'creamery'], description: 'store: Harris Teeter. creamery: South Mountain Creamery, only for something on its list, named exactly as it is there.' }
               },
-              required: ['name', 'amount'],
+              required: ['name', 'amount', 'shop'],
               additionalProperties: false
             }
           }
@@ -157,11 +161,12 @@ const MENU_SCHEMA = {
   additionalProperties: false
 };
 
-const HOUSEHOLD = `Three people eat dinner. Matt plans, shops and keeps this record of the kitchen. Carrie cooks, and most nights she has 15 to 30 minutes. Carrie is vegetarian, so when a dinner has meat she needs a meat-free portion made beside it (they keep veggie patties, veggie dogs and the like for this). Carrie and Natalie both hate cilantro: never put it in a dinner, a garnish or anything to buy, and choose dishes that do not depend on it. They eat simply and like what they like; they also want more variety than they have been getting, and Matt has asked you to widen what they eat: he will buy what you suggest for something new. Matt shops at Harris Teeter (a full-size Kroger-group supermarket in Washington, DC, with an international aisle, a deli, a bakery and its own HT Traders line); everything to buy must be something a store like that keeps on the shelf, not a specialty-shop or online-only ingredient.`;
+const HOUSEHOLD = `Three people eat dinner. Matt plans, shops and keeps this record of the kitchen. Carrie cooks, and most nights she has 15 to 30 minutes. Carrie is vegetarian with one exception: she eats meat and fish from South Mountain Creamery, their farm delivery. A dinner whose only meat is a card marked "from the creamery" is hers too, with nothing extra. Any other meat (hot dogs, pepperoni, supermarket chicken) needs a meat-free portion made beside it (they keep veggie patties, veggie dogs and the like for this). Carrie and Natalie both hate cilantro: never put it in a dinner, a garnish or anything to buy, and choose dishes that do not depend on it. They eat simply and like what they like; they also want more variety than they have been getting, and Matt has asked you to widen what they eat: he will buy what you suggest for something new. Matt shops at Harris Teeter (a full-size Kroger-group supermarket in Washington, DC, with an international aisle, a deli, a bakery and its own HT Traders line); everything to buy there must be something a store like that keeps on the shelf, not a specialty-shop or online-only ingredient. Fresh meat and fish come from the creamery instead, because then Carrie eats it too.`;
 
 const cardLine = (c) => {
   const bits = [`count ${Number(c.quantity) > 0 ? c.quantity : 1}`];
   if (c.unit) bits.push(`one package is ${c.unit}`);
+  if (c.creamery) bits.push('from the creamery');
   if (c.pantry) bits.push('keeps for months');
   else if (Number.isFinite(c.daysLeft) && !c.seen) bits.push(c.daysLeft < 0 ? 'past its date' : `${c.daysLeft} days left`);
   return `[${c.id}] ${c.title} (${bits.join('; ')})`;
@@ -178,7 +183,7 @@ const mealLine = (m) => {
 
 const section = (title, lines) => (lines && lines.length ? `\n${title}\n${lines.map((line) => `- ${line}`).join('\n')}\n` : '');
 
-const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], chosen = [], household, today }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
+const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], chosen = [], household, today, creamery = '' }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
 
 THE HOUSEHOLD
 ${household || HOUSEHOLD}
@@ -187,6 +192,7 @@ WHAT IS IN THE HOUSE
 Every food they have, one card each. This list is the truth: it was read out by someone standing in the kitchen. The count is packages (fractions are part-used ones). The id in square brackets is how you refer to a card.
 ${inventory.map(cardLine).join('\n')}
 
+${creamery}
 Also assume: salt, pepper, water, and an ordinary rack of dried spices. NOTHING ELSE is assumed. Oil, butter, flour, sugar, milk, eggs, garlic, onions: if a dinner needs one, it must be a card above.
 
 WHAT THEY LIKE, AND HOW THEY MAKE IT
@@ -204,15 +210,16 @@ Dinners: every dinner they could honestly cook tonight from the cards above, up 
 For each dinner:
 - "uses": every card it draws on and how much, as a fraction of one package of that card. Never more than the card's count. Two dinners may draw on the same card; the app works out how many can be made together.
 - "steps": 4 to 9 steps for someone who knows how to cook and is reading from across the kitchen. Put waits first (water on, oven on) and use the waiting time. A step with a timer ENDS at the moment the clock starts ("Drop the pasta in and stir once."), because the screen starts the timer when she taps that the step is done; what to do meanwhile goes in the next steps. Real times and temperatures (Fahrenheit).
-- If it has meat, "forCarrie" says how her portion is made, and the steps keep it apart (its own skillet or tray).
+- If it has meat that is not from the creamery, "forCarrie" says how her portion is made, and the steps keep it apart (its own skillet or tray). Creamery meat needs neither.
 - "ahead": the longer dinners are the ones they never get to, so help with those. When a dinner runs past about 35 minutes, or has a wait in it (marinating, thawing, soaking, a dough rising, a slow oven), and up to 15 minutes of work earlier in the day would leave a dinner that takes 30 minutes or less, say what that work is, how many hours before dinner it must be done by, and the minutes left at dinner. Make sure two or three such dinners are on the menu when the house allows. For every other dinner, minutes 0 and empty text. When a dinner has ahead work, its FIRST step is that work, titled starting "Ahead:", so the cook can tap past it if it is done.
 - Plain words. Say skillet, tray or dish, never the word "pan". No dashes as punctuation. No brand names beyond what is on a card.
 
-Buy: what Matt should get at the next shop, up to 18 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now and what the dinners above will use up. Ordinary supermarket food. Do not list anything the house has plenty of. What "Something new" needs goes there, not here.
+Buy: what Matt should get at the next shop, up to 18 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now and what the dinners above will use up. Ordinary supermarket food, or the creamery's. Do not list anything the house has plenty of. What "Something new" needs goes there, not here.
+- "shop" says where: "store" for Harris Teeter; "creamery" only for something on the creamery's list above, named exactly as it is there. Fresh meat and fish: the creamery, so Carrie eats it. Remember the creamery's order arrives on its day, not before.
 
 Something new ("tryNext"): this is how they widen what they eat, and Matt buys what you put here without second-guessing it, so choose well. One or two dinners they have never had, that the house cannot make yet, each needing at most five foods bought.
 - Something genuinely different from their usual run (another cuisine, a new way with vegetables, a dish they would not think of), but simple: weeknight cooking, 40 minutes or less, ordinary supermarket food.
-- Vegetarian at heart, or with Carrie's portion easy to make beside it. Never cilantro. Nothing they passed on or did not like.
+- Vegetarian at heart, or built on creamery meat or fish (which Carrie eats), or with Carrie's portion easy to make beside it. Never cilantro. Nothing they passed on or did not like.
 - "buy" lists only what the house lacks for it; count on the cards above for the rest.
 - If a dinner under SOMETHING NEW YOU ALREADY CHOSE is now possible from the cards above, it has been shopped for: put it in "dinners" as a "new" dinner under the same name (and not in "tryNext"). If it is still not possible, offer it again in "tryNext" under the same name, unless they passed on it.
 - Not a dinner already in "dinners".
@@ -239,7 +246,13 @@ const aheadOf = (ahead, minutes) => {
  * for real amounts. A dinner that does not is dropped and counted, never
  * repaired; steps and text are trimmed to what the wall can show.
  */
-const checkMenu = (parsed, inventory = []) => {
+const checkMenu = (parsed, inventory = [], creamery = []) => {
+  // A creamery buy must be on its list; otherwise it's a Harris Teeter one.
+  const byName = new Map(creamery.map((item) => [item.name.toLowerCase(), item]));
+  const where = (item) => {
+    const hit = item?.shop === 'creamery' ? byName.get(clip(item?.name, 80).toLowerCase()) : null;
+    return hit ? { shop: 'creamery', creameryId: hit.id } : { shop: 'store' };
+  };
   const cards = new Map(inventory.map((card) => [card.id, Number(card.quantity) > 0 ? Number(card.quantity) : 1]));
   const dropped = [];
   const seen = new Set();
@@ -290,7 +303,7 @@ const checkMenu = (parsed, inventory = []) => {
     if (dinners.length >= MAX_DINNERS) break;
   }
   const buy = (Array.isArray(parsed?.buy) ? parsed.buy : [])
-    .map((item) => ({ name: clip(item?.name, 80), amount: clip(item?.amount, 40), why: clip(item?.why, 160) }))
+    .map((item) => ({ name: clip(item?.name, 80), amount: clip(item?.amount, 40), why: clip(item?.why, 160), ...where(item) }))
     .filter((item) => item.name)
     .slice(0, 24);
   const taken = new Set(dinners.map((d) => d.name.toLowerCase()));
@@ -299,7 +312,7 @@ const checkMenu = (parsed, inventory = []) => {
       name: clip(t?.name, 80),
       line: clip(t?.line, 240),
       minutes: Math.round(Number(t?.minutes)) || null,
-      buy: (Array.isArray(t?.buy) ? t.buy : []).map((b) => ({ name: clip(b?.name, 80), amount: clip(b?.amount, 40) })).filter((b) => b.name).slice(0, 6)
+      buy: (Array.isArray(t?.buy) ? t.buy : []).map((b) => ({ name: clip(b?.name, 80), amount: clip(b?.amount, 40), ...where(b) })).filter((b) => b.name).slice(0, 6)
     }))
     .filter((t) => t.name && t.buy.length && !taken.has(t.name.toLowerCase()))
     .slice(0, 2);
@@ -312,14 +325,19 @@ const NO_MENU = 'No dinners came together from what is in the house.';
 // minutes: inside the function's 900 s and the twelve the app waits.
 const MENU_MAX_TOKENS = 48000;
 const readMenu = async (pantry, { readStructured }) => {
+  // The creamery is an extra; a menu still comes without it.
+  let creamery = [];
+  try { creamery = await creameryCatalog(); } catch (error) { console.log('menu: creamery catalog unavailable -', error.message); }
+  const today = pantry.today || new Date().toISOString().slice(0, 10);
   const parsed = await readStructured({
     model: MODEL,
     max_tokens: MENU_MAX_TOKENS,
     thinking: { type: 'adaptive' },
     output_config: { format: { type: 'json_schema', schema: MENU_SCHEMA } },
-    messages: [{ role: 'user', content: [{ type: 'text', text: buildMenuPrompt(pantry) }] }]
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildMenuPrompt({ ...pantry, creamery: creamerySection(creamery, today) }) }] }]
   }, 'The menu was too long to write in one go.');
-  const { menu, dropped } = checkMenu(parsed, pantry.inventory);
+  const { menu, dropped } = checkMenu(parsed, pantry.inventory, creamery);
+  if (creamery.length) menu.creamery = creameryWeek(today);
   if (dropped.length) console.log('menu: dropped', dropped.length, '-', dropped.join(' | '));
   if (!menu.dinners.length && !menu.buy.length) {
     const error = new Error(NO_MENU);

@@ -74,6 +74,27 @@
         <button type="button" class="rv-pill rv-pill--quiet shop-new__no" @click="turnDown(dish.name)">Not this one</button>
       </section>
 
+      <!-- The creamery's order (store/creamery.js): what the menu wants from
+           the farm delivery, under the order's deadline. A tick means it's in
+           the order; the food then counts as the creamery's (Carrie eats its
+           meat). -->
+      <section v-if="creameryRows.length" class="shop-creamery" aria-labelledby="creamery-title">
+        <p class="shop-new__eyebrow shop-creamery__eyebrow">South Mountain Creamery</p>
+        <h2 id="creamery-title" class="shop-creamery__title">Order by {{ dayLabel(creameryOrder.orderBy) }}</h2>
+        <p class="shop-new__line">Arrives {{ dayLabel(creameryOrder.arrives) }}. Tick each one once it's in the order.</p>
+        <ul class="shop-items">
+          <li v-for="ingredient in creameryRows" :key="ingredient.id" class="shop-item">
+            <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
+              <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
+              <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
+            </button>
+            <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
+            <button type="button" class="shop-item__tick" :aria-label="`${nameOf(ingredient)} is in the creamery order`" @click="markPurchased(ingredient)"><span/></button>
+          </li>
+        </ul>
+        <a :href="creameryStore" target="_blank" rel="noopener" class="rv-pill shop-creamery__open">Open the creamery's store <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
+      </section>
+
       <!-- The list, aisle by aisle. A tap on the circle and it's in the cart.
            The circle is on the RIGHT (Matt, 2026-12-17: "I'm right-handed, it'll
            be easier to reach them with my thumb when I'm at the store"). -->
@@ -147,7 +168,14 @@
           <input v-model="editForm.name" type="text" class="form-control">
         </label>
         <p v-if="nameClash" class="edit-warning">"{{ editForm.name }}" is already another food. Two with one name both keep appearing.</p>
-        <section class="shop-ht" aria-label="At Harris Teeter">
+        <div v-if="editingRow" class="shop-where" role="group" aria-label="Buy it at">
+          <span>Buy it at</span>
+          <span class="shop-where__choices">
+            <button type="button" class="rv-pill" :class="{ 'rv-pill--quiet': editingIsCreamery }" :aria-pressed="!editingIsCreamery" @click="moveRow(false)">Harris Teeter</button>
+            <button type="button" class="rv-pill" :class="{ 'rv-pill--quiet': !editingIsCreamery }" :aria-pressed="editingIsCreamery" @click="moveRow(true)">The creamery</button>
+          </span>
+        </div>
+        <section v-if="!editingIsCreamery" class="shop-ht" aria-label="At Harris Teeter">
           <p class="shop-ht__head">At Harris Teeter</p>
           <template v-if="editHt && !editHt.missing">
             <p class="shop-ht__name">{{ editHt.name }} <span class="rv-muted">{{ editHt.size }}</span></p>
@@ -227,6 +255,7 @@ import { openRowForGrocery } from '@/store/purchases';
 import { suggestRegulars, suggestionReason, answerPatch } from '@/store/regularSuggestions';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { sectionOf, spotOf, priceOf, outOfStock, runningLow, estimate } from '@/store/harrisTeeter';
+import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
 const BUSY_REASON = 'shopping-list';
@@ -470,7 +499,21 @@ export default {
     // About what the trip costs at Harris Teeter (sale prices where there
     // are sales); rows it can't price are left out.
     tripEstimate () {
-      return estimate(this.sortedShoppingList, this.$store.state.groceryCatalog || {});
+      return estimate(this.sortedShoppingList.filter((row) => !isCreamery(row)), this.$store.state.groceryCatalog || {});
+    },
+
+    // What the menu wants from the creamery (Something new keeps its own).
+    creameryRows () {
+      return this.sortedShoppingList.filter((row) => isCreamery(row) && !row.tryFor);
+    },
+    creameryOrder () {
+      return openOrder(this.sortedShoppingList.filter(isCreamery));
+    },
+    creameryStore () {
+      return CREAMERY_STORE;
+    },
+    editingIsCreamery () {
+      return isCreamery(this.liveRow || this.editingRow);
     },
 
     // The food in the sheet, as the store knows it now.
@@ -500,7 +543,7 @@ export default {
         return a ? (Number(a.number) || 0) * 10000 + (a.side === 'R' ? 5000 : 0) + (Number(a.bay) || 0) : 1e9;
       };
       for (const item of this.sortedShoppingList) {
-        if (item.tryFor) continue; // shown under Something new
+        if (item.tryFor || isCreamery(item)) continue; // shown in their own boxes
         const section = sectionOf(catalog[item.groceryId]?.ht);
         if (!groups.has(section.key)) groups.set(section.key, { label: section.label, order: section.order, items: [] });
         groups.get(section.key).items.push(item);
@@ -778,13 +821,22 @@ export default {
     },
     // "Right side, bay 11 · $1.39": where on the shelf, and what it costs.
     storeLine (item) {
+      if (isCreamery(item)) return `From the creamery · order by ${dayLabel(this.creameryOrder.orderBy).split(',')[0]}`;
       const ht = this.htOf(item);
       if (!ht || ht.missing) return '';
       const price = priceOf(ht);
       return [spotOf(ht), price ? price.now : ''].filter(Boolean).join(' · ');
     },
+    dayLabel,
+    // Harris Teeter or the creamery, by hand: the row moves boxes.
+    async moveRow (toCreamery) {
+      const row = this.liveRow || this.editingRow;
+      if (!row || isCreamery(row) === toCreamery) return;
+      const patch = movePatch(row, toCreamery);
+      await this.$store.dispatch('mergeDBValue', { path: `shopping-list/${row.id}`, value: patch });
+    },
     saleOf (item) {
-      return Boolean(priceOf(this.htOf(item))?.sale);
+      return isCreamery(item) ? false : Boolean(priceOf(this.htOf(item))?.sale);
     },
     outOf (item) {
       const ht = this.htOf(item);
@@ -984,7 +1036,9 @@ export default {
         if (entry) {
           this.$store.dispatch('updateDBValue', {
             path: `grocery-catalog/${item.groceryId}`,
-            value: { ...entry, lastPurchased: todayISO() }
+            // Where it was bought, as the list said to (store/creamery.js):
+            // the menu reads it back to know which meat is the creamery's.
+            value: { ...entry, lastPurchased: todayISO(), boughtAt: boughtAt(item, todayISO()) }
           });
         }
         // No longer forced onto the list — it has been dealt with.
@@ -1149,6 +1203,15 @@ export default {
 .shop-ht__search input { flex: 1; min-width: 0; font-size: 16px; }
 .shop-ht__results { list-style: none; margin: 0; padding: 0; max-height: 40dvh; overflow-y: auto; }
 .shop-ht__results button { display: flex; flex-direction: column; width: 100%; padding: 0.5rem 0.2rem; border: 0; border-bottom: 1px solid #e3e9f1; background: transparent; text-align: left; font: inherit; color: inherit; }
+.shop-creamery { margin: 0 0 1.2rem; padding: 0.9rem 1rem 0.8rem; border: 2px solid #2e6b3f; border-radius: 1rem; background: #f3f8f2; }
+.shop-creamery__eyebrow { color: #2e6b3f; }
+.shop-creamery__title { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; font-weight: 800; color: #1f4d2c; }
+.shop-creamery .shop-item { border-bottom-color: #dfeadb; }
+.shop-creamery .shop-item__tick span { border-color: #2e6b3f; }
+.shop-creamery__open { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.6rem; min-height: 44px; text-decoration: none; }
+.shop-where { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin: 0 0 0.8rem; }
+.shop-where__choices { display: flex; gap: 0.4rem; }
+.shop-where__choices [aria-pressed="true"] { background: #274c77; border-color: #274c77; color: #fff; }
 .shop-why { color: #4a5560; font-size: 0.88rem; font-weight: 400; overflow-wrap: anywhere; }
 .shop-item__amount { flex: 0 0 auto; max-width: 35%; color: #4a5560; text-align: right; font-size: 0.92rem; }
 

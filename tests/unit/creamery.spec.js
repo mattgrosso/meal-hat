@@ -1,0 +1,95 @@
+import { describe, it, expect } from 'vitest';
+import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl } from '@/store/creamery.js';
+import { menuRequest, buyListWrites, storedMenu } from '@/store/menu.js';
+import { dueNotices } from '../../aws-lambda/push/plan.mjs';
+import menuLambda from '../../aws-lambda/menu.js';
+import creameryLambda from '../../aws-lambda/creamery.js';
+
+// Matt, 2026-12-17: the planner should suggest things from the creamery, "but
+// we need to update our order by a certain date", "Carrie will eat meat from
+// the creamery", and "the app should keep track of where it told me to buy
+// things."
+const { checkMenu, buildMenuPrompt } = menuLambda;
+const { creameryItems, creamerySection } = creameryLambda;
+const thursday = new Date('2026-12-17T15:00:00');
+const later = '2027-06-01T00:00:00.000Z';
+
+describe('the creamery order', () => {
+  it('closes Monday and arrives Thursday; on a Monday it closes today', () => {
+    expect(creameryWeek(thursday)).toEqual({ orderBy: '2026-12-21', arrives: '2026-12-24' });
+    expect(creameryWeek(new Date('2026-12-21T09:00:00'))).toEqual({ orderBy: '2026-12-21', arrives: '2026-12-24' });
+    expect(creameryLambda.creameryWeek('2026-12-22')).toEqual({ orderBy: '2026-12-28', arrives: '2026-12-31' });
+  });
+
+  it('a row whose order closed rolls to the next one', () => {
+    expect(openOrder([{ orderBy: '2026-12-14' }], thursday)).toEqual({ orderBy: '2026-12-21', arrives: '2026-12-24' });
+    expect(openOrder([{ orderBy: '2026-12-21' }], thursday).orderBy).toBe('2026-12-21');
+  });
+
+  it('a tick records where it was bought; a row can move by hand', () => {
+    expect(boughtAt({ shop: 'creamery' }, '2026-12-17')).toEqual({ shop: 'creamery', on: '2026-12-17' });
+    expect(boughtAt({}, '2026-12-17')).toEqual({ shop: 'store', on: '2026-12-17' });
+    expect(movePatch({}, true, thursday)).toEqual({ shop: 'creamery', orderBy: '2026-12-21', arrives: '2026-12-24' });
+    expect(movePatch({ shop: 'creamery' }, false)).toEqual({ shop: null, orderBy: null, arrives: null, creameryId: null });
+    expect(creameryItemUrl('123', 'Chicken - Thighs')).toBe('https://store.southmountaincreamery.com/p/shop/item/123/chicken-thighs');
+  });
+});
+
+describe('the menu and the creamery', () => {
+  const items = creameryItems([
+    { ID: 11, Name: 'Chicken - Thighs - Boneless', Price: 8.26, Measurement: '1.00 lb', Categories: [{ parent: { name: 'Meat & Seafood' } }] },
+    { ID: 12, Name: 'Whole Milk', Price: 4, Measurement: '0.50 gal', Categories: [{ parent: { name: 'Dairy' } }] },
+    { ID: 13, Name: 'Kale', Price: 3, Measurement: '1.00 bunch', Categories: [{ parent: { name: 'Produce' } }] }
+  ]);
+
+  it('sees the creamery\'s meat and produce, with when the order closes', () => {
+    expect(items.map((i) => i.name)).toEqual(['Chicken - Thighs - Boneless', 'Kale']);
+    const section = creamerySection(items, '2026-12-17');
+    expect(section).toContain('closes Monday, December 21 and arrives Thursday, December 24');
+    expect(section).toContain('Chicken - Thighs - Boneless (1 lb, $8.26)');
+    expect(buildMenuPrompt({ inventory: [{ id: 'a', title: 'Chicken thighs', quantity: 1, creamery: true }], creamery: section, today: '2026-12-17' }))
+      .toContain('[a] Chicken thighs (count 1; from the creamery)');
+  });
+
+  it('a creamery buy must be on its list; everything else is Harris Teeter', () => {
+    const { menu } = checkMenu({
+      note: '',
+      dinners: [],
+      tryNext: [],
+      buy: [
+        { name: 'Chicken - Thighs - Boneless', amount: '2 lb', why: 'stir fry', shop: 'creamery' },
+        { name: 'Pork belly', amount: '1 lb', why: 'x', shop: 'creamery' },
+        { name: 'Soy sauce', amount: '1 bottle', why: 'out', shop: 'store' }
+      ]
+    }, [], items);
+    expect(menu.buy.map((b) => [b.name, b.shop, b.creameryId])).toEqual([
+      ['Chicken - Thighs - Boneless', 'creamery', '11'], ['Pork belly', 'store', undefined], ['Soy sauce', 'store', undefined]
+    ]);
+  });
+
+  it('the list row remembers the creamery and its order; the house card says where its food came from', () => {
+    let n = 0;
+    const menu = storedMenu({ menu: { dinners: [], buy: [{ name: 'Chicken - Thighs - Boneless', amount: '2 lb', why: 'stir fry', shop: 'creamery', creameryId: '11' }], tryNext: [], creamery: { orderBy: '2026-12-21', arrives: '2026-12-24' } } }, { now: 9 });
+    const { writes } = buyListWrites(menu, { catalog: {}, shoppingList: {}, newId: () => `n${++n}` });
+    const row = Object.values(writes).find((w) => w && w.groceryId);
+    expect(row).toMatchObject({ shop: 'creamery', creameryId: '11', orderBy: '2026-12-21', arrives: '2026-12-24' });
+
+    const catalog = { th: { id: 'th', name: 'Chicken thighs', boughtAt: { shop: 'creamery', on: '2026-12-21' } }, hd: { id: 'hd', name: 'Hot dogs', boughtAt: { shop: 'store', on: '2026-12-10' } } };
+    const timers = Object.fromEntries(['Chicken thighs', 'Hot dogs', 'A', 'B', 'C'].map((title, i) => [`t${i}`, { title, quantity: 1, expiryDate: later }]));
+    const { pantry } = menuRequest({ timers, catalog, now: thursday });
+    expect(pantry.inventory.find((c) => c.title === 'Chicken thighs').creamery).toBe(true);
+    expect(pantry.inventory.find((c) => c.title === 'Hot dogs').creamery).toBeUndefined();
+  });
+});
+
+describe('the Monday reminder', () => {
+  // 9:30 am Eastern on Monday 21 December 2026.
+  const monday = new Date(Date.UTC(2026, 11, 21, 14, 30));
+  it('says once, that morning, when the list holds creamery things', () => {
+    const first = dueNotices({ creameryCount: 2, now: monday });
+    expect(first.notices).toEqual([{ kind: 'shop', title: 'Creamery order closes today', body: '2 things on the list to add to the South Mountain order.', path: '/shopping-list', badge: 1 }]);
+    expect(dueNotices({ creameryCount: 2, state: first.state, now: monday }).notices).toEqual([]);
+    expect(dueNotices({ creameryCount: 0, now: monday }).notices).toEqual([]);
+    expect(dueNotices({ creameryCount: 2, now: new Date(Date.UTC(2026, 11, 22, 14, 30)) }).notices).toEqual([]);
+  });
+});
