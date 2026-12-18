@@ -201,6 +201,10 @@
             <button type="button" class="rv-pill" :class="{ 'rv-pill--quiet': !editingIsCreamery }" :aria-pressed="editingIsCreamery" @click="moveRow(true)">The creamery</button>
           </span>
         </div>
+        <section v-if="editingIsCreamery && creameryPhotoSrc" class="shop-ht" aria-label="At the creamery">
+          <p class="shop-ht__head">At the creamery</p>
+          <img :src="creameryPhotoSrc" class="shop-ht__photo" :alt="`What ${editingGrocery ? editingGrocery.name : 'it'} looks like`" @error="creameryPhotoSrc = null">
+        </section>
         <section v-if="!editingIsCreamery" class="shop-ht" aria-label="At Harris Teeter">
           <p class="shop-ht__head">At Harris Teeter</p>
           <template v-if="editHt && !editHt.missing">
@@ -289,6 +293,7 @@ import { inNewBox, jobIsLive } from '@/store/menu';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { get, ref } from 'firebase/database';
 import { auth, db } from '@/firebase';
+import { creameryPhoto } from '@/utils/creameryPhoto';
 import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, creameryWeek, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
@@ -305,6 +310,8 @@ export default {
     return {
       // Products whose store photo failed to load (none on file): hidden.
       brokenPhotos: {},
+      // The creamery's photo of the row in the sheet, once looked up.
+      creameryPhotoSrc: null,
       // The "Talk about the list" sheet is open.
       talking: false,
       // Quick add functionality
@@ -393,6 +400,14 @@ export default {
     clearBusy(BUSY_REASON);
   },
   watch: {
+    editCreameryId: {
+      immediate: true,
+      handler (id) {
+        this.creameryPhotoSrc = null;
+        if (!id) return;
+        creameryPhoto(id).then((url) => { if (this.editCreameryId === id) this.creameryPhotoSrc = url; });
+      }
+    },
     // The list or the fridge changed: what the reader judged is no longer
     // what is on screen. Ask again (debounced; ticking a row changes nothing).
     listBasis () {
@@ -566,6 +581,10 @@ export default {
     },
     editingIsCreamery () {
       return isCreamery(this.liveRow || this.editingRow);
+    },
+    editCreameryId () {
+      const row = this.liveRow || this.editingRow;
+      return isCreamery(row) ? row.creameryId || null : null;
     },
 
     // The food in the sheet, as the store knows it now.

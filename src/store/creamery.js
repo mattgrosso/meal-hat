@@ -38,6 +38,16 @@ export function openOrder (rows = [], now = new Date()) {
 /** "Monday, December 21" */
 export const dayLabel = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
+/**
+ * The creamery's photo of an item, from the catalog's ImgPaths (2026-12-18):
+ * a site path, served from their CDN. Null for anything else.
+ */
+export function creameryPhotoUrl (imgPaths) {
+  const path = (Array.isArray(imgPaths) ? imgPaths : [])[0];
+  if (typeof path !== 'string' || !/^\/[\w\-./]+\.(jpe?g|png|webp)$/i.test(path) || path.includes('..')) return null;
+  return `https://cdn.southmountaincreamery.com${path}`;
+}
+
 /** The item's page at the creamery, when the menu named one. */
 export function creameryItemUrl (id, name = '') {
   if (!id) return CREAMERY_STORE;

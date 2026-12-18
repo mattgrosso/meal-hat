@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl } from '@/store/creamery.js';
+import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl, creameryPhotoUrl } from '@/store/creamery.js';
 import { menuRequest, buyListWrites, storedMenu, shopPlanDue, shopPlanWrites } from '@/store/menu.js';
 import { dueNotices } from '../../aws-lambda/push/plan.mjs';
 import menuLambda from '../../aws-lambda/menu.js';
@@ -112,5 +112,18 @@ describe('planning the shop is asked for', () => {
     expect(writes['shopPlan/appliedFor']).toBe(200);
     expect(writes['shopPlan/appliedAt']).toBe(999);
     expect(Object.values(writes).some((w) => w && w.groceryId)).toBe(true);
+  });
+});
+
+describe('creameryPhotoUrl', () => {
+  it('serves the catalog image path from the creamery CDN', () => {
+    expect(creameryPhotoUrl(['/Home/Images/Items/_formatted/chickenthigh_Desktop_20240807120805.jpg']))
+      .toBe('https://cdn.southmountaincreamery.com/Home/Images/Items/_formatted/chickenthigh_Desktop_20240807120805.jpg');
+  });
+  it('gives nothing for a missing or odd path', () => {
+    expect(creameryPhotoUrl([])).toBe(null);
+    expect(creameryPhotoUrl(undefined)).toBe(null);
+    expect(creameryPhotoUrl(['https://evil.example/x.jpg'])).toBe(null);
+    expect(creameryPhotoUrl(['/a/../b.jpg'])).toBe(null);
   });
 });

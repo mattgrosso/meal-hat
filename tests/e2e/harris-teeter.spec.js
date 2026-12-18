@@ -188,3 +188,43 @@ test('"Plan the shop" puts the new menu\'s buying on the list', async ({ page, r
   expect(plan.appliedAt).toBeGreaterThan(0);
   await page.screenshot({ path: 'test-results/plan-shop.png' });
 });
+
+// A photo of what to look for (2026-12-18): a Harris Teeter food's sheet shows
+// the store's picture of its product, a creamery row the creamery's picture
+// (looked up by its item id). Both photos are served by the stores; the
+// creamery lookup goes to its public catalog search, stood in for here.
+test('a food’s sheet shows a photo of it', async ({ page, request }) => {
+  await page.setViewportSize({ width: 382, height: 678 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+  await put(request, `${HAT}/grocery-catalog`, {
+    fen: { id: 'fen', name: 'Fennel', ht: product('0000000004515', 'Fresh Fennel', '1 lb', null, 0, 0, ['Produce']) },
+    th: { id: 'th', name: 'Chicken thighs', ht: product('9', 'HT Boneless Chicken Thighs', '1 lb', null, 4.99, 0, ['Meat & Seafood']) }
+  });
+  await put(request, `${HAT}/shopping-list`, {
+    fen: { id: 'fen', groceryId: 'fen', quantity: 1, source: 'manual', purchased: false },
+    th: { id: 'th', groceryId: 'th', quantity: 1, source: 'manual', purchased: false, shop: 'creamery', creameryId: '6749' }
+  });
+  await page.route('**/scan**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) }));
+  let asked = '';
+  await page.route('**algolia.net/**', (route) => {
+    asked = route.request().postData() || '';
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ hits: [{ ImgPaths: ['/Home/Images/Items/_formatted/chickenthigh_Desktop_20240807120805.jpg'] }] }) });
+  });
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+  await page.route('**/product/images/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: pixel }));
+  await page.route('**cdn.southmountaincreamery.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: pixel }));
+
+  await navigateDirectly(page, '/shopping-list');
+  await page.locator('.shop-item__main', { hasText: 'Fennel' }).click();
+  await expect(page.locator('.shop-ht__photo')).toHaveAttribute('src', 'https://www.kroger.com/product/images/large/front/0000000004515', { timeout: 10000 });
+  await page.keyboard.press('Escape');
+  await page.locator('.modal .btn-close, .modal [aria-label="Close"]').first().click().catch(() => {});
+  await expect(page.locator('.modal.show')).toHaveCount(0, { timeout: 5000 });
+
+  await page.locator('.shop-creamery .shop-item__main, .shop-creamery .shop-item__name', { hasText: 'Chicken thighs' }).first().click();
+  await expect(page.locator('section[aria-label="At the creamery"] .shop-ht__photo'))
+    .toHaveAttribute('src', 'https://cdn.southmountaincreamery.com/Home/Images/Items/_formatted/chickenthigh_Desktop_20240807120805.jpg', { timeout: 10000 });
+  expect(asked).toContain('objectID:6749');
+});
