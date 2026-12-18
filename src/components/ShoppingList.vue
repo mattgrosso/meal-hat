@@ -33,7 +33,6 @@
         <template v-if="planning">Working out the list…</template>
         <template v-else>
           <strong class="shop-status__count">{{ sortedShoppingList.length }} to buy</strong>
-          <span v-if="tripEstimate.total"> · about ${{ Math.round(tripEstimate.total) }} at Harris Teeter</span>
           <span v-if="judgingList"> · checking it against the house…</span>
           <span v-else-if="judgementCurrent"> · checked against the house at {{ judgedAtLabel }}</span>
         </template>
@@ -187,7 +186,7 @@
           <p class="shop-ht__head">At Harris Teeter</p>
           <template v-if="editHt && !editHt.missing">
             <p class="shop-ht__name">{{ editHt.name }} <span class="rv-muted">{{ editHt.size }}</span></p>
-            <p class="shop-ht__where">{{ sectionLabel(editHt) }}<template v-if="spotText(editHt)"> · {{ spotText(editHt) }}</template><template v-if="pricing(editHt)"> · {{ pricing(editHt).now }}</template></p>
+            <p class="shop-ht__where">{{ sectionLabel(editHt) }}<template v-if="spotText(editHt)"> · {{ spotText(editHt) }}</template></p>
             <p v-if="outOfStockHt(editHt)" class="shop-out">Out of stock there right now</p>
           </template>
           <p v-else-if="editHt && editHt.missing" class="rv-muted shop-ht__where">Not found there yet.</p>
@@ -204,7 +203,7 @@
               <li v-for="product in productResults" :key="product.id">
                 <button type="button" @click="pickProduct(product)">
                   <span class="shop-ht__name">{{ product.name }} <span class="rv-muted">{{ product.size }}</span></span>
-                  <span class="shop-ht__where">{{ sectionLabel(product) }}<template v-if="pricing(product)"> · {{ pricing(product).now }}</template><template v-if="outOfStockHt(product)"> · out of stock</template></span>
+                  <span class="shop-ht__where">{{ sectionLabel(product) }}<template v-if="product.size"> · {{ product.size }}</template><template v-if="outOfStockHt(product)"> · out of stock</template></span>
                 </button>
               </li>
             </ul>
@@ -262,7 +261,7 @@ import { runningLowNote, packagesBought } from '@/store/usage';
 import { openRowForGrocery } from '@/store/purchases';
 import { suggestRegulars, suggestionReason, answerPatch } from '@/store/regularSuggestions';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
-import { sectionOf, spotOf, priceOf, outOfStock, runningLow, estimate } from '@/store/harrisTeeter';
+import { sectionOf, spotOf, outOfStock, runningLow } from '@/store/harrisTeeter';
 import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
@@ -508,12 +507,6 @@ export default {
       return this.editingRow ? (this.$store.state.shoppingList || {})[this.editingRow.id] || null : null;
     },
 
-    // About what the trip costs at Harris Teeter (sale prices where there
-    // are sales); rows it can't price are left out.
-    tripEstimate () {
-      return estimate(this.sortedShoppingList.filter((row) => !isCreamery(row)), this.$store.state.groceryCatalog || {});
-    },
-
     // What the menu wants from the creamery (Something new keeps its own).
     creameryRows () {
       return this.sortedShoppingList.filter((row) => isCreamery(row) && !row.tryFor);
@@ -632,7 +625,7 @@ export default {
       const added = [...after].filter((id) => !before.has(id)).length;
       const gone = [...before].filter((id) => !after.has(id)).length;
       const changes = [added ? `${added} added` : '', gone ? `${gone} off` : ''].filter(Boolean).join(', ');
-      this.reworkNote = `${changes ? `Done: ${changes}.` : 'Done: nothing needed changing.'}${failed ? ' Couldn\'t reach Harris Teeter for prices.' : ' Prices checked just now.'}`;
+      this.reworkNote = `${changes ? `Done: ${changes}.` : 'Done: nothing needed changing.'}${failed ? ' Couldn\'t reach Harris Teeter just now.' : ' Shelves checked just now.'}`;
       this.reworkTimer = setTimeout(() => { this.reworkNote = ''; }, 6000);
     },
     async planList ({ quiet = false } = {}) {
@@ -875,19 +868,10 @@ export default {
       if (!ht || ht.missing) return parts;
       const spot = spotOf(ht);
       if (spot) parts.push({ key: 'spot', text: spot });
-      const price = priceOf(ht);
-      // Today's price (the sale price when there is one), untagged (Matt,
-      // 2026-12-17: "I don't really care about the 'sale' info").
-      if (price) parts.push({ key: 'price', text: price.now });
+      // No prices (Matt, 2026-12-17: "I don't really care about the 'sale'
+      // info", then "I'm honestly not sure I care about the prices at all").
+      // They're still fetched with the stock, so they can come back.
       return parts;
-    },
-    // "Right side, bay 11 · $1.39": where on the shelf, and what it costs.
-    storeLine (item) {
-      if (isCreamery(item)) return `From the creamery · order by ${dayLabel(this.creameryOrder.orderBy).split(',')[0]}`;
-      const ht = this.htOf(item);
-      if (!ht || ht.missing) return '';
-      const price = priceOf(ht);
-      return [spotOf(ht), price ? price.now : ''].filter(Boolean).join(' · ');
     },
     dayLabel,
     // Harris Teeter or the creamery, by hand: the row moves boxes.
@@ -908,9 +892,6 @@ export default {
     },
     spotText (ht) {
       return spotOf(ht);
-    },
-    pricing (ht) {
-      return priceOf(ht);
     },
     outOfStockHt (ht) {
       return outOfStock(ht);

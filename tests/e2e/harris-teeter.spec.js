@@ -60,10 +60,10 @@ test('the list is in Harris Teeter order, with where, price and sales; a new foo
   await expect(page.locator('.shop-group__label')).toHaveText(['Produce', 'Aisle 1', 'Aisle 5', 'Dairy']);
   const coconut = page.locator('.shop-item', { hasText: 'Coconut milk' });
   await expect(coconut.locator('.shop-meta')).toContainText('Left side, bay 12');
-  await expect(coconut.locator('.shop-meta__part--price')).toContainText('$2.00');
+  await expect(page.locator('.shop-meta__part--price')).toHaveCount(0);
   await expect(page.locator('.shop-sale')).toHaveCount(0);
   await expect(page.locator('.shop-item', { hasText: 'Cheezits' }).locator('.shop-out')).toHaveText('Out of stock there right now');
-  await expect(page.locator('.shop-status')).toContainText('about $');
+  await expect(page.locator('.shop-status')).not.toContainText('$');
   await page.screenshot({ path: 'test-results/ht-1-list.png' });
 
   // "Work it out again", at the top: it spins, then says what it did, and
@@ -72,7 +72,7 @@ test('the list is in Harris Teeter order, with where, price and sales; a new foo
   await page.getByRole('button', { name: 'Work it out again' }).click();
   await expect(page.locator('.shop-rework--busy')).toBeVisible();
   await page.screenshot({ path: 'test-results/ht-rework-busy.png' });
-  await expect(page.locator('.shop-rework__note')).toContainText('Done: nothing needed changing. Prices checked just now.');
+  await expect(page.locator('.shop-rework__note')).toContainText('Done: nothing needed changing. Shelves checked just now.');
   expect(asked.length).toBeGreaterThan(freshAsks);
   expect(asked[asked.length - 1].fresh).toHaveLength(5);
   await page.screenshot({ path: 'test-results/ht-rework-done.png' });
