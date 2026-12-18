@@ -113,7 +113,9 @@ async function loadList () {
     data.list = list || {};
     if (catalog) data.catalog = catalog;
   } catch (error) {
-    console.error('Could not read the grocery list', error);
+    // Read every minute on the wall: a dropped connection (no status) is a
+    // warning, retried next minute; a refusal from the database is an error.
+    (error && error.status ? console.error : console.warn)('Could not read the grocery list', error);
   }
 }
 
