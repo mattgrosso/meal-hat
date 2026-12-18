@@ -259,10 +259,13 @@ export default defineConfig(({ mode }) => {
               // The app shell. NetworkFirst, so an online visit always gets
               // the current HTML (and with it the current bundle name, which
               // is what App.vue's update check compares), while an offline one
-              // falls back to the last copy that worked.
+              // falls back to the last copy that worked. 2 seconds, not 4
+              // (2026-12-17): a weak signal at launch showed a white screen
+              // for the whole wait. A newer version still arrives through the
+              // update check.
               urlPattern: ({ request }) => request.mode === 'navigate',
               handler: 'NetworkFirst',
-              options: { cacheName: 'meal-hat-pages', networkTimeoutSeconds: 4 },
+              options: { cacheName: 'meal-hat-pages', networkTimeoutSeconds: 2 },
             },
             {
               urlPattern: /\/(js|css)\/.*\.(js|css)$/,

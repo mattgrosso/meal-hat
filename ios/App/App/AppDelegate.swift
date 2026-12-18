@@ -186,6 +186,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
                 return
             }
             self.blankStreak += 1
+            // Two blank looks running is worth telling Sentry about; one is
+            // usually a slow start (the page's own network wait is 4 s too).
+            if self.blankStreak >= 2 { UserDefaults.standard.set(true, forKey: AppDelegate.trailWorthKey) }
             let said = "+\(Int(since))s load=\(loading ? 1 : 0) prog=\(progress) snap=\(snap) screen=\(screen.map { $0.flat ? "flat#\($0.hex)" : "drawn" } ?? "none")\(trusted ? "" : "?")"
             self.note(said)
             if self.blankStreak >= 2, !loading || since >= AppDelegate.stuckAfter {
@@ -226,6 +229,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
     }
 
     static let trailKey = "blankTrail"
+    // Set once the healer has something to say: two blank looks in a row, or
+    // it acted (a reload, or held back). A single look stays in the journal.
+    static let trailWorthKey = "blankTrailWorth"
 
     func note(_ line: String) {
         var trail = UserDefaults.standard.stringArray(forKey: AppDelegate.trailKey) ?? []
@@ -243,15 +249,23 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
     /// A drawn page reports what was seen, and only then is it forgotten.
     func tellTrail() {
         guard let trail = UserDefaults.standard.stringArray(forKey: AppDelegate.trailKey), !trail.isEmpty, let web = webView else { return }
+        guard UserDefaults.standard.bool(forKey: AppDelegate.trailWorthKey) else {
+            UserDefaults.standard.removeObject(forKey: AppDelegate.trailKey) // in the journal already
+            return
+        }
         let message = "The iOS shell saw a blank screen: " + String(trail.joined(separator: " | ").prefix(1500))
         let js = "(function(){var a=document.getElementById('app')||document.body;if(!a||!a.childElementCount)return 'wait';console.error(\(jsString(message)));return 'sent'})()"
         web.evaluateJavaScript(js) { result, _ in
-            if result as? String == "sent" { UserDefaults.standard.removeObject(forKey: AppDelegate.trailKey) }
+            if result as? String == "sent" {
+                UserDefaults.standard.removeObject(forKey: AppDelegate.trailKey)
+                UserDefaults.standard.removeObject(forKey: AppDelegate.trailWorthKey)
+            }
         }
     }
 
     func heal(what: String, frozen: Bool = false) {
         blankRound += 1 // no more looks this time forward
+        UserDefaults.standard.set(true, forKey: AppDelegate.trailWorthKey)
         let now = Date()
         heals = heals.filter { now.timeIntervalSince($0) < 600 }
         guard heals.count < 2, let web = webView else { note("left alone: healed twice in ten minutes"); return }
