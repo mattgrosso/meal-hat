@@ -375,24 +375,17 @@ body.kitchen-body .meal-hat {
     color: white;
   }
 
+  /* A sheet's close X and title stay below the iPhone's status area (EDGE-RULES.md E1). */
+  .modal { padding-top: var(--safe-top); padding-bottom: var(--safe-bottom); }
   .toast.show {
     position: absolute;
-    top: 16px;
+    top: calc(var(--safe-top) + 16px);
     width: 80%;
     left: 50%;
     transform: translateX(-50%);
   }
 }
 
-.start-tour-button {
-  cursor: pointer;
-  font-size: 1.5rem;
-  height: 40px;
-  position: fixed;
-  right: 12px;
-  width: 40px;
-  bottom: 12px;
-}
 
 .shepherd-element.shepherd-has-title {
   margin-top: 15px;

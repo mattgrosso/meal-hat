@@ -55,3 +55,15 @@ html.native-shell.shell-column .shell-band--shopping { --band: #8fd694; }
 html.native-shell.shell-column .shell-band--house { --band: #7fd6e0; }
 html.native-shell.shell-column .shell-band--likes { --band: #ff9f6e; }
 html.native-shell.shell-column .meal-hat.has-tabbar .bug-report-trigger { bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+
+/* Every screen-wide fixed layer keeps clear of the column, where the clock
+   and the camera are (EDGE-RULES.md E1; 2026-12-17, Matt: "When I opened an
+   ingredient, I think there is an X in the top right corner but it's hidden
+   behind the camera"). A new one goes in this list. */
+html.native-shell.shell-column .modal,
+html.native-shell.shell-column .modal-backdrop,
+html.native-shell.shell-column .talk-backdrop,
+html.native-shell.shell-column .bug-report-backdrop,
+html.native-shell.shell-column .bug-resolution-backdrop,
+html.native-shell.shell-column .cook__confirm { right: var(--shell-column); width: auto; }
+html.native-shell.shell-column .toast.show { left: calc((100% - var(--shell-column)) / 2); }
