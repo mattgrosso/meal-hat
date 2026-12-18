@@ -65,6 +65,17 @@ test('the list is in Harris Teeter order, with where, price and sales; a new foo
   await expect(page.locator('.shop-status')).toContainText('about $');
   await page.screenshot({ path: 'test-results/ht-1-list.png' });
 
+  // "Work it out again", at the top: it spins, then says what it did, and
+  // asks Harris Teeter for every price again.
+  const freshAsks = asked.length;
+  await page.getByRole('button', { name: 'Work it out again' }).click();
+  await expect(page.locator('.shop-rework--busy')).toBeVisible();
+  await page.screenshot({ path: 'test-results/ht-rework-busy.png' });
+  await expect(page.locator('.shop-rework__note')).toContainText('Done: nothing needed changing. Prices checked just now.');
+  expect(asked.length).toBeGreaterThan(freshAsks);
+  expect(asked[asked.length - 1].fresh).toHaveLength(5);
+  await page.screenshot({ path: 'test-results/ht-rework-done.png' });
+
   // Choosing a different product in the food's sheet.
   await page.locator('.shop-item__main', { hasText: 'Gochujang' }).click();
   await expect(page.locator('.shop-ht')).toContainText('bibigo Gochujang Sauce');

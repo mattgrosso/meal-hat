@@ -23,6 +23,12 @@
         </ul>
       </div>
 
+      <!-- Working the list out again, at the top where it's found (Matt,
+           2026-12-17: "I'm still getting no feedback when I click the rerun
+           button. Let's move that button to the top and make it feel
+           responsive"). It spins while it works, takes long enough to be
+           seen, and then says what changed. -->
+      <div class="shop-top">
       <p class="shop-status rv-muted">
         <template v-if="planning">Working out the list…</template>
         <template v-else>
@@ -32,6 +38,11 @@
           <span v-else-if="judgementCurrent"> · checked against the house at {{ judgedAtLabel }}</span>
         </template>
       </p>
+      <button type="button" class="rv-pill shop-rework" :class="{ 'shop-rework--busy': reworking }" :disabled="reworking" :aria-busy="reworking" @click="rework">
+        <i class="bi bi-arrow-clockwise" aria-hidden="true"/> {{ reworking ? 'Working…' : 'Work it out again' }}
+      </button>
+      </div>
+      <p v-if="reworkNote" class="shop-rework__note" role="status">{{ reworkNote }}</p>
 
       <!-- Talking about the list (ListTalk.vue, store/listTalk.js). -->
       <button type="button" class="rv-pill shop-talk" @click="talking = true">
@@ -140,7 +151,6 @@
         </ul>
       </details>
 
-      <p class="rv-foot"><button type="button" class="rv-link" :disabled="planning" @click="planList">Work the list out again</button></p>
     </div>
 
     <!-- A food on the list: how many this trip, and the food itself (a rename
@@ -301,6 +311,9 @@ export default {
 
       // True while the list is being worked out (see planList).
       planning: false,
+      // "Work it out again" pressed: spinning, then what it changed.
+      reworking: false,
+      reworkNote: '',
 
       // Staples the user has explicitly pulled onto this list despite being in
       // the cupboard. Session-only on purpose — "I'm out of olive oil" is about
@@ -327,6 +340,7 @@ export default {
     // Remove the listeners added in mounted / setupReloadProtection so they don't
     // accumulate on every visit to this page.
     clearTimeout(this.judgementTimer);
+    clearTimeout(this.reworkTimer);
     document.removeEventListener('click', this.handleDocumentClick);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     if (this.handleServiceWorkerMessage && 'serviceWorker' in navigator) {
@@ -597,7 +611,33 @@ export default {
     // Work the list out from scratch. Runs on every open, and from the
     // Refresh link. It waits briefly for the hat's meals and catalog on a cold
     // start, the same as rebuildStaleShoppingList.
-    async planList () {
+    // The button at the top: the list worked out afresh and Harris Teeter
+    // asked again for every price, held long enough to be seen, then a line
+    // saying what changed.
+    async rework () {
+      if (this.reworking) return;
+      this.reworking = true;
+      this.reworkNote = '';
+      clearTimeout(this.reworkTimer);
+      const before = new Set(this.sortedShoppingList.map((row) => row.groceryId));
+      const started = Date.now();
+      let failed = false;
+      try {
+        await this.planList({ quiet: true });
+        await this.$store.dispatch('checkStore', { force: true }).catch(() => { failed = true; });
+      } finally {
+        const wait = 900 - (Date.now() - started);
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        this.reworking = false;
+      }
+      const after = new Set(this.sortedShoppingList.map((row) => row.groceryId));
+      const added = [...after].filter((id) => !before.has(id)).length;
+      const gone = [...before].filter((id) => !after.has(id)).length;
+      const changes = [added ? `${added} added` : '', gone ? `${gone} off` : ''].filter(Boolean).join(', ');
+      this.reworkNote = `${changes ? `Done: ${changes}.` : 'Done: nothing needed changing.'}${failed ? ' Couldn\'t reach Harris Teeter for prices.' : ' Prices checked just now.'}`;
+      this.reworkTimer = setTimeout(() => { this.reworkNote = ''; }, 6000);
+    },
+    async planList ({ quiet = false } = {}) {
       if (this.planning) return;
       this.planning = true;
       try {
@@ -613,7 +653,7 @@ export default {
         this.planning = false;
       }
       // Then the store: products for new foods, today's prices and stock.
-      this.$store.dispatch('checkStore').catch((error) => console.warn('Could not check Harris Teeter:', error?.message));
+      if (!quiet) this.$store.dispatch('checkStore').catch((error) => console.warn('Could not check Harris Teeter:', error?.message));
     },
     // Update suggestions as user types
     updateSuggestions () {
@@ -1171,6 +1211,15 @@ export default {
 
 .shop-status { margin: 0 0 0.4rem; }
 .shop-talk { width: 100%; margin: 0.2rem 0 0.9rem; }
+.shop-top { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.4rem; }
+.shop-top .shop-status { flex: 1; min-width: 0; margin: 0; }
+.shop-rework { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; white-space: nowrap; transition: transform 0.08s ease, background-color 0.15s ease; }
+.shop-rework:active:not(:disabled) { transform: scale(0.94); background: #274c77; color: #fff; }
+.shop-rework--busy, .shop-rework:disabled { opacity: 1; background: #eef2f7; }
+.shop-rework--busy .bi { animation: shop-spin 0.8s linear infinite; }
+@keyframes shop-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .shop-rework--busy .bi { animation: none; } }
+.shop-rework__note { margin: 0 0 0.6rem; padding: 0.45rem 0.7rem; border-radius: 0.6rem; background: #e8f3ec; color: #1f4d2c; font-weight: 600; font-size: 0.92rem; }
 .shop-new { margin: 0 0 1.2rem; padding: 0.9rem 1rem 0.6rem; border: 2px solid #274c77; border-radius: 1rem; background: #f5f8fc; }
 .shop-new__eyebrow { margin: 0; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #c2410c; }
 .shop-new__name { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; font-weight: 800; color: #274c77; }

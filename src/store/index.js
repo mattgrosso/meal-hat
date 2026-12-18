@@ -492,7 +492,7 @@ export default createStore({
      * food on it with none yet, and today's price, sale and stock for the
      * rest when they're stale. Quiet on failure: the list works without it.
      */
-    async checkStore (context) {
+    async checkStore (context, { force = false } = {}) {
       const hat = context.state.databaseTopKey;
       // The fridge key arrives by listener; on a cold open it can trail the list.
       for (let waited = 0; waited < 8000 && !context.state.fridge?.fridgeKey; waited += 250) {
@@ -502,7 +502,8 @@ export default createStore({
       if (!hat || !key) return;
       const catalog = context.state.groceryCatalog || {};
       const rows = Object.values(context.state.shoppingList || {}).filter((row) => row && !row.purchased);
-      const request = storeRequest(rows, catalog);
+      // force: every price asked again ("Work it out again").
+      const request = storeRequest(rows, catalog, force ? Number.POSITIVE_INFINITY : Date.now());
       if (!request) return;
       const user = await authReady.then(() => auth.currentUser);
       const idToken = user ? await user.getIdToken() : '';
