@@ -75,7 +75,7 @@
           <li v-for="ingredient in dish.items" :key="ingredient.id" class="shop-item">
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
-              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}<span v-if="part.sale" class="shop-sale">Sale</span></span></span></span>
+              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}</span></span></span>
               <span v-if="outOf(ingredient)" class="shop-out">{{ outOf(ingredient) }}</span>
             </button>
             <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
@@ -96,7 +96,7 @@
           <li v-for="ingredient in creameryRows" :key="ingredient.id" class="shop-item">
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
-              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}<span v-if="part.sale" class="shop-sale">Sale</span></span></span></span>
+              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}</span></span></span>
               <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
             </button>
             <button type="button" class="shop-item__tick" :aria-label="`${nameOf(ingredient)} is in the creamery order`" @click="markPurchased(ingredient)"><span/></button>
@@ -114,7 +114,7 @@
           <li v-for="ingredient in group.items" :key="ingredient.id" class="shop-item">
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
-              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}<span v-if="part.sale" class="shop-sale">Sale</span></span></span></span>
+              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}</span></span></span>
               <span v-if="outOf(ingredient)" class="shop-out">{{ outOf(ingredient) }}</span>
               <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
             </button>
@@ -187,7 +187,7 @@
           <p class="shop-ht__head">At Harris Teeter</p>
           <template v-if="editHt && !editHt.missing">
             <p class="shop-ht__name">{{ editHt.name }} <span class="rv-muted">{{ editHt.size }}</span></p>
-            <p class="shop-ht__where">{{ sectionLabel(editHt) }}<template v-if="spotText(editHt)"> · {{ spotText(editHt) }}</template><template v-if="pricing(editHt)"> · {{ pricing(editHt).now }}<template v-if="pricing(editHt).sale"> on sale, was {{ pricing(editHt).was }}</template></template></p>
+            <p class="shop-ht__where">{{ sectionLabel(editHt) }}<template v-if="spotText(editHt)"> · {{ spotText(editHt) }}</template><template v-if="pricing(editHt)"> · {{ pricing(editHt).now }}</template></p>
             <p v-if="outOfStockHt(editHt)" class="shop-out">Out of stock there right now</p>
           </template>
           <p v-else-if="editHt && editHt.missing" class="rv-muted shop-ht__where">Not found there yet.</p>
@@ -876,7 +876,9 @@ export default {
       const spot = spotOf(ht);
       if (spot) parts.push({ key: 'spot', text: spot });
       const price = priceOf(ht);
-      if (price) parts.push({ key: 'price', text: price.now, sale: price.sale });
+      // Today's price (the sale price when there is one), untagged (Matt,
+      // 2026-12-17: "I don't really care about the 'sale' info").
+      if (price) parts.push({ key: 'price', text: price.now });
       return parts;
     },
     // "Right side, bay 11 · $1.39": where on the shelf, and what it costs.
@@ -894,9 +896,6 @@ export default {
       if (!row || isCreamery(row) === toCreamery) return;
       const patch = movePatch(row, toCreamery);
       await this.$store.dispatch('mergeDBValue', { path: `shopping-list/${row.id}`, value: patch });
-    },
-    saleOf (item) {
-      return isCreamery(item) ? false : Boolean(priceOf(this.htOf(item))?.sale);
     },
     outOf (item) {
       const ht = this.htOf(item);
@@ -1260,7 +1259,6 @@ export default {
 .shop-item__main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0.4rem 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; }
 .shop-item__name { font-weight: 700; overflow-wrap: anywhere; }
 .shop-store { color: #274c77; font-size: 0.85rem; font-weight: 600; }
-.shop-sale { display: inline-block; margin-left: 0.4rem; padding: 0 0.4rem; border-radius: 0.3rem; background: #c2410c; color: #fff; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px; }
 .shop-out { color: #b42318; font-size: 0.85rem; font-weight: 600; }
 .shop-ht { margin: 0 0 0.9rem; padding: 0.7rem 0.8rem; border-radius: 0.8rem; background: #f5f8fc; border: 1px solid #dde6f0; }
 .shop-ht p { margin: 0; }
