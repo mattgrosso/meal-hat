@@ -2050,3 +2050,26 @@ track of where it told me to buy things."
   a Monday morning when creamery rows wait (rides on the "shop" setting).
 - Tests: `tests/unit/creamery.spec.js`, the second test in
   `tests/e2e/harris-teeter.spec.js`.
+
+### Plan the shop: the list changes only when asked (2026-12-17, 2.18.0)
+
+Matt: "Maybe the meal generator should only happen manually. So, I'll see
+that the runway is getting short and I'll load the list and tell it to
+generate the menu." Agreed shape: Tonight's dinners keep rewriting themselves
+after read-outs and receipts; the SHOPPING LIST changes only on "Plan the
+shop".
+
+- `<hat>/shopPlan = { wanted, appliedFor, appliedAt }`. "Plan the shop"
+  (Shopping) sets `wanted` and forces a menu. `shopPlanDue(plan, menu)`
+  (src/store/menu.js): wanted set, menu made at/after it, not yet applied.
+  `shopPlanWrites` = `buyListWrites` + closing the plan, one multi-path
+  update at the hat.
+- Applied by whoever sees it first: the Shopping screen (polls every 10 s
+  while waiting; gives up after 15 min with no live job), Tonight's
+  `syncShopping` (now `applyShopPlan`), and the notifications Lambda's sweep
+  (`finishShopPlan`, every 15 min) so it lands with phones put away.
+- Rows a "We'll try it" confirmed (`tryConfirmed`) survive later plans.
+- Notices: Monday's creamery one asks "Plan the shop" when nothing was
+  planned in the last six days, else lists what to add; "Time to shop" says
+  "Time to plan the shop."
+- `storeMenu` (scan Lambda) now keeps `menu.creamery`.
