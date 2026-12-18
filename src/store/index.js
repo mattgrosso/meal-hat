@@ -4,7 +4,8 @@ import { GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut } fr
 import { isNativeShell, nativeGoogleSignIn } from '@/utils/houseShell.js';
 import { db, auth, authReady, firebaseConfig } from '@/firebase';
 import { judgedRows, judgementBasis, judgementRequest, readJudgement } from './listJudgement';
-import { requestPantry } from '@/utils/fridge/pantry';
+import { requestPantry, requestStore } from '@/utils/fridge/pantry';
+import { storeRequest, storeWrites, chosenProduct } from './harrisTeeter';
 import { talkRequest, applyTalk, lessonLines } from './listTalk';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
@@ -123,7 +124,6 @@ export default createStore({
     // a fresh listener on every initializeDB, and the router dispatches that on
     // every guarded navigation.
     mirrorFeedSubscribedFor: null,
-
 
     // This hat's fridge key, or null if the hat has no fridge. Per-hat, so
     // clearState drops it, and paired with its own subscribed-for marker for
@@ -486,6 +486,44 @@ export default createStore({
       // Kept, like the talk-throughs, so a wrong turn can be looked at later.
       push(ref(db, `${hat}/list-talks`), removeNaNAndUndefined({ at: new Date().toISOString(), message, reply, done, writes: Object.keys(writes) })).catch(() => {});
       return { reply, done };
+    },
+    /**
+     * The list asks Harris Teeter (store/harrisTeeter.js): a product for any
+     * food on it with none yet, and today's price, sale and stock for the
+     * rest when they're stale. Quiet on failure: the list works without it.
+     */
+    async checkStore (context) {
+      const hat = context.state.databaseTopKey;
+      // The fridge key arrives by listener; on a cold open it can trail the list.
+      for (let waited = 0; waited < 8000 && !context.state.fridge?.fridgeKey; waited += 250) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      const key = context.state.fridge?.fridgeKey;
+      if (!hat || !key) return;
+      const catalog = context.state.groceryCatalog || {};
+      const rows = Object.values(context.state.shoppingList || {}).filter((row) => row && !row.purchased);
+      const request = storeRequest(rows, catalog);
+      if (!request) return;
+      const user = await authReady.then(() => auth.currentUser);
+      const idToken = user ? await user.getIdToken() : '';
+      const result = await requestStore({ match: request.match, fresh: request.fresh }, { householdKey: key, idToken });
+      if (context.state.databaseTopKey !== hat) return;
+      const writes = storeWrites(result, request, context.state.groceryCatalog || {});
+      if (Object.keys(writes).length) await update(ref(db, `${hat}/grocery-catalog`), removeNaNAndUndefined(writes));
+    },
+    /** Products at the store for a search, for picking the right one by hand. */
+    async searchStore (context, term) {
+      const key = context.state.fridge?.fridgeKey;
+      if (!key || !String(term || '').trim()) return [];
+      const user = await authReady.then(() => auth.currentUser);
+      const idToken = user ? await user.getIdToken() : '';
+      return (await requestStore({ search: String(term).trim().slice(0, 60) }, { householdKey: key, idToken })).found || [];
+    },
+    /** He picked this product for the food: kept for good. */
+    async chooseStoreProduct (context, { groceryId, product }) {
+      const hat = context.state.databaseTopKey;
+      if (!hat || !groceryId || !product?.id) return;
+      await set(ref(db, `${hat}/grocery-catalog/${groceryId}/ht`), removeNaNAndUndefined(chosenProduct(product)));
     },
     /**
      * "Not this one" on the list's Something new: its food comes off the list

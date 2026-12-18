@@ -1,0 +1,92 @@
+import { describe, it, expect } from 'vitest';
+import { sectionOf, spotOf, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS } from '@/store/harrisTeeter.js';
+import kroger from '../../aws-lambda/kroger.js';
+
+const { pickProduct, shapeProduct, searchTerm } = kroger;
+const now = Date.parse('2026-12-17T20:00:00Z');
+const eggs = { id: '0001111060933', name: 'Harris Teeter Large White Eggs', size: '12 ct', aisle: { number: 63, label: 'Dairy', side: 'R', bay: 1 }, price: 2.69, promo: 0, stock: 'HIGH', categories: ['Dairy'], at: now };
+const coconut = { id: '0001111085000', name: 'HT Traders Coconut Milk', size: '13.5 fl oz', aisle: { number: 1, label: '', side: 'L', bay: 12 }, price: 2.19, promo: 2, stock: 'HIGH', categories: ['International'], at: now };
+const bananas = { id: '0000000004011', name: 'Fresh Bunch of Bananas', size: '1 lb', aisle: null, price: 0.59, promo: 0, stock: 'HIGH', categories: ['Produce'], at: now };
+const catalog = {
+  eggs: { id: 'eggs', name: 'Eggs', ht: eggs },
+  cm: { id: 'cm', name: 'Coconut milk', ht: coconut },
+  ban: { id: 'ban', name: 'Banana', ht: bananas },
+  newfood: { id: 'newfood', name: 'Gochujang' },
+  gone: { id: 'gone', name: 'Pea Shoots', ht: { missing: true, at: now } }
+};
+
+describe('the list knows Harris Teeter', () => {
+  it('walks the store: produce, the numbered aisles, then dairy and frozen', () => {
+    const order = [bananas, coconut, { aisle: { number: 5 } }, eggs, { aisle: { number: 51 } }, { categories: ['Meat & Seafood'] }].map((ht) => sectionOf(ht));
+    expect(order.map((s) => s.label)).toEqual(['Produce', 'Aisle 1', 'Aisle 5', 'Dairy', 'Frozen', 'Meat & seafood']);
+    const sorted = [...order].sort((a, b) => a.order - b.order).map((s) => s.label);
+    expect(sorted).toEqual(['Produce', 'Aisle 1', 'Aisle 5', 'Meat & seafood', 'Dairy', 'Frozen']);
+    expect(sectionOf({ missing: true }).label).toBe('Not at Harris Teeter');
+  });
+
+  it('says where on the shelf, and the sale price', () => {
+    expect(spotOf(coconut)).toBe('Left side, bay 12');
+    expect(spotOf(eggs)).toBe('Case 63, right side, bay 1');
+    expect(spotOf(bananas)).toBe('');
+    expect(priceOf(coconut)).toEqual({ now: '$2.00', was: '$2.19', sale: true });
+    expect(priceOf(eggs)).toEqual({ now: '$2.69', was: '', sale: false });
+  });
+
+  it('adds up the trip at sale prices, and counts what it could not price', () => {
+    const rows = [{ groceryId: 'eggs', quantity: 2 }, { groceryId: 'cm', quantity: 1 }, { groceryId: 'newfood', quantity: 1 }];
+    expect(estimate(rows, catalog)).toEqual({ total: 7.38, unknown: 1 });
+  });
+
+  it('asks only about new foods and stale prices', () => {
+    const stale = { ...catalog, cm: { ...catalog.cm, ht: { ...coconut, at: now - STALE_MS - 1 } } };
+    const rows = ['eggs', 'cm', 'newfood', 'gone'].map((groceryId) => ({ groceryId }));
+    expect(storeRequest(rows, stale, now)).toEqual({ match: ['Gochujang'], matchIds: ['newfood'], fresh: [coconut.id] });
+    expect(storeRequest([{ groceryId: 'eggs' }], catalog, now)).toBeNull();
+  });
+
+  it('writes a new food\'s product, and only prices onto one already matched', () => {
+    const stale = { ...catalog, cm: { ...catalog.cm, ht: { ...coconut, chosen: true, at: 1 } } };
+    const request = { match: ['Gochujang'], matchIds: ['newfood'], fresh: [coconut.id, eggs.id] };
+    const result = {
+      matched: { Gochujang: { best: { id: '1', name: 'bibigo Gochujang', size: '12 oz', aisle: { number: 1, side: 'L', bay: 3 }, price: 7.19, promo: 6.49, stock: 'HIGH' }, others: [] } },
+      fresh: { [coconut.id]: { ...coconut, promo: 0, stock: 'LOW' } }
+    };
+    const writes = storeWrites(result, request, stale, now);
+    expect(writes['newfood/ht']).toMatchObject({ name: 'bibigo Gochujang', promo: 6.49, at: now });
+    expect(writes['cm/ht/promo']).toBe(0);
+    expect(writes['cm/ht/stock']).toBe('LOW');
+    expect(writes['cm/ht/chosen']).toBeUndefined();
+    // Eggs weren't returned: the store may not carry them now.
+    expect(writes['eggs/ht/stock']).toBe('NOT_CARRIED');
+    expect(outOfStock({ stock: 'NOT_CARRIED' })).toBe(true);
+    expect(chosenProduct(coconut, now)).toMatchObject({ id: coconut.id, chosen: true, at: now });
+  });
+});
+
+describe('picking the product a food means (aws-lambda/kroger.js)', () => {
+  const p = (name, extra = {}) => ({ id: name, name, brand: '', size: '', aisle: null, price: 1, promo: 0, stock: 'HIGH', categories: [], ...extra });
+
+  it('a short fresh name beats a long one that mentions the food', () => {
+    const results = [p('Simple Truth Freeze-Dried Bananas', { categories: ['Produce'] }), p('Fresh Bunch of Bananas', { categories: ['Produce'] })];
+    expect(pickProduct('Banana', results).name).toBe('Fresh Bunch of Bananas');
+  });
+
+  it('never picks baby food or pet food for a person\'s food', () => {
+    const results = [p('HAPPY TOT Baby Food Pouches Spinach', { categories: ['Baby'] }), p('Fresh Express Baby Spinach', { categories: ['Produce'] })];
+    expect(pickProduct('Baby spinach', results).name).toBe('Fresh Express Baby Spinach');
+  });
+
+  it('"Cheezits" is Cheez-It', () => {
+    expect(pickProduct('Cheezits', [p('Cheez-It Crackers Original')]).name).toBe('Cheez-It Crackers Original');
+  });
+
+  it('nothing that names the food is no match', () => {
+    expect(pickProduct('Pea Shoots', [p('Microgreens Mix')])).toBeNull();
+  });
+
+  it('searches the first of "A or B", and shapes Kroger\'s product', () => {
+    expect(searchTerm('Penne or Ziti')).toBe('Penne');
+    const shaped = shapeProduct({ productId: '0001', description: 'HT Traders™ Coconut Milk', brand: 'HT Traders', categories: ['International'], aisleLocations: [{ number: '1', description: 'AISLE 1', side: 'L', bayNumber: '12' }], items: [{ size: '13.5 fl oz', price: { regular: 2.19, promo: 2 }, inventory: { stockLevel: 'HIGH' } }] });
+    expect(shaped).toMatchObject({ id: '0001', name: 'HT Traders Coconut Milk', aisle: { number: 1, label: '', side: 'L', bay: 12 }, price: 2.19, promo: 2, stock: 'HIGH' });
+  });
+});

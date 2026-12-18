@@ -1,0 +1,79 @@
+const { test, expect } = require('@playwright/test');
+const { setupAuthAndDisableTutorial, navigateDirectly } = require('./test-utils.js');
+
+// The list walks Harris Teeter (src/store/harrisTeeter.js, 2026-12-17): each
+// food carries the product it means there, and the list is in the store's
+// order with where on the shelf, the price and any sale. A food it hasn't
+// looked up is matched when the list opens; the store is stood in for by a
+// route on the scan endpoint answering the `store` request the way the live
+// one does. Shot at the iPhone Duo's folded page and its open shape.
+const DB = 'http://localhost:9000';
+const NS = '?ns=meal-hat-default-rtdb';
+const OWNER = { Authorization: 'Bearer owner' };
+const HAT = 'test-example-com';
+const FRIDGE = 'e2estorefridgekey0123456789abcdef';
+const put = (request, path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+const read = async (request, path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
+const now = Date.now();
+
+const product = (id, name, size, aisle, price, promo = 0, categories = [], stock = 'HIGH') => ({ id, name, brand: '', size, aisle, price, promo, stock, categories, at: now });
+
+test('the list is in Harris Teeter order, with where, price and sales; a new food is looked up', async ({ page, request }) => {
+  await page.setViewportSize({ width: 382, height: 590 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+
+  await put(request, `${HAT}/grocery-catalog`, {
+    eggs: { id: 'eggs', name: 'Eggs', ht: product('1', 'Harris Teeter Large White Eggs', '12 ct', { number: 63, label: 'Dairy', side: 'R', bay: 1 }, 2.69, 0, ['Dairy']) },
+    cm: { id: 'cm', name: 'Coconut milk', ht: product('2', 'HT Traders Coconut Milk', '13.5 fl oz', { number: 1, label: '', side: 'L', bay: 12 }, 2.19, 2, ['International']) },
+    ban: { id: 'ban', name: 'Banana', ht: product('3', 'Fresh Bunch of Bananas', '1 lb', null, 0.59, 0, ['Produce']) },
+    cheez: { id: 'cheez', name: 'Cheezits', ht: product('4', 'Cheez-It Crackers Original', '12.4 oz', { number: 5, label: '', side: 'R', bay: 1 }, 5.99, 4.38, ['Snacks'], 'TEMPORARILY_OUT_OF_STOCK') },
+    goch: { id: 'goch', name: 'Gochujang' }
+  });
+  await put(request, `${HAT}/shopping-list`, Object.fromEntries(['eggs', 'cm', 'ban', 'cheez', 'goch'].map((g) => [g, { id: g, groceryId: g, quantity: 1, source: 'manual', purchased: false }])));
+  await put(request, `${HAT}/fridgeKey`, JSON.stringify(FRIDGE));
+
+  const asked = [];
+  await page.route('**/scan**', async (route) => {
+    const body = JSON.parse(route.request().postData() || '{}');
+    if (!body.store) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'failed', error: 'not in this test' }) });
+    asked.push(body.store);
+    const result = { store: 'Harris Teeter', at: Date.now() };
+    if (body.store.match) result.matched = { Gochujang: { best: product('5', 'bibigo Gochujang Sauce', '12.16 oz', { number: 1, label: '', side: 'L', bay: 3 }, 7.19, 6.49, ['International']), others: [] } };
+    if (body.store.search) result.found = [product('6', 'Mother In Law\'s Gochujang', '10 oz', { number: 1, label: '', side: 'L', bay: 4 }, 8.99)];
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(result) });
+  });
+
+  await navigateDirectly(page, '/shopping-list');
+  await expect(page.locator('.shop-item__name', { hasText: 'Eggs' })).toBeVisible({ timeout: 20000 });
+
+  // The new food was looked up, and lands in aisle 1 with the coconut milk.
+  await expect.poll(async () => (await read(request, `${HAT}/grocery-catalog/goch/ht/name`)), { timeout: 15000 }).toBe('bibigo Gochujang Sauce');
+  expect(asked[0].match).toEqual(['Gochujang']);
+  await expect(page.locator('.shop-group', { hasText: 'Aisle 1' }).locator('.shop-item__name')).toHaveText(['Gochujang', 'Coconut milk']);
+
+  // The store's walk: produce, aisles, then dairy.
+  await expect(page.locator('.shop-group__label')).toHaveText(['Produce', 'Aisle 1', 'Aisle 5', 'Dairy']);
+  const coconut = page.locator('.shop-item', { hasText: 'Coconut milk' });
+  await expect(coconut.locator('.shop-store')).toContainText('Left side, bay 12 · $2.00');
+  await expect(coconut.locator('.shop-sale')).toBeVisible();
+  await expect(page.locator('.shop-item', { hasText: 'Cheezits' }).locator('.shop-out')).toHaveText('Out of stock there right now');
+  await expect(page.locator('.shop-status')).toContainText('about $');
+  await page.screenshot({ path: 'test-results/ht-1-list.png' });
+
+  // Choosing a different product in the food's sheet.
+  await page.locator('.shop-item__main', { hasText: 'Gochujang' }).click();
+  await expect(page.locator('.shop-ht')).toContainText('bibigo Gochujang Sauce');
+  await page.getByRole('button', { name: 'Choose a different one' }).click();
+  await page.locator('.shop-ht__results button', { hasText: 'Mother In Law' }).click();
+  await expect.poll(async () => (await read(request, `${HAT}/grocery-catalog/goch/ht`))?.chosen).toBe(true);
+  await expect(page.locator('.shop-ht__name').first()).toContainText('Mother In Law');
+  await page.screenshot({ path: 'test-results/ht-2-sheet.png' });
+
+  // The open Duo, sideways.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.setViewportSize({ width: 951, height: 669 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/ht-3-open.png' });
+});

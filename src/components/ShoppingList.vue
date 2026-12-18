@@ -27,6 +27,7 @@
         <template v-if="planning">Working out the list…</template>
         <template v-else>
           <strong class="shop-status__count">{{ sortedShoppingList.length }} to buy</strong>
+          <span v-if="tripEstimate.total"> · about ${{ Math.round(tripEstimate.total) }} at Harris Teeter</span>
           <span v-if="judgingList"> · checking it against the house…</span>
           <span v-else-if="judgementCurrent"> · checked against the house at {{ judgedAtLabel }}</span>
         </template>
@@ -63,6 +64,8 @@
           <li v-for="ingredient in dish.items" :key="ingredient.id" class="shop-item">
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
+              <span v-if="storeLine(ingredient)" class="shop-store">{{ storeLine(ingredient) }}<span v-if="saleOf(ingredient)" class="shop-sale">Sale</span></span>
+              <span v-if="outOf(ingredient)" class="shop-out">{{ outOf(ingredient) }}</span>
             </button>
             <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
             <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
@@ -75,11 +78,13 @@
            The circle is on the RIGHT (Matt, 2026-12-17: "I'm right-handed, it'll
            be easier to reach them with my thumb when I'm at the store"). -->
       <section v-for="group in aisleGroups" :key="group.label" class="shop-group">
-        <h2 class="rv-label">{{ group.label }}</h2>
+        <h2 class="rv-label shop-group__label">{{ group.label }}</h2>
         <ul class="shop-items">
           <li v-for="ingredient in group.items" :key="ingredient.id" class="shop-item">
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
+              <span v-if="storeLine(ingredient)" class="shop-store">{{ storeLine(ingredient) }}<span v-if="saleOf(ingredient)" class="shop-sale">Sale</span></span>
+              <span v-if="outOf(ingredient)" class="shop-out">{{ outOf(ingredient) }}</span>
               <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
             </button>
             <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
@@ -142,11 +147,38 @@
           <input v-model="editForm.name" type="text" class="form-control">
         </label>
         <p v-if="nameClash" class="edit-warning">"{{ editForm.name }}" is already another food. Two with one name both keep appearing.</p>
+        <section class="shop-ht" aria-label="At Harris Teeter">
+          <p class="shop-ht__head">At Harris Teeter</p>
+          <template v-if="editHt && !editHt.missing">
+            <p class="shop-ht__name">{{ editHt.name }} <span class="rv-muted">{{ editHt.size }}</span></p>
+            <p class="shop-ht__where">{{ sectionLabel(editHt) }}<template v-if="spotText(editHt)"> · {{ spotText(editHt) }}</template><template v-if="pricing(editHt)"> · {{ pricing(editHt).now }}<template v-if="pricing(editHt).sale"> on sale, was {{ pricing(editHt).was }}</template></template></p>
+            <p v-if="outOfStockHt(editHt)" class="shop-out">Out of stock there right now</p>
+          </template>
+          <p v-else-if="editHt && editHt.missing" class="rv-muted shop-ht__where">Not found there yet.</p>
+          <p v-else class="rv-muted shop-ht__where">Not looked up yet.</p>
+          <button v-if="!pickingProduct" type="button" class="rv-link shop-ht__change" @click="startPicking">{{ editHt && !editHt.missing ? 'Choose a different one' : 'Find it there' }}</button>
+          <div v-else class="shop-ht__pick">
+            <form class="shop-ht__search" @submit.prevent="searchProducts">
+              <input v-model="productSearch" type="search" class="form-control" aria-label="Search Harris Teeter" enterkeyhint="search">
+              <button type="submit" class="rv-pill" :disabled="searchingProducts">Search</button>
+            </form>
+            <p v-if="searchingProducts" class="rv-muted">Looking…</p>
+            <p v-else-if="productError" class="shop-out">{{ productError }}</p>
+            <ul class="shop-ht__results">
+              <li v-for="product in productResults" :key="product.id">
+                <button type="button" @click="pickProduct(product)">
+                  <span class="shop-ht__name">{{ product.name }} <span class="rv-muted">{{ product.size }}</span></span>
+                  <span class="shop-ht__where">{{ sectionLabel(product) }}<template v-if="pricing(product)"> · {{ pricing(product).now }}</template><template v-if="outOfStockHt(product)"> · out of stock</template></span>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
         <label class="shop-edit__field">Note for the shop
           <input v-model="editForm.note" type="text" class="form-control" placeholder="e.g. not black cherry">
         </label>
         <div class="shop-edit__pair">
-          <label class="shop-edit__field">Aisle
+          <label v-if="!editHt || editHt.missing" class="shop-edit__field">Aisle
             <input v-model="editForm.defaultAisle" type="number" step="0.1" class="form-control">
           </label>
           <label class="shop-edit__field">Units
@@ -194,6 +226,7 @@ import { runningLowNote, packagesBought } from '@/store/usage';
 import { openRowForGrocery } from '@/store/purchases';
 import { suggestRegulars, suggestionReason, answerPatch } from '@/store/regularSuggestions';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
+import { sectionOf, spotOf, priceOf, outOfStock, runningLow, estimate } from '@/store/harrisTeeter';
 
 // The reason string this screen registers with the auto-update machinery.
 const BUSY_REASON = 'shopping-list';
@@ -229,6 +262,13 @@ export default {
       // The list row the editor was opened from (its quantity is edited there).
       editingRow: null,
       editForm: {},
+
+      // Choosing the food's product at Harris Teeter, in its sheet.
+      pickingProduct: false,
+      productSearch: '',
+      productResults: [],
+      searchingProducts: false,
+      productError: '',
 
       // True while the list is being worked out (see planList).
       planning: false,
@@ -427,7 +467,18 @@ export default {
       return this.editingRow ? (this.$store.state.shoppingList || {})[this.editingRow.id] || null : null;
     },
 
-    // The list in aisle order, one section per aisle; no aisle yet comes last.
+    // About what the trip costs at Harris Teeter (sale prices where there
+    // are sales); rows it can't price are left out.
+    tripEstimate () {
+      return estimate(this.sortedShoppingList, this.$store.state.groceryCatalog || {});
+    },
+
+    // The food in the sheet, as the store knows it now.
+    editHt () {
+      if (!this.editingGrocery) return null;
+      return (this.$store.state.groceryCatalog || {})[this.editingGrocery.id]?.ht || null;
+    },
+
     // The Something new rows, by the dinner they are for.
     newDishes () {
       const dishes = new Map();
@@ -438,16 +489,24 @@ export default {
       }
       return [...dishes.values()];
     },
+    // The list in the order you walk Harris Teeter (store/harrisTeeter.js):
+    // produce, the numbered aisles, then the cold cases and frozen. Inside a
+    // section, by case number, side and bay, so you work along the shelf.
     aisleGroups () {
+      const catalog = this.$store.state.groceryCatalog || {};
       const groups = new Map();
+      const along = (item) => {
+        const a = catalog[item.groceryId]?.ht?.aisle;
+        return a ? (Number(a.number) || 0) * 10000 + (a.side === 'R' ? 5000 : 0) + (Number(a.bay) || 0) : 1e9;
+      };
       for (const item of this.sortedShoppingList) {
         if (item.tryFor) continue; // shown under Something new
-        const aisle = Number(item.aisle) || 0;
-        const label = aisle ? `Aisle ${aisle}` : 'Anywhere in the store';
-        if (!groups.has(label)) groups.set(label, { label, aisle: aisle || Infinity, items: [] });
-        groups.get(label).items.push(item);
+        const section = sectionOf(catalog[item.groceryId]?.ht);
+        if (!groups.has(section.key)) groups.set(section.key, { label: section.label, order: section.order, items: [] });
+        groups.get(section.key).items.push(item);
       }
-      return [...groups.values()].sort((a, b) => a.aisle - b.aisle);
+      for (const group of groups.values()) group.items.sort((a, b) => along(a) - along(b));
+      return [...groups.values()].sort((a, b) => a.order - b.order);
     },
 
     sortedShoppingList () {
@@ -510,6 +569,8 @@ export default {
       } finally {
         this.planning = false;
       }
+      // Then the store: products for new foods, today's prices and stock.
+      this.$store.dispatch('checkStore').catch((error) => console.warn('Could not check Harris Teeter:', error?.message));
     },
     // Update suggestions as user types
     updateSuggestions () {
@@ -712,6 +773,61 @@ export default {
     },
     // Why it is on the list, in a few words. A row the menu put there carries
     // "amount: why" (store/menu.js buyListWrites).
+    htOf (item) {
+      return (this.$store.state.groceryCatalog || {})[item.groceryId]?.ht || null;
+    },
+    // "Right side, bay 11 · $1.39": where on the shelf, and what it costs.
+    storeLine (item) {
+      const ht = this.htOf(item);
+      if (!ht || ht.missing) return '';
+      const price = priceOf(ht);
+      return [spotOf(ht), price ? price.now : ''].filter(Boolean).join(' · ');
+    },
+    saleOf (item) {
+      return Boolean(priceOf(this.htOf(item))?.sale);
+    },
+    outOf (item) {
+      const ht = this.htOf(item);
+      if (outOfStock(ht)) return ht.stock === 'NOT_CARRIED' ? 'Harris Teeter may not carry this any more' : 'Out of stock there right now';
+      if (runningLow(ht)) return 'Running low there';
+      return '';
+    },
+    sectionLabel (ht) {
+      return sectionOf(ht).label;
+    },
+    spotText (ht) {
+      return spotOf(ht);
+    },
+    pricing (ht) {
+      return priceOf(ht);
+    },
+    outOfStockHt (ht) {
+      return outOfStock(ht);
+    },
+    startPicking () {
+      this.pickingProduct = true;
+      this.productSearch = this.editingGrocery?.name || '';
+      this.searchProducts();
+    },
+    async searchProducts () {
+      if (!this.productSearch.trim()) return;
+      this.searchingProducts = true;
+      this.productError = '';
+      try {
+        this.productResults = await this.$store.dispatch('searchStore', this.productSearch);
+        if (!this.productResults.length) this.productError = 'Nothing there by that name. Try other words.';
+      } catch (error) {
+        this.productError = 'Could not reach Harris Teeter just now.';
+      } finally {
+        this.searchingProducts = false;
+      }
+    },
+    async pickProduct (product) {
+      if (!this.editingGrocery) return;
+      await this.$store.dispatch('chooseStoreProduct', { groceryId: this.editingGrocery.id, product });
+      this.pickingProduct = false;
+      this.productResults = [];
+    },
     whyOf (item) {
       if (item.runningLow) return runningLowNote(item.runningLow);
       if (item.judged && item.judged.why) return item.judged.why;
@@ -749,6 +865,9 @@ export default {
       this.editingGrocery = null;
       this.editingRow = null;
       this.editForm = {};
+      this.pickingProduct = false;
+      this.productResults = [];
+      this.productError = '';
     },
     saveGrocery () {
       const entry = this.editingGrocery;
@@ -1017,6 +1136,19 @@ export default {
 .shop-item__tick:active span { background: #274c77; }
 .shop-item__main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0.4rem 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; }
 .shop-item__name { font-weight: 700; overflow-wrap: anywhere; }
+.shop-store { color: #274c77; font-size: 0.85rem; font-weight: 600; }
+.shop-sale { display: inline-block; margin-left: 0.4rem; padding: 0 0.4rem; border-radius: 0.3rem; background: #c2410c; color: #fff; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px; }
+.shop-out { color: #b42318; font-size: 0.85rem; font-weight: 600; }
+.shop-ht { margin: 0 0 0.9rem; padding: 0.7rem 0.8rem; border-radius: 0.8rem; background: #f5f8fc; border: 1px solid #dde6f0; }
+.shop-ht p { margin: 0; }
+.shop-ht__head { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #274c77; }
+.shop-ht__name { font-weight: 700; overflow-wrap: anywhere; }
+.shop-ht__where { color: #4a5560; font-size: 0.88rem; }
+.shop-ht__change { margin-top: 0.3rem; min-height: 40px; }
+.shop-ht__search { display: flex; gap: 0.4rem; margin: 0.5rem 0; }
+.shop-ht__search input { flex: 1; min-width: 0; font-size: 16px; }
+.shop-ht__results { list-style: none; margin: 0; padding: 0; max-height: 40dvh; overflow-y: auto; }
+.shop-ht__results button { display: flex; flex-direction: column; width: 100%; padding: 0.5rem 0.2rem; border: 0; border-bottom: 1px solid #e3e9f1; background: transparent; text-align: left; font: inherit; color: inherit; }
 .shop-why { color: #4a5560; font-size: 0.88rem; font-weight: 400; overflow-wrap: anywhere; }
 .shop-item__amount { flex: 0 0 auto; max-width: 35%; color: #4a5560; text-align: right; font-size: 0.92rem; }
 

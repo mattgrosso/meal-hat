@@ -1974,3 +1974,46 @@ thumb when I'm at the store").
 - Tests: tests/unit/listTalk.spec.js, tests/e2e/list-talk.spec.js (the eggs
   case, at the Duo's folded and open shapes). Live dry run on the real list:
   9 s, eggs off, one "never" lesson; a "why" question changed nothing.
+
+### The list walks Harris Teeter (2026-12-17, 2.15.0)
+
+Matt asked whether the app could know "exactly what they sell and where it
+is". Giant publishes nothing; Whole Foods is Amazon's and has no feed; Trader
+Joe's has no official one. Kroger's official developer API does, for Harris
+Teeter. He moved the household's shopping there: "Let's just jump in with
+both feet."
+
+- **The store:** Harris Teeter Constitution Square, 1201 1st St NE (NoMa),
+  Kroger location `09700352`. Its numbered aisles are 1 to 9; Kroger numbers
+  the frozen cases 50/51, dairy 60 to 63, wine 120, health 200, checkout 300.
+  Produce, meat, the deli and the bakery have no aisle, so the product's
+  department names the section.
+- **Keys:** Matt's Kroger app (client credentials, `product.compact` only).
+  In `~/.config/kroger/keys.env` for scripts and in the scan Lambda's
+  environment (`KROGER_CLIENT_ID` / `KROGER_CLIENT_SECRET`). Never print them.
+- **Server:** `aws-lambda/kroger.js`, a synchronous `{ store: { match, fresh,
+  search } }` POST on the scan endpoint (no job, no model; bounded per
+  request; not counted against the photo limit). `pickProduct` chooses
+  among Kroger's results: words of the food in the name, short names over
+  long ones, never baby or pet food unless asked.
+- **Data:** each catalog food carries `ht` (product id, name, size, aisle
+  {number, side, bay}, price, promo, stock, categories, soldBy, at), or
+  `{ missing }`. `ht.chosen` = he picked it in the food's sheet; nothing
+  replaces it, fresh prices only update price/sale/stock/aisle.
+- **App:** `src/store/harrisTeeter.js` (pure). The list opens, works itself
+  out, then `checkStore` asks for a product for any food without one and
+  today's price and stock for anything older than six hours. Sections walk
+  the store: produce, bakery, deli, aisles 1 to 9, meat, dairy, frozen,
+  drinks, wine, health, checkout. Each row: side and bay, price (per lb for
+  loose produce), a SALE tag, out-of-stock or running-low. The top line
+  estimates the trip. The sheet shows the product and "Choose a different
+  one" (a search there). The manual Aisle field shows only when the store
+  doesn't know the food.
+- **Bulk match:** `scripts/harris-teeter-match.mjs [--apply] [--only Name]`
+  (TERMS are search words for foods whose names search badly). Run on
+  2026-12-17 for all 198 foods: none found for Paw paw and Pea Shoots.
+  `scripts/store-probe.mjs '<store json>'` calls the live route as the wall.
+- **The menu** is told he shops at Harris Teeter, so Something new asks
+  only for things a supermarket like that stocks.
+- Tests: `tests/unit/harrisTeeter.spec.js`, `tests/e2e/harris-teeter.spec.js`
+  (run e2e files one at a time: they share the emulator's hat).

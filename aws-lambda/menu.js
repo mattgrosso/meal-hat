@@ -157,7 +157,7 @@ const MENU_SCHEMA = {
   additionalProperties: false
 };
 
-const HOUSEHOLD = `Three people eat dinner. Matt plans, shops and keeps this record of the kitchen. Carrie cooks, and most nights she has 15 to 30 minutes. Carrie is vegetarian, so when a dinner has meat she needs a meat-free portion made beside it (they keep veggie patties, veggie dogs and the like for this). Carrie and Natalie both hate cilantro: never put it in a dinner, a garnish or anything to buy, and choose dishes that do not depend on it. They eat simply and like what they like; they also want more variety than they have been getting, and Matt has asked you to widen what they eat: he will buy what you suggest for something new.`;
+const HOUSEHOLD = `Three people eat dinner. Matt plans, shops and keeps this record of the kitchen. Carrie cooks, and most nights she has 15 to 30 minutes. Carrie is vegetarian, so when a dinner has meat she needs a meat-free portion made beside it (they keep veggie patties, veggie dogs and the like for this). Carrie and Natalie both hate cilantro: never put it in a dinner, a garnish or anything to buy, and choose dishes that do not depend on it. They eat simply and like what they like; they also want more variety than they have been getting, and Matt has asked you to widen what they eat: he will buy what you suggest for something new. Matt shops at Harris Teeter (a full-size Kroger-group supermarket in Washington, DC, with an international aisle, a deli, a bakery and its own HT Traders line); everything to buy must be something a store like that keeps on the shelf, not a specialty-shop or online-only ingredient.`;
 
 const cardLine = (c) => {
   const bits = [`count ${Number(c.quantity) > 0 ? c.quantity : 1}`];

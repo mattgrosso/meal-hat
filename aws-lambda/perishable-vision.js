@@ -34,6 +34,7 @@ const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');
 const { MAX_TRIES_PER_DAY, ideaDay, ideaRequestError, readIdea } = require('./idea.js');
 // The shopping list's judgement, the fridge tidy and the package sizes (2026-11-30).
 const { pantryRequestError, readPantry } = require('./pantry.js');
+const { handleStore } = require('./kroger.js');
 
 const client = new Anthropic();
 const s3 = new S3Client({});
@@ -1045,6 +1046,15 @@ exports.handler = async (event) => {
     // Polling is cheap and happens every few seconds; only the submit path —
     // the one that spends money — is rate limited.
     if (method === 'GET') return await pollJob(event, auth);
+
+    // Harris Teeter lookups (kroger.js): answered at once, no model, no job.
+    // Bounded per request there; not counted against the photo limit, since
+    // every open of the list makes one.
+    let body = null;
+    try { body = JSON.parse(event.body || '{}'); } catch { /* submitJob says so */ }
+    if (body && body.store && typeof body.store === 'object') {
+      return response(200, await handleStore(body.store));
+    }
 
     if (!withinRateLimit(auth.key)) {
       return response(429, { error: 'That is a lot of photos at once. Give it a minute.' });
