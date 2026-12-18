@@ -75,10 +75,9 @@
           <li v-for="ingredient in dish.items" :key="ingredient.id" class="shop-item">
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
-              <span v-if="storeLine(ingredient)" class="shop-store">{{ storeLine(ingredient) }}<span v-if="saleOf(ingredient)" class="shop-sale">Sale</span></span>
+              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}<span v-if="part.sale" class="shop-sale">Sale</span></span></span></span>
               <span v-if="outOf(ingredient)" class="shop-out">{{ outOf(ingredient) }}</span>
             </button>
-            <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
             <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
           </li>
         </ul>
@@ -97,9 +96,9 @@
           <li v-for="ingredient in creameryRows" :key="ingredient.id" class="shop-item">
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
+              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}<span v-if="part.sale" class="shop-sale">Sale</span></span></span></span>
               <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
             </button>
-            <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
             <button type="button" class="shop-item__tick" :aria-label="`${nameOf(ingredient)} is in the creamery order`" @click="markPurchased(ingredient)"><span/></button>
           </li>
         </ul>
@@ -115,11 +114,10 @@
           <li v-for="ingredient in group.items" :key="ingredient.id" class="shop-item">
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
-              <span v-if="storeLine(ingredient)" class="shop-store">{{ storeLine(ingredient) }}<span v-if="saleOf(ingredient)" class="shop-sale">Sale</span></span>
+              <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}<span v-if="part.sale" class="shop-sale">Sale</span></span></span></span>
               <span v-if="outOf(ingredient)" class="shop-out">{{ outOf(ingredient) }}</span>
               <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
             </button>
-            <span class="shop-item__amount">{{ amountOf(ingredient) }}</span>
             <button type="button" class="shop-item__tick" :aria-label="`Got ${nameOf(ingredient)}`" @click="markPurchased(ingredient)"><span/></button>
           </li>
         </ul>
@@ -859,6 +857,28 @@ export default {
     htOf (item) {
       return (this.$store.state.groceryCatalog || {})[item.groceryId]?.ht || null;
     },
+    // Everything under a row's name, as short pieces that wrap between
+    // each other, never inside: how many, where on the shelf, the price.
+    // The name keeps the row's full width on every row (Matt, 2026-12-17:
+    // "On the closed Duo, the list items don't quite fit cleanly when they
+    // are too long"; the amount used to be a column of its own, so each row's
+    // name column was a different width).
+    metaOf (item) {
+      const parts = [];
+      const amount = this.amountOf(item);
+      if (amount) parts.push({ key: 'qty', text: amount });
+      if (isCreamery(item)) {
+        if (item.tryFor) parts.push({ key: 'spot', text: `From the creamery, order by ${dayLabel(this.creameryOrder.orderBy).split(',')[0]}` });
+        return parts;
+      }
+      const ht = this.htOf(item);
+      if (!ht || ht.missing) return parts;
+      const spot = spotOf(ht);
+      if (spot) parts.push({ key: 'spot', text: spot });
+      const price = priceOf(ht);
+      if (price) parts.push({ key: 'price', text: price.now, sale: price.sale });
+      return parts;
+    },
     // "Right side, bay 11 · $1.39": where on the shelf, and what it costs.
     storeLine (item) {
       if (isCreamery(item)) return `From the creamery · order by ${dayLabel(this.creameryOrder.orderBy).split(',')[0]}`;
@@ -1262,7 +1282,14 @@ export default {
 .shop-where__choices { display: flex; gap: 0.4rem; }
 .shop-where__choices [aria-pressed="true"] { background: #274c77; border-color: #274c77; color: #fff; }
 .shop-why { color: #4a5560; font-size: 0.88rem; font-weight: 400; overflow-wrap: anywhere; }
-.shop-item__amount { flex: 0 0 auto; max-width: 35%; color: #4a5560; text-align: right; font-size: 0.92rem; }
+/* The dots between the pieces: each piece carries its dot in front, and the
+   row is pulled left by one dot's width inside a clipping box, so a piece
+   that starts a wrapped line has its dot cut off rather than leading it. */
+.shop-meta { display: block; overflow: hidden; color: #274c77; font-size: 0.85rem; font-weight: 600; line-height: 1.45; }
+.shop-meta__row { display: flex; flex-wrap: wrap; align-items: baseline; margin-left: -1.1em; }
+.shop-meta__part { position: relative; padding-left: 1.1em; white-space: nowrap; }
+.shop-meta__part::before { content: "·"; position: absolute; left: 0; width: 1.1em; text-align: center; color: #8a949e; font-weight: 400; }
+.shop-meta__part--qty { color: #1d2733; }
 
 .shop-empty { text-align: center; padding: 1.5rem 0; }
 .shop-empty .bi { font-size: 2.4rem; color: #8a949e; }

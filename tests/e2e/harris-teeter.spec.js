@@ -59,7 +59,8 @@ test('the list is in Harris Teeter order, with where, price and sales; a new foo
   // The store's walk: produce, aisles, then dairy.
   await expect(page.locator('.shop-group__label')).toHaveText(['Produce', 'Aisle 1', 'Aisle 5', 'Dairy']);
   const coconut = page.locator('.shop-item', { hasText: 'Coconut milk' });
-  await expect(coconut.locator('.shop-store')).toContainText('Left side, bay 12 · $2.00');
+  await expect(coconut.locator('.shop-meta')).toContainText('Left side, bay 12');
+  await expect(coconut.locator('.shop-meta__part--price')).toContainText('$2.00');
   await expect(coconut.locator('.shop-sale')).toBeVisible();
   await expect(page.locator('.shop-item', { hasText: 'Cheezits' }).locator('.shop-out')).toHaveText('Out of stock there right now');
   await expect(page.locator('.shop-status')).toContainText('about $');
