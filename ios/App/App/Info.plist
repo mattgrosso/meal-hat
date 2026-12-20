@@ -39,6 +39,8 @@
 	<string>hash</string>
 	<key>ShellSignInPath</key>
 	<string>/#/native-signin</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Only when you turn on a feature that watches for your eyes closing (bedtime reading). Nothing is recorded or sent.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

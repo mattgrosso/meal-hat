@@ -15,7 +15,7 @@
     "contentInset": "never",
     "scheme": "Suppergood",
     "handleApplicationNotifications": false,
-    "appendUserAgent": "HouseShell/2",
+    "appendUserAgent": "HouseShell/3",
     "limitsNavigationsToAppBoundDomains": true,
     "backgroundColor": "#ffffff"
   }

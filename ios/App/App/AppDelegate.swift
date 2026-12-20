@@ -4,6 +4,9 @@ import AuthenticationServices
 import UserNotifications
 import EventKit
 import EventKitUI
+import ARKit
+import AVFoundation
+import Vision
 import Capacitor
 
 // The house iOS shell (~/code/tools/ios-shell, from Cinema Roll's of 2026-12-10).
@@ -37,6 +40,17 @@ import Capacitor
 //     and "Add to calendar" (Apple's add-event sheet, filled in from the
 //     push's `calendar`; iOS 17+ needs no calendar permission for it). The
 //     page can open the same sheet (shellCalendar).
+//   - Approve / Deny on a notification (2026-12-17, Around Table Round's
+//     access requests): a push whose aps.category is house.approve carries
+//     `decide` = { url, body, label }. Either button POSTs body plus
+//     { answer: "yes" | "no" } to url (one of the app's own hosts) without
+//     opening the app; the body carries the server's own signed permission,
+//     the phone adds nothing. The phone must be unlocked. A quiet note says
+//     how it went; a failure says to open the app.
+//   - Watching for sleep (HouseShell/3, 2026-12-18, Newsprinted's bedtime
+//     reading): the page asks shellFace {op: "start" | "stop"} and gets
+//     window.__shellFace({mode, face, closed, …}) once a second. The front
+//     camera only, nothing kept, nothing sent; see FaceWatch at the end.
 //
 // The page knows it is in here by "HouseShell/<n>" in the user agent
 // (capacitor.config.json appendUserAgent; the page's houseShell.js). Raise the
@@ -112,6 +126,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
         // app comes forward; the page listens for this to check for a new build.
         webView?.evaluateJavaScript("window.dispatchEvent(new Event('shell-foreground'))", completionHandler: nil)
         lastPulse = Date()
+        faceWatch.resume()
         journal("came forward at \(here) after \(resignedAt.map { "\(Int(Date().timeIntervalSince($0)))s away" } ?? "launch")")
         watchForBlank()
     }
@@ -151,7 +166,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
     var resignedAt: Date?
     var heals: [Date] = []
 
-    func resignedActive() { resignedAt = Date(); journal("left at \(here)") }
+    func resignedActive() { resignedAt = Date(); faceWatch.pause(); journal("left at \(here)") }
+
+    // ----- watching for sleep: the camera runs only while the page wants it and the app is in front
+    lazy var faceWatch = FaceWatch { [weak self] said in
+        guard let data = try? JSONSerialization.data(withJSONObject: said), let json = String(data: data, encoding: .utf8) else { return }
+        DispatchQueue.main.async {
+            self?.webView?.evaluateJavaScript("window.__shellFace && window.__shellFace(\(json))", completionHandler: nil)
+        }
+    }
 
     func watchForBlank() {
         blankRound += 1
@@ -181,6 +204,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             guard round == self.blankRound else { return }
             let blank = trusted ? (screen?.flat ?? snapBlank) : snapBlank
             if !blank {
+                // The journal says when a blank start came good, so one look is never the whole story.
+                if self.blankStreak > 0 { self.journal("drawn: +\(Int(since))s, after \(self.blankStreak) blank look\(self.blankStreak == 1 ? "" : "s")") }
                 self.blankStreak = 0
                 self.tellTrail()
                 return
@@ -188,9 +213,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             self.blankStreak += 1
             // Two blank looks running is worth telling Sentry about; one is
             // usually a slow start (the page's own network wait is 4 s too).
-            if self.blankStreak >= 2 { UserDefaults.standard.set(true, forKey: AppDelegate.trailWorthKey) }
             let said = "+\(Int(since))s load=\(loading ? 1 : 0) prog=\(progress) snap=\(snap) screen=\(screen.map { $0.flat ? "flat#\($0.hex)" : "drawn" } ?? "none")\(trusted ? "" : "?")"
             self.note(said)
+            if self.blankStreak >= 2 { self.markTrailWorth() }
             if self.blankStreak >= 2, !loading || since >= AppDelegate.stuckAfter {
                 self.heal(what: said)
             }
@@ -229,9 +254,19 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
     }
 
     static let trailKey = "blankTrail"
-    // Set once the healer has something to say: two blank looks in a row, or
-    // it acted (a reload, or held back). A single look stays in the journal.
-    static let trailWorthKey = "blankTrailWorth"
+    // Put in the trail itself once the healer has something to say: two blank
+    // looks in a row, or it acted (a reload, or held back). A trail without it
+    // is never sent, so a single look stays in the journal. (It was a separate
+    // flag until 2026-12-19; a flag can outlive the trail it was about.)
+    static let worthMark = "(worth telling)"
+    static let oldWorthKey = "blankTrailWorth"
+
+    func markTrailWorth() {
+        var trail = UserDefaults.standard.stringArray(forKey: AppDelegate.trailKey) ?? []
+        guard !trail.contains(AppDelegate.worthMark) else { return }
+        trail.append(AppDelegate.worthMark)
+        UserDefaults.standard.set(trail, forKey: AppDelegate.trailKey)
+    }
 
     func note(_ line: String) {
         var trail = UserDefaults.standard.stringArray(forKey: AppDelegate.trailKey) ?? []
@@ -241,34 +276,33 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             trail.append("[\(ISO8601DateFormatter().string(from: roundStart)) \(how), app up \(Int(Date().timeIntervalSince(launchedAt)))s]")
         }
         trail.append(line)
-        UserDefaults.standard.set(Array(trail.suffix(30)), forKey: AppDelegate.trailKey)
+        var kept = Array(trail.suffix(30))
+        if trail.contains(AppDelegate.worthMark), !kept.contains(AppDelegate.worthMark) { kept.append(AppDelegate.worthMark) }
+        UserDefaults.standard.set(kept, forKey: AppDelegate.trailKey)
         NSLog("%@", "\(AppDelegate.name) blank look: \(line)")
         journal("blank: \(line)")
     }
 
     /// A drawn page reports what was seen, and only then is it forgotten.
     func tellTrail() {
+        UserDefaults.standard.removeObject(forKey: AppDelegate.oldWorthKey)
         guard let trail = UserDefaults.standard.stringArray(forKey: AppDelegate.trailKey), !trail.isEmpty, let web = webView else { return }
-        guard UserDefaults.standard.bool(forKey: AppDelegate.trailWorthKey) else {
+        guard trail.contains(AppDelegate.worthMark) else {
             UserDefaults.standard.removeObject(forKey: AppDelegate.trailKey) // in the journal already
             return
         }
-        let message = "The iOS shell saw a blank screen: " + String(trail.joined(separator: " | ").prefix(1500))
+        let message = "The iOS shell saw a blank screen: " + String(trail.filter { $0 != AppDelegate.worthMark }.joined(separator: " | ").prefix(1500))
         let js = "(function(){var a=document.getElementById('app')||document.body;if(!a||!a.childElementCount)return 'wait';console.error(\(jsString(message)));return 'sent'})()"
         web.evaluateJavaScript(js) { result, _ in
-            if result as? String == "sent" {
-                UserDefaults.standard.removeObject(forKey: AppDelegate.trailKey)
-                UserDefaults.standard.removeObject(forKey: AppDelegate.trailWorthKey)
-            }
+            if result as? String == "sent" { UserDefaults.standard.removeObject(forKey: AppDelegate.trailKey) }
         }
     }
 
     func heal(what: String, frozen: Bool = false) {
         blankRound += 1 // no more looks this time forward
-        UserDefaults.standard.set(true, forKey: AppDelegate.trailWorthKey)
         let now = Date()
         heals = heals.filter { now.timeIntervalSince($0) < 600 }
-        guard heals.count < 2, let web = webView else { note("left alone: healed twice in ten minutes"); return }
+        guard heals.count < 2, let web = webView else { note("left alone: healed twice in ten minutes"); markTrailWorth(); return }
         heals.append(now)
         let second = heals.count == 2
         let ask = "(function(){try{var a=document.getElementById('app')||document.body;return JSON.stringify({rs:document.readyState,kids:a?a.childElementCount:-1,text:(document.body.innerText||'').length,at:(location.pathname+location.hash).slice(0,50),vis:document.visibilityState,age:Math.round(performance.now()/1000)})}catch(x){return 'threw '+x}})()"
@@ -278,6 +312,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             done = true
             let note = "url=\(web.url?.absoluteString.prefix(60) ?? "nil") \(what) try=\(second ? "2 worker-removed" : "1") page=\(said)"
             self.note("healed: \(note)")
+            self.markTrailWorth()
             // Wherever this build loads from (the simulator can point at a local copy).
             let home = (self.keyWindow?.rootViewController as? CAPBridgeViewController)?.bridge?.config.serverURL ?? URL(string: AppDelegate.site)!
             var parts = URLComponents(url: home, resolvingAgainstBaseURL: false)!
@@ -420,7 +455,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
     var hooksAdded = false
     func addHooks() {
         guard !hooksAdded, let web = webView else { return }
-        for name in ["shellAuth", "shellPush", "shellBadge", "shellClear", "shellDelivered", "shellCalendar"] {
+        for name in ["shellAuth", "shellPush", "shellBadge", "shellClear", "shellDelivered", "shellCalendar", "shellFace"] {
             web.configuration.userContentController.add(self, name: name)
         }
         hooksAdded = true
@@ -448,6 +483,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             } else if let ids = body?["ids"] as? [String], !ids.isEmpty {
                 center.removeDeliveredNotifications(withIdentifiers: ids)
             }
+        } else if message.name == "shellFace" {
+            let op = (message.body as? [String: Any])?["op"] as? String
+            DispatchQueue.main.async { op == "start" ? self.faceWatch.start() : self.faceWatch.stop() }
         } else if message.name == "shellCalendar" {
             if let event = message.body as? [String: Any] { DispatchQueue.main.async { self.offerCalendar(event) } }
         } else if message.name == "shellDelivered" {
@@ -526,6 +564,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
             snooze(response.notification, then: completionHandler)
             return
         }
+        if response.actionIdentifier == "house.yes" || response.actionIdentifier == "house.no" {
+            decide(response.notification, answer: response.actionIdentifier == "house.yes" ? "yes" : "no", then: completionHandler)
+            return
+        }
         defer { completionHandler() }
         if response.actionIdentifier == "house.calendar" {
             if let event = response.notification.request.content.userInfo["calendar"] as? [String: Any] {
@@ -567,11 +609,52 @@ class AppDelegate: UIResponder, UIApplicationDelegate, WKScriptMessageHandler, A
     // ----- notification buttons: snooze, and add to calendar
     func registerNotificationButtons() {
         let snooze = UNNotificationAction(identifier: "house.snooze", title: "Remind me in 30 min", options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
+        let yes = UNNotificationAction(identifier: "house.yes", title: "Approve", options: [.authenticationRequired], icon: UNNotificationActionIcon(systemImageName: "checkmark"))
+        let no = UNNotificationAction(identifier: "house.no", title: "Deny", options: [.authenticationRequired, .destructive], icon: UNNotificationActionIcon(systemImageName: "xmark"))
         let calendar = UNNotificationAction(identifier: "house.calendar", title: "Add to calendar", options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "calendar.badge.plus"))
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "house.snooze", actions: [snooze], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: "house.snooze.calendar", actions: [snooze, calendar], intentIdentifiers: [], options: [])
+            UNNotificationCategory(identifier: "house.snooze.calendar", actions: [snooze, calendar], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "house.approve", actions: [yes, no], intentIdentifiers: [], options: [])
         ])
+    }
+
+    /// Approve / Deny (house.approve): POSTs the push's decide.body plus the answer to decide.url, in the background.
+    func decide(_ notification: UNNotification, answer: String, then done: @escaping () -> Void) {
+        let info = notification.request.content.userInfo
+        guard let decide = info["decide"] as? [String: Any],
+              let link = decide["url"] as? String, let url = URL(string: link),
+              url.scheme == "https", AppDelegate.ours(url.host) else { done(); return }
+        var body = (decide["body"] as? [String: Any]) ?? [:]
+        body["answer"] = answer
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        let who = (decide["label"] as? String) ?? notification.request.content.title
+        let verb = answer == "yes" ? "approve" : "deny"
+        var task: UIBackgroundTaskIdentifier = .invalid
+        task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task); task = .invalid }
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let reply = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let content = UNMutableNotificationContent()
+            if status == 200 {
+                content.title = (reply?["said"] as? String) ?? (answer == "yes" ? "Approved" : "Denied")
+                content.body = who
+            } else {
+                content.title = "Didn't go through"
+                content.body = "Open the app to \(verb) \(who)."
+                content.sound = .default
+                if let navigate = info["navigate"] { content.userInfo = ["navigate": navigate] }
+            }
+            DispatchQueue.main.async { self.journal("decide \(answer): \(status)") }
+            let note = UNNotificationRequest(identifier: "decided-\(UUID().uuidString)", content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(note) { _ in
+                done()
+                DispatchQueue.main.async { if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid } }
+            }
+        }.resume()
     }
 
     /// Shows the same notification again later, from the phone itself; it keeps its buttons, so it can be snoozed again.
@@ -691,5 +774,150 @@ extension AppDelegate: EKEventEditViewDelegate {
         controller.dismiss(animated: true)
         let said = action == .saved ? "added" : "cancelled"
         webView?.evaluateJavaScript("window.__shellCalendarResult && window.__shellCalendarResult('\(said)')", completionHandler: nil)
+    }
+}
+
+/// Watching for sleep (HouseShell/3, 2026-12-18; Matt: Newsprinted's bedtime page should "watch my face and detect
+/// when I've fallen asleep"). Once a second it tells the page { mode, face, closed (0 open … 1 shut), light/luma,
+/// ratio }: mode "depth" (ARKit face tracking, which sees by infrared, so in the dark) where the phone has it, else
+/// "camera" (Vision's face landmarks on the front camera, which needs some light), "denied" or "none". Frames are
+/// looked at and dropped; nothing is kept or sent. The page decides what counts as asleep.
+final class FaceWatch: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
+    private let tell: ([String: Any]) -> Void
+    init(tell: @escaping ([String: Any]) -> Void) { self.tell = tell }
+
+    // On the main thread.
+    private var wanted = false
+    private var ar: ARSession?
+    private var capture: AVCaptureSession?
+    // On `queue`.
+    private let queue = DispatchQueue(label: "house.face")
+    private var lastTold = Date.distantPast
+    private var orientation: CGImagePropertyOrientation = .leftMirrored
+
+    static var depth: Bool { ARFaceTrackingConfiguration.isSupported }
+
+    func start() {
+        wanted = true
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: begin()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { ok in
+                DispatchQueue.main.async { ok ? self.begin() : self.tell(["mode": "denied"]) }
+            }
+        default: tell(["mode": "denied"])
+        }
+    }
+    func stop() { wanted = false; end() }
+    /// The app went to the back: the camera stops, and comes back with the app.
+    func pause() { end() }
+    func resume() { if wanted { begin() } }
+
+    private func end() {
+        ar?.pause()
+        ar = nil
+        if let c = capture { queue.async { c.stopRunning() } }
+        capture = nil
+    }
+
+    private func begin() {
+        guard wanted, ar == nil, capture == nil, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
+        if FaceWatch.depth {
+            let c = ARFaceTrackingConfiguration()
+            // The slowest frame rate there is: a reading a second is plenty, and the phone stays cool.
+            if let slow = ARFaceTrackingConfiguration.supportedVideoFormats.min(by: { $0.framesPerSecond < $1.framesPerSecond }) { c.videoFormat = slow }
+            c.isLightEstimationEnabled = true
+            let s = ARSession()
+            s.delegate = self
+            s.delegateQueue = queue
+            s.run(c, options: [.resetTracking])
+            ar = s
+            tell(["mode": "depth", "face": false])
+        } else {
+            startCamera()
+        }
+    }
+
+    // ----- depth (ARKit)
+    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        let now = Date()
+        guard now.timeIntervalSince(lastTold) >= 1 else { return }
+        lastTold = now
+        var said: [String: Any] = ["mode": "depth", "face": false]
+        if let face = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, face.isTracked {
+            let l = face.blendShapes[.eyeBlinkLeft]?.doubleValue ?? 0
+            let r = face.blendShapes[.eyeBlinkRight]?.doubleValue ?? 0
+            said["face"] = true
+            said["closed"] = ((l + r) / 2 * 100).rounded() / 100
+        }
+        if let light = frame.lightEstimate?.ambientIntensity { said["light"] = Int(light) }
+        tell(said)
+    }
+    func session(_ session: ARSession, didFailWithError error: Error) {
+        tell(["mode": "depth", "face": false, "error": String(error.localizedDescription.prefix(120))])
+    }
+
+    // ----- camera (Vision)
+    private func startCamera() {
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
+              let input = try? AVCaptureDeviceInput(device: device) else { tell(["mode": "none"]); return }
+        let s = AVCaptureSession()
+        s.sessionPreset = .vga640x480
+        let out = AVCaptureVideoDataOutput()
+        out.alwaysDiscardsLateVideoFrames = true
+        out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+        out.setSampleBufferDelegate(self, queue: queue)
+        guard s.canAddInput(input), s.canAddOutput(out) else { tell(["mode": "none"]); return }
+        s.addInput(input)
+        s.addOutput(out)
+        capture = s
+        tell(["mode": "camera", "face": false])
+        queue.async { s.startRunning() }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let now = Date()
+        guard now.timeIntervalSince(lastTold) >= 1, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        lastTold = now
+        var said: [String: Any] = ["mode": "camera", "face": false, "luma": FaceWatch.luma(pixels)]
+        // The phone may be held any way up: the last way that found a face first, then the others.
+        let ways: [CGImagePropertyOrientation] = [.leftMirrored, .rightMirrored, .upMirrored, .downMirrored]
+        for way in [orientation] + ways.filter({ $0 != orientation }) {
+            let ask = VNDetectFaceLandmarksRequest()
+            try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: way).perform([ask])
+            guard let face = ask.results?.first, let marks = face.landmarks else { continue }
+            orientation = way
+            said["face"] = true
+            if let l = FaceWatch.openness(marks.leftEye), let r = FaceWatch.openness(marks.rightEye) {
+                let ratio = (l + r) / 2
+                said["ratio"] = (ratio * 1000).rounded() / 1000
+                // A first guess (an open eye's outline is ~0.3 as tall as wide, a shut one ~0.1); the page shows the
+                // ratio so a night's readings can set it properly.
+                said["closed"] = (max(0, min(1, (0.28 - ratio) / 0.16)) * 100).rounded() / 100
+            }
+            break
+        }
+        tell(said)
+    }
+
+    /// An eye outline's height over its width.
+    static func openness(_ eye: VNFaceLandmarkRegion2D?) -> Double? {
+        guard let pts = eye?.normalizedPoints, pts.count >= 6 else { return nil }
+        let xs = pts.map { Double($0.x) }, ys = pts.map { Double($0.y) }
+        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max(), x1 > x0 else { return nil }
+        return (y1 - y0) / (x1 - x0)
+    }
+
+    /// How bright the picture is, 0–255 (a sparse sample of the luma plane), so the page can say "too dark to see".
+    static func luma(_ pixels: CVPixelBuffer) -> Int {
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        guard CVPixelBufferGetPlaneCount(pixels) > 0, let base = CVPixelBufferGetBaseAddressOfPlane(pixels, 0) else { return -1 }
+        let w = CVPixelBufferGetWidthOfPlane(pixels, 0), h = CVPixelBufferGetHeightOfPlane(pixels, 0)
+        let row = CVPixelBufferGetBytesPerRowOfPlane(pixels, 0)
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        var sum = 0, n = 0
+        for y in stride(from: 0, to: h, by: 16) { for x in stride(from: 0, to: w, by: 16) { sum += Int(bytes[y * row + x]); n += 1 } }
+        return n > 0 ? sum / n : -1
     }
 }
