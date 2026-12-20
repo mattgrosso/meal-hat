@@ -26,6 +26,7 @@ import ShellColumn from '@/components/ShellColumn.vue';
 import TabBar from '@/components/TabBar.vue';
 import { isNativeShell, onNativeForeground } from '@/utils/houseShell.js';
 import { flushStashedBugReports } from '@/utils/bugReports.js';
+import { clearBadge } from '@/utils/push.js';
 import { startStallWatch } from '@/utils/stallWatch.js';
 import {
   entryBundleFromHtml,
@@ -104,6 +105,8 @@ export default {
     // Drain anything filed while offline. Fire-and-forget: a failure here just
     // leaves the stash for the next launch, and must never block startup.
     flushStashedBugReports().catch(() => {});
+    // The icon's badge comes off whenever the app is opened or comes forward.
+    clearBadge();
 
     // visibilitychange alone is unreliable on iOS, particularly for a
     // home-screen-installed PWA — it is a long-standing WebKit quirk that it
@@ -114,6 +117,7 @@ export default {
     // never fires. This app lives on a home screen; that is not theoretical.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
+        clearBadge();
         this.lastBecameVisibleAt = Date.now();
         this.checkForUpdate();
       }
@@ -125,6 +129,7 @@ export default {
     window.addEventListener('focus', this.checkForUpdate);
     // The iOS shell says when the app comes forward (its web view may not).
     onNativeForeground(() => {
+      clearBadge();
       this.lastBecameVisibleAt = Date.now();
       this.checkForUpdate();
     });

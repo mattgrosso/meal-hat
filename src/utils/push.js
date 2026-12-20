@@ -4,7 +4,7 @@
 // row is `{ apns, sandbox }`. Either way the row sits at
 // <hat>/push/<uid>/subscriptions/<id>, beside what that person asked to be
 // told (`wants`), and the meal-hat-push Lambda does the rest.
-import { isNativeShell, nativeDevice, nativePushAvailable, requestNativePush } from './houseShell.js';
+import { clearNativeNotifications, isNativeShell, nativeDevice, nativePushAvailable, requestNativePush, setNativeBadge } from './houseShell.js';
 import { VAPID_PUBLIC_KEY } from './pushKey.js';
 
 const shell = isNativeShell();
@@ -126,5 +126,30 @@ export async function refreshThisDevice (save) {
   } catch (error) {
     console.warn('Could not refresh this device\'s notifications:', error);
     return null;
+  }
+}
+
+/**
+ * Take the icon's badge off and the delivered notices down: run on every
+ * open and every return to the front. Every notice the push Lambda sends
+ * carries a badge of 1, and nothing ever took it off, so after the first one
+ * a red "1" sat on the icon for good (Matt, 2026-12-19: "There's a red dot on
+ * my app but I don't know what it's for"). Opening the app IS reading them.
+ * Punchlist's `pushHousekeeping` is the model. Never throws.
+ */
+export async function clearBadge ({ inShell = shell, nav = (typeof navigator !== 'undefined' ? navigator : null), win = (typeof window !== 'undefined' ? window : null) } = {}) {
+  try {
+    if (inShell) {
+      setNativeBadge(0);
+      clearNativeNotifications();
+      return;
+    }
+    nav?.clearAppBadge?.()?.catch?.(() => {});
+    if (!win || !('Notification' in win) || win.Notification.permission !== 'granted') return;
+    const registration = await nav?.serviceWorker?.getRegistration?.();
+    const shown = await registration?.getNotifications?.();
+    for (const notification of shown || []) notification.close();
+  } catch {
+    // No worker yet, or the platform refused: they stay until swiped.
   }
 }
