@@ -191,3 +191,15 @@ body.kitchen-body .bug-report-trigger { left: auto !important; right: 20px; }
 
 /* The wall's way across to the grocery list, out of dinner hours too. */
 .tonight__tolist { align-self: flex-end; min-height: 44px; margin-top: calc(-1 * clamp(14px, 3vw, 30px)); }
+
+/* "We made something else" (TonightView.vue). */
+.tonight__else { align-self: flex-start; }
+.made__form { display: flex; gap: 12px; align-items: stretch; }
+.made__input { flex: 1; min-width: 0; min-height: 64px; padding: 0 18px; border: 2px solid var(--k-line); border-radius: 14px; background: var(--k-surface); color: var(--k-text); font: inherit; font-size: var(--k-sm); }
+.made__input:focus { outline: none; border-color: var(--k-accent); }
+.made__error { color: var(--k-danger); }
+.made__uses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 42vh; overflow-y: auto; border-top: 1px solid var(--k-line); }
+.made__uses li { display: flex; align-items: center; gap: 14px; min-height: 56px; border-bottom: 1px solid var(--k-line); font-size: var(--k-sm); }
+.made__food { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.made__amount { color: var(--k-muted); text-align: right; }
+.made__drop { flex: 0 0 auto; width: 48px; height: 48px; border: 0; background: transparent; color: var(--k-muted); font-size: 1.8rem; line-height: 1; }

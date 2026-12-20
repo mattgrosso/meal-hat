@@ -8,6 +8,7 @@
 // cannot disagree. This file is the reading, the asking and the writing.
 import { cookedPatch, dinnerStatus, cardCounts, hasSettled, jobIsLive, menuIsStale, menuRequest, storedMenu } from '@/store/menu.js';
 import { authToken, dbGet, dbPatch, dbPost, dbPut } from './db.js';
+import { requestPantry } from '@/utils/fridge/pantry';
 
 // How long she has: 15, 30, or 45 and more (60 stands for "any length").
 export const TIME_CHOICES = [
@@ -125,6 +126,21 @@ export async function ensureMenu ({ hat, fridgeKey, menu, wanted, job, data }) {
   } finally {
     await dbPut(`fridge/${fridgeKey}/menuJob`, null).catch(() => null);
   }
+}
+
+/**
+ * "We made something else tonight" (aws-lambda/pantry.js readCooked): what
+ * was said and the cards in the house go up; back comes the dinner's name and
+ * what it most likely used, each use naming a card, with the card's title
+ * filled in here for the screen. Resolves to { understood, name, uses, reply }.
+ */
+export async function askCooked ({ fridgeKey, said, timers, catalog, ask = requestPantry }) {
+  const inventory = menuRequest({ timers, catalog }).pantry.inventory;
+  if (!inventory.length) return { understood: false, name: '', uses: [], reply: 'The app has nothing on record in the house yet.' };
+  const answer = await ask({ kind: 'cooked', inventory, said: String(said).slice(0, 600) }, { householdKey: fridgeKey, idToken: (await authToken()) || '' });
+  const result = answer?.result || answer || {};
+  const uses = list(result.uses).filter((use) => timers?.[use.cardId]).map((use) => ({ ...use, title: timers[use.cardId].title }));
+  return { understood: Boolean(result.understood), name: String(result.name || ''), uses, reply: String(result.reply || '') };
 }
 
 /** Say the house has changed, so the next look rewrites the menu. */

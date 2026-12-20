@@ -226,3 +226,77 @@ test('cooking a dinner from Tonight uses its food up and logs it', async ({ page
   await put(`${HAT}/fridgeKey`, 'null');
   await put(`fridge/${key}`, 'null');
 });
+
+// "We made something else tonight" (Matt, 2026-12-20: "tap and just tell the
+// app on the tablet on the wall in the kitchen, hey, we made homemade pizza
+// tonight ... so that you can subtract those things from the household").
+// The reader's answer is stood in for; the screen confirms, takes the food out
+// and logs the dinner.
+test('telling the kitchen we made something else takes its food out', async ({ page, request }) => {
+  await page.setViewportSize({ width: 402, height: 850 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+
+  const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+  const read = async (path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
+  const at = Date.now();
+  const key = 'elseelseelseelseelseelseelseelse';
+  await put(`fridge/${key}`, {
+    timers: { flour: { title: 'ME Flour', expiryDate: inDays(-30), quantity: 2 }, mozz: { title: 'ME Mozzarella', expiryDate: inDays(5) }, eggs: { title: 'ME Eggs', expiryDate: inDays(5) } },
+    menuWanted: at,
+    menu: { madeAt: at, madeFor: at, note: '', buy: [], dinners: [{ id: 'd1', name: 'ME Omelette', kind: 'standby', minutes: 10, line: '', forCarrie: '', basics: [], finish: '', uses: [{ cardId: 'eggs', amount: '6 eggs', packages: 0.5 }], steps: [{ title: 'Cook', text: 'Cook it.' }] }] }
+  });
+  await put(`${HAT}/cooking/kitchen/log`, 'null');
+  await put(`${HAT}/fridgeKey`, JSON.stringify(key));
+
+  let asked = null;
+  await page.route('**/scan**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      const body = JSON.parse(req.postData() || '{}');
+      if (body.pantry?.kind !== 'cooked') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'failed', error: 'not in this test' }) });
+      asked = body.pantry;
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ jobId: '00000000-0000-4000-8000-000000000009', status: 'pending' }) });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'done', kind: 'cooked', understood: true, name: 'Homemade Pizza', reply: 'Homemade pizza.', uses: [{ cardId: 'flour', amount: '4 cups', packages: 0.25 }, { cardId: 'mozz', amount: 'the whole bag', packages: 1 }, { cardId: 'eggs', amount: '1 egg', packages: 0.1 }] })
+    });
+  });
+
+  await navigateDirectly(page, '/kitchen');
+  await page.getByRole('button', { name: 'We made something else' }).click({ timeout: 15000 });
+  const panel = page.getByTestId('made-else');
+  await panel.getByLabel('What you made').fill('we made homemade pizza tonight');
+  await panel.getByRole('button', { name: "That's it" }).click();
+
+  await expect(panel.locator('.tonight__name')).toHaveText('Homemade Pizza', { timeout: 15000 });
+  expect(asked.said).toBe('we made homemade pizza tonight');
+  // A card past its guessed date is still in the house and still sent.
+  expect(asked.inventory.map((c) => c.id).sort()).toEqual(['eggs', 'flour', 'mozz']);
+  await expect(panel.locator('.made__uses li')).toHaveCount(3);
+  await page.screenshot({ path: 'test-results/made-else-confirm.png' });
+  // Nothing has left the house yet; and the egg was a wrong guess.
+  expect(Object.keys(await read(`fridge/${key}/timers`))).toHaveLength(3);
+  await panel.getByRole('button', { name: 'Leave ME Eggs alone' }).click();
+  await panel.getByRole('button', { name: "That's right" }).click();
+
+  await expect.poll(async () => (await read(`fridge/${key}/timers`)) || {}, { timeout: 8000 }).toEqual({
+    flour: { title: 'ME Flour', expiryDate: expect.any(String), quantity: 1.75 },
+    eggs: { title: 'ME Eggs', expiryDate: expect.any(String) }
+  });
+  await expect.poll(async () => Object.values(await read(`${HAT}/cooking/kitchen/log`) || {}).find((entry) => entry.name === 'Homemade Pizza') || null, { timeout: 8000 })
+    .toMatchObject({ offMenu: true, said: 'we made homemade pizza tonight' });
+  // Tonight now shows it as dinner, done.
+  await expect(page.getByTestId('made-else')).toHaveCount(0);
+  await expect(page.locator('.tonight__block')).toContainText('What it used is out of the house', { timeout: 15000 });
+  await page.screenshot({ path: 'test-results/made-else-done.png' });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(overflow, 'the page must not scroll sideways').toBe(false);
+
+  await put(`${HAT}/fridgeKey`, 'null');
+  await put(`fridge/${key}`, 'null');
+  await put(`${HAT}/cooking/kitchen/log`, 'null');
+});

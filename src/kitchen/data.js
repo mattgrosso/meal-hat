@@ -41,6 +41,19 @@ export async function loadTonight (hat) {
   };
 }
 
+/**
+ * A dinner that was not on the menu ("we made homemade pizza tonight"): the
+ * food it used comes out of the house and it goes in the kitchen's log, so
+ * tonight shows as cooked and the next menu knows what was eaten.
+ */
+export async function logMadeElse (hat, { name, uses, said = '', fridgeKey = null, timers = {} }) {
+  const at = Date.now();
+  const dinner = { mealId: `else-${at}`, name: String(name).slice(0, 80), uses };
+  const used = await useUp(fridgeKey, dinner, timers).catch(() => []);
+  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, offMenu: true, kind: 'own', name: dinner.name, date: todayString(new Date(at)), finishedAt: at, said: String(said).slice(0, 300), used });
+  return used;
+}
+
 /** She said "not tonight". Kept so the next menu hears about it. */
 export const logPass = (hat, { mealId, name, minutes }) =>
   dbPost(`${hat}/cooking/kitchen/passes`, { mealId, name, minutes: minutes || null, date: todayString(), at: Date.now() }).catch(() => null);

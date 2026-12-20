@@ -63,6 +63,11 @@ const pantryRequestError = (pantry) => {
     if (!short(pantry.message, 2000)) return bad('Say something first.');
     return null;
   }
+  if (pantry.kind === 'cooked') {
+    if (!cardsOk(pantry.inventory)) return bad('inventory must be a short list of cards');
+    if (!short(pantry.said, 600)) return bad('Say what you made first.');
+    return null;
+  }
   if (pantry.kind === 'tidy') {
     if (!cardsOk(pantry.inventory)) return bad('inventory must be a short list of cards');
     if (!isList(pantry.catalog || [], MAX_FOODS)) return bad('catalog must be a short list');
@@ -367,7 +372,83 @@ const readTalk = async (pantry, { readStructured }) => {
   return { kind: 'talk', reply: String(parsed?.reply || ''), changes: parsed?.changes ?? [], lessons: parsed?.lessons ?? [], forget: parsed?.forget ?? [] };
 };
 
+// --- "we made something else tonight" (2026-12-20) ------------------------------
+//
+// Matt: "We need to have a way to say if we chose to make a meal that wasn't
+// offered, so that you can subtract those things from the household. Ideally
+// ... tap and just tell the app on the tablet on the wall in the kitchen, hey,
+// we made homemade pizza tonight." The wall sends what was said and the cards
+// in the house; back comes the dinner's name and what it most likely used, in
+// the same shape a menu dinner's `uses` has, so the wall takes the food out
+// with the code it already has (src/store/menu.js cookedPatch) after one tap
+// to confirm.
+
+const COOKED_SCHEMA = {
+  type: 'object',
+  properties: {
+    understood: { type: 'boolean', description: 'False when what they said does not name a meal you can work with (noise, a question, nothing about food).' },
+    name: { type: 'string', description: 'The dinner as they would call it, in title case: "Homemade Pizza". Empty when not understood.' },
+    uses: {
+      type: 'array',
+      description: 'The cards it most likely used, and how much of each.',
+      items: {
+        type: 'object',
+        properties: {
+          cardId: { type: 'string', description: 'The card id exactly as given in square brackets.' },
+          amount: { type: 'string', description: 'How much in words a cook would use: "2 cups", "the whole bag", "half the jar".' },
+          packages: { type: 'number', description: 'The same amount as a fraction of ONE package of that card (1 = a whole package, 0.5 = half). Never more than the card\'s count.' }
+        },
+        required: ['cardId', 'amount', 'packages'],
+        additionalProperties: false
+      }
+    },
+    reply: { type: 'string', description: 'One short plain sentence back to them: what you took it to be, or what you could not make out. No lists.' }
+  },
+  required: ['understood', 'name', 'uses', 'reply'],
+  additionalProperties: false
+};
+
+const cookedCardLine = (c) => `[${c.id}] ${c.title} (count ${Number(c.quantity) > 0 ? c.quantity : 1}${c.unit ? `; one package is ${c.unit}` : ''})`;
+
+const buildCookedPrompt = ({ inventory, said, household }) => `A household keeps track of the food in the house so an app can tell them what dinners they can make. Tonight they cooked something the app did not suggest, and someone told the kitchen screen about it out loud. Work out what they made and take the food it used out of the house.
+
+THE HOUSEHOLD
+${household || 'Three people eat dinner: a large man, a petite woman and a 13-year-old girl.'}
+
+WHAT IS IN THE HOUSE, one card per food, as [id] food (count in packages; fractions are part-used ones):
+${inventory.map(cookedCardLine).join('\n')}
+
+WHAT THEY SAID (heard by a speech recogniser, so allow for mishearing):
+${said}
+
+HOW TO ANSWER
+
+- "name" is the dinner in their words. If they named what went in it ("pizza with the pepperoni and the last of the mozzarella"), use exactly those foods.
+- If they only named the dinner, list what a sensible home cook would have used FROM THE CARDS ABOVE to make it for this household, in ordinary amounts. Only cards; a dinner may also have used things that are not on any card, and those are not your concern.
+- Be modest. Leave out a card when it is a guess that the dinner used it at all. For oil, butter, flour, spices and other things used a little at a time, use small fractions.
+- If they said something was finished or used up ("the last of the mozzarella"), take the whole of that card.
+- Never more of a card than its count.
+- If they said the food came from somewhere else (takeaway, a restaurant, a friend's house), "understood" is true, "name" says so ("Takeaway"), and "uses" is empty.
+- If you cannot tell what they made, "understood" is false and "reply" asks them to say it again in a few words.`;
+
+const readCooked = async (pantry, { readStructured }) => {
+  const parsed = await readStructured({
+    model: MODEL,
+    thinking: { type: 'adaptive' },
+    output_config: { format: { type: 'json_schema', schema: COOKED_SCHEMA } },
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildCookedPrompt(pantry) }] }]
+  }, 'That was too much to work through in one go.');
+  const count = Object.fromEntries(pantry.inventory.map((c) => [c.id, Number(c.quantity) > 0 ? Number(c.quantity) : 1]));
+  const seen = new Set();
+  const uses = (Array.isArray(parsed?.uses) ? parsed.uses : [])
+    .filter((u) => u && count[u.cardId] !== undefined && Number(u.packages) > 0 && !seen.has(u.cardId) && seen.add(u.cardId))
+    .map((u) => ({ cardId: u.cardId, amount: String(u.amount || '').slice(0, 60), packages: Math.min(Number(u.packages), count[u.cardId]) }))
+    .slice(0, 30);
+  return { kind: 'cooked', understood: Boolean(parsed?.understood && parsed?.name), name: String(parsed?.name || '').slice(0, 80), uses, reply: String(parsed?.reply || '').slice(0, 300) };
+};
+
 const readPantry = async ({ pantry }, tools) => {
+  if (pantry.kind === 'cooked') return readCooked(pantry, tools);
   if (pantry.kind === 'menu') return readMenu(pantry, tools);
   if (pantry.kind === 'talk') return readTalk(pantry, tools);
   if (pantry.kind === 'list') return readList(pantry, tools);
@@ -376,6 +457,8 @@ const readPantry = async ({ pantry }, tools) => {
 };
 
 module.exports = {
+  buildCookedPrompt,
+  readCooked,
   pantryRequestError,
   readPantry,
   buildListPrompt,

@@ -8,8 +8,51 @@
     </header>
     <button v-if="onWall" type="button" class="kbtn kbtn--quiet tonight__tolist" @click="$emit('list')">Grocery list &rsaquo;</button>
 
+    <!-- "We made something else tonight" (Matt, 2026-12-20: "tap and just
+         tell the app on the tablet on the wall in the kitchen, hey, we made
+         homemade pizza tonight ... so that you can subtract those things from
+         the household"). Said or typed; it comes back with what it thinks was
+         used, and nothing leaves the house until someone taps that it's right. -->
+    <section v-if="made.open" class="tonight__block made" data-testid="made-else">
+      <p class="tonight__eyebrow">Not from the menu</p>
+      <template v-if="made.state === 'confirm'">
+        <h1 class="tonight__name">{{ made.result.name }}</h1>
+        <p v-if="made.result.uses.length" class="tonight__why">This comes out of the house:</p>
+        <p v-else class="tonight__why">Nothing comes out of the house for that.</p>
+        <ul v-if="made.result.uses.length" class="made__uses">
+          <li v-for="use in made.result.uses" :key="use.cardId">
+            <span class="made__food">{{ use.title }}</span>
+            <span class="made__amount">{{ use.amount }}</span>
+            <button type="button" class="made__drop" :aria-label="`Leave ${use.title} alone`" @click="dropUse(use.cardId)">&times;</button>
+          </li>
+        </ul>
+        <div class="tonight__actions">
+          <button type="button" class="kbtn kbtn--primary kbtn--huge" :disabled="made.saving" @click="confirmMade">{{ made.saving ? 'Saving…' : "That's right" }}</button>
+          <button type="button" class="kbtn kbtn--huge" :disabled="made.saving" @click="resetMade">Say it again</button>
+        </div>
+      </template>
+      <template v-else-if="made.state === 'working'">
+        <h1 class="tonight__ask">Working out what that used…</h1>
+        <p class="tonight__why">“{{ made.text }}”</p>
+      </template>
+      <template v-else>
+        <h1 class="tonight__ask">What did you make?</h1>
+        <p v-if="made.state === 'listening'" class="tonight__why">Listening… {{ made.heard }}</p>
+        <p v-else-if="made.error" class="tonight__why made__error" role="alert">{{ made.error }}</p>
+        <p v-else class="tonight__why">Say it or type it: “we made homemade pizza”, “leftovers”, “we got takeaway”.</p>
+        <form class="made__form" @submit.prevent="askMade(made.text)">
+          <input v-model="made.text" class="made__input" type="text" aria-label="What you made" placeholder="We made…" enterkeyhint="done" autocomplete="off">
+          <button type="submit" class="kbtn" :disabled="!made.text.trim()">That's it</button>
+        </form>
+        <div class="tonight__actions">
+          <button v-if="canListen" type="button" class="kbtn kbtn--primary kbtn--huge" @click="made.state === 'listening' ? stopListening() : startListening()">{{ made.state === 'listening' ? 'Stop listening' : 'Say it' }}</button>
+        </div>
+      </template>
+      <button type="button" class="kbtn kbtn--quiet" :disabled="made.saving" @click="closeMade">Never mind</button>
+    </section>
+
     <!-- A dinner already under way (the screen reloaded mid-cook). -->
-    <section v-if="resume && resumeName" class="tonight__block">
+    <section v-else-if="resume && resumeName" class="tonight__block">
       <p class="tonight__eyebrow">Cooking now</p>
       <h1 class="tonight__name">{{ resumeName }}</h1>
       <button type="button" class="kbtn kbtn--primary kbtn--huge" @click="$emit('resume')">Back to cooking</button>
@@ -19,7 +62,8 @@
     <section v-else-if="cookedToday && !another" class="tonight__block">
       <p class="tonight__eyebrow">Dinner tonight</p>
       <h1 class="tonight__name">{{ cookedToday.name }}</h1>
-      <p class="tonight__why">Made in {{ cookedToday.tookMinutes }} minutes.</p>
+      <p v-if="cookedToday.offMenu" class="tonight__why">Not from the menu. What it used is out of the house.</p>
+      <p v-else class="tonight__why">Made in {{ cookedToday.tookMinutes }} minutes.</p>
       <button type="button" class="kbtn kbtn--quiet" @click="another = true">Cook something else</button>
     </section>
 
@@ -80,15 +124,16 @@
       <button type="button" class="kbtn kbtn--quiet tonight__change" @click="minutes = 0">I have {{ minutes >= 60 ? '45 or more' : minutes }} minutes. Change</button>
     </section>
 
+    <button v-if="canSayMade" type="button" class="kbtn kbtn--quiet tonight__else" @click="openMade">We made something else</button>
     <p v-if="writing" class="tonight__writing">Working out what you can make from the last fridge check…</p>
     <p class="tonight__stamp" role="button" @click="reload">{{ stamp }}</p>
   </main>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { TIME_CHOICES, menuOffers } from './menu.js';
-import { logPass, todayString } from './data.js';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { TIME_CHOICES, menuOffers, askCooked } from './menu.js';
+import { logPass, logMadeElse, todayString } from './data.js';
 import { buildStamp, forceRefresh } from '@/utils/buildStamp.js';
 import { primeAudio } from './timers.js';
 
@@ -155,7 +200,64 @@ function pass () {
   logPass(props.hat, { mealId: item.mealId, name: item.name, minutes: minutes.value });
 }
 
+// --- we made something else ---------------------------------------------------
+const made = reactive({ open: false, state: 'idle', text: '', heard: '', error: '', result: null, saving: false });
+const canSayMade = computed(() => !made.open && !props.loading && !(props.resume && resumeName.value) && !(cookedToday.value && !another.value) && Boolean(props.data.fridgeKey));
+const shell = () => (typeof window !== 'undefined' ? window.KitchenShell : null);
+const canListen = ref(false);
+function resetMade () { Object.assign(made, { state: 'idle', text: '', heard: '', error: '', result: null, saving: false }); }
+function openMade () { resetMade(); made.open = true; }
+function closeMade () { stopListening(); made.open = false; resetMade(); }
+function startListening () {
+  made.heard = ''; made.error = ''; made.state = 'listening';
+  try { shell().listen(); } catch { made.state = 'idle'; made.error = 'This screen cannot listen. Type it instead.'; }
+}
+function stopListening () {
+  if (made.state === 'listening') made.state = 'idle';
+  try { shell()?.stopListening?.(); } catch { /* fine */ }
+}
+/** What the wall's app reports: { type: listening | partial | final | error | spoken, text }. */
+function onHeard (event) {
+  if (!event || event.type === 'spoken' || made.state !== 'listening') return;
+  if (event.type === 'partial') { made.heard = event.text; return; }
+  made.state = 'idle';
+  if (event.type === 'final' && String(event.text || '').trim()) askMade(event.text);
+  else if (event.type === 'error' && event.text !== 'nothing') made.error = event.text === 'unavailable' ? 'This screen cannot listen. Type it instead.' : `Could not listen (${event.text}).`;
+}
+async function askMade (said) {
+  const text = String(said || '').trim();
+  if (!text || made.state === 'working') return;
+  Object.assign(made, { text, state: 'working', error: '' });
+  try {
+    const result = await askCooked({ fridgeKey: props.data.fridgeKey, said: text, timers: props.data.timers, catalog: props.data.catalog });
+    if (!result.understood) { Object.assign(made, { state: 'idle', error: result.reply || 'Could not tell what that was. Say it again in a few words.' }); return; }
+    Object.assign(made, { state: 'confirm', result });
+  } catch (error) {
+    console.warn('Could not work out what was made:', error?.message || error);
+    Object.assign(made, { state: 'idle', error: 'Could not work that out just now. Try again.' });
+  }
+}
+function dropUse (cardId) {
+  made.result = { ...made.result, uses: made.result.uses.filter((use) => use.cardId !== cardId) };
+}
+async function confirmMade () {
+  if (made.saving || !made.result) return;
+  made.saving = true;
+  try {
+    await logMadeElse(props.hat, { name: made.result.name, uses: made.result.uses, said: made.text, fridgeKey: props.data.fridgeKey, timers: props.data.timers });
+    made.open = false;
+    resetMade();
+    emit('refresh');
+  } catch (error) {
+    console.error('Could not save what was made:', error);
+    Object.assign(made, { saving: false, error: 'That did not save. Try again.' });
+    made.state = 'idle';
+  }
+}
+
 onMounted(() => {
+  try { canListen.value = Boolean(shell()?.canListen?.()); } catch { canListen.value = false; }
+  window.KitchenHeard = onHeard;
   tick = setInterval(() => {
     const before = today.value;
     now.value = new Date();
@@ -163,5 +265,5 @@ onMounted(() => {
     if (todayString(now.value) !== before) { minutes.value = 0; declined.value = []; another.value = false; emit('refresh'); }
   }, 20000);
 });
-onBeforeUnmount(() => clearInterval(tick));
+onBeforeUnmount(() => { clearInterval(tick); if (window.KitchenHeard === onHeard) delete window.KitchenHeard; });
 </script>
