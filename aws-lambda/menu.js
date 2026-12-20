@@ -44,7 +44,7 @@ const menuRequestError = (pantry) => {
   if (!isList(pantry.inventory, MAX_CARDS) || !pantry.inventory.every((c) => c && short(c.id, 40) && short(c.title, 80))) return bad('inventory must be a short list of cards');
   if (pantry.inventory.length < 5) return bad('There is too little in the house to plan dinners from. Do a fridge check first.');
   if (!isList(pantry.meals || [], MAX_MEALS)) return bad('meals must be a short list');
-  for (const field of ['recent', 'keepers', 'declined', 'missing', 'shopping', 'chosen', 'amounts']) {
+  for (const field of ['recent', 'keepers', 'declined', 'missing', 'shopping', 'stocked', 'chosen', 'amounts']) {
     if (!isList(pantry[field] || [], MAX_NOTES) || !(pantry[field] || []).every((line) => short(line, 300))) return bad(`${field} must be a short list of short lines`);
   }
   if (pantry.household !== undefined && !short(pantry.household, 1500)) return bad('household must be a short description');
@@ -168,7 +168,6 @@ const cardLine = (c) => {
   if (c.unit) bits.push(`one package is ${c.unit}`);
   if (c.creamery) bits.push('from the creamery');
   if (c.pantry) bits.push('keeps for months');
-  else if (Number.isFinite(c.daysLeft) && !c.seen) bits.push(c.daysLeft < 0 ? 'past its date' : `${c.daysLeft} days left`);
   return `[${c.id}] ${c.title} (${bits.join('; ')})`;
 };
 
@@ -183,7 +182,7 @@ const mealLine = (m) => {
 
 const section = (title, lines) => (lines && lines.length ? `\n${title}\n${lines.map((line) => `- ${line}`).join('\n')}\n` : '');
 
-const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], chosen = [], amounts = [], household, today, creamery = '' }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
+const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], stocked = [], chosen = [], amounts = [], household, today, creamery = '' }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
 
 THE HOUSEHOLD
 ${household || HOUSEHOLD}
@@ -198,7 +197,7 @@ Also assume: salt, pepper, water, and an ordinary rack of dried spices. NOTHING 
 WHAT THEY LIKE, AND HOW THEY MAKE IT
 Their own meals. Read these as taste and method, not as fixed recipes: the ingredient lists are what they usually buy for it, and almost none of it is a hard requirement. Pesto pasta works with any pasta shape in the house. Grilled cheese does not need the ham. A salad can lose a topping. What makes a meal THAT meal (the hot dogs in hot dogs, the cheese in shells and cheese) is required; the rest is whatever sensible thing the house has.
 ${meals.length ? meals.map(mealLine).join('\n') : '- (none recorded)'}
-${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}${section('WHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules for "buy"; a food they get elsewhere never goes in it)', shopping)}${section('HOW MUCH THERE WAS: what the cook said after recent dinners, with what the dinner drew on. Size the same or similar dinners up or down to match; the most recent say counts most', amounts)}${section('SOMETHING NEW YOU ALREADY CHOSE FOR THEM TO TRY (they may have shopped for these; see "Something new" below)', chosen)}
+${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}${section('WHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules for "buy"; a food they get elsewhere never goes in it)', shopping)}${section('FOODS THEY KEEP IN THE HOUSE (not only for dinner: breakfast, lunches, snacks, basics)', stocked)}${section('HOW MUCH THERE WAS: what the cook said after recent dinners, with what the dinner drew on. Size the same or similar dinners up or down to match; the most recent say counts most', amounts)}${section('SOMETHING NEW YOU ALREADY CHOSE FOR THEM TO TRY (they may have shopped for these; see "Something new" below)', chosen)}
 WRITE THE MENU
 
 Dinners: every dinner they could honestly cook tonight from the cards above, up to ${MAX_DINNERS}, best first.
@@ -214,7 +213,7 @@ For each dinner:
 - "ahead": the longer dinners are the ones they never get to, so help with those. When a dinner runs past about 35 minutes, or has a wait in it (marinating, thawing, soaking, a dough rising, a slow oven), and up to 15 minutes of work earlier in the day would leave a dinner that takes 30 minutes or less, say what that work is, how many hours before dinner it must be done by, and the minutes left at dinner. Make sure two or three such dinners are on the menu when the house allows. For every other dinner, minutes 0 and empty text. When a dinner has ahead work, its FIRST step is that work, titled starting "Ahead:", so the cook can tap past it if it is done.
 - Plain words. Say skillet, tray or dish, never the word "pan". No dashes as punctuation. No brand names beyond what is on a card.
 
-Buy: what Matt should get at the next shop, up to 18 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now and what the dinners above will use up. Ordinary supermarket food, or the creamery's. Do not list anything the house has plenty of. What "Something new" needs goes there, not here.
+Buy: what Matt should get at the next shop, up to 24 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now and what the dinners above will use up. Then the foods they keep in (FOODS THEY KEEP IN THE HOUSE, when that list is given): any of those with no card above, or whose card is nearly finished, belongs here too, and its "why" says it is one they keep in. Ordinary supermarket food, or the creamery's. Do not list anything the house has plenty of. What "Something new" needs goes there, not here.
 - "shop" says where: "store" for Harris Teeter; "creamery" only for something on the creamery's list above, named exactly as it is there. Fresh meat and fish: the creamery, so Carrie eats it. Remember the creamery's order arrives on its day, not before.
 
 Something new ("tryNext"): this is how they widen what they eat, and Matt buys what you put here without second-guessing it, so choose well. One or two dinners they have never had, that the house cannot make yet, each needing at most five foods bought.

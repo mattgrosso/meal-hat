@@ -24,8 +24,8 @@ describe('what the reader is shown', () => {
   it('every card, with its count, its age, whether it is pantry food and whether it is a regular', () => {
     const inventory = planInventory(timers, [{ name: 'flour', staple: true }, { name: 'Milk' }], now)
     expect(inventory).toHaveLength(9)
-    expect(inventory[0]).toEqual({ id: 'milk', title: 'Milk', daysLeft: 5, addedDaysAgo: 3 })
-    expect(inventory.find((c) => c.id === 'buns').daysLeft).toBe(-2)
+    expect(inventory[0]).toEqual({ id: 'milk', title: 'Milk', addedDaysAgo: 3 })
+    expect(inventory.find((c) => c.id === 'buns').daysLeft).toBeUndefined()
     expect(inventory.find((c) => c.id === 'ziti')).toEqual({ id: 'ziti', title: 'Ziti', pantry: true })
     expect(inventory.find((c) => c.id === 'flour')).toEqual({ id: 'flour', title: 'Flour', quantity: 2, pantry: true, regular: true })
   })

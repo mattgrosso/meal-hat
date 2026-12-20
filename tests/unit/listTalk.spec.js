@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { shopsFor, foodNamed, talkRequest, applyTalk, lessonLines, SKIP_DAYS } from '@/store/listTalk.js';
-import { regularDue } from '@/store/shoppingPlan.js';
 import { buyListWrites } from '@/store/menu.js';
 
 const now = new Date('2026-12-17T15:00:00');
@@ -47,7 +46,6 @@ describe('talking about the list', () => {
     // And every place that adds food on its own now leaves eggs alone.
     const learned = { ...catalog, eggs: { ...catalog.eggs, notShopped: true } };
     expect(shopsFor(learned.eggs, now)).toBe(false);
-    expect(regularDue(learned.eggs, {}, now)).toBeNull();
     const menuWrites = buyListWrites({ madeAt: 5, buy: [{ name: 'Eggs', amount: '1 dozen' }] }, { catalog: learned, shoppingList: {}, newId });
     expect(Object.values(menuWrites).filter((w) => w && w.groceryId === 'eggs')).toHaveLength(0);
   });

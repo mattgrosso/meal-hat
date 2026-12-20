@@ -79,7 +79,6 @@ const cardLine = (c) => {
   const bits = [];
   bits.push(`count ${Number(c.quantity) > 0 ? c.quantity : 1}`);
   if (c.pantry) bits.push('pantry');
-  else if (Number.isFinite(c.daysLeft)) bits.push(c.daysLeft < 0 ? `${-c.daysLeft} days past its date` : `${c.daysLeft} days left`);
   if (c.seen) bits.push(`seen in the house on ${c.seen}; no date on file`);
   return `[${c.id}] ${c.title} (${bits.join('; ')})`;
 };

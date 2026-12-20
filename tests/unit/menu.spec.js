@@ -17,17 +17,18 @@ const timers = {
   pesto: { title: 'Pesto', expiryDate: inDays(3), seenAt: inDays(0) },
   mozz: { title: 'Mozzarella', expiryDate: inDays(6), quantity: 1 },
   dogs: { title: 'Hot Dogs', expiryDate: inDays(9), quantity: 2 },
-  gone: { title: 'Ricotta', expiryDate: inDays(-4) },
   seen: { title: 'Cheddar Cheese', expiryDate: inDays(-2), seenAt: inDays(-1) }
 };
 const catalog = { m: { id: 'm', name: 'Mozzarella', packageSize: 4, defaultUnits: 'cups' }, p: { id: 'p', name: 'Pesto', defaultUnits: 'jar' }, r: { id: 'r', name: 'Rotini or Farfalle' } };
 const dinner = (name, uses, extra = {}) => ({ id: name, name, kind: 'standby', minutes: 20, uses, steps: [{ title: 'a', text: 'b' }], ...extra });
 
 describe('what is in the house', () => {
-  it('a card is here while it is live, or was read out since its date passed', () => {
+  it('every card is in the house until it is taken off; a guessed date decides nothing', () => {
     expect(cardIsHere(timers.mozz, NOW)).toBe(true);
-    expect(cardIsHere(timers.gone, NOW)).toBe(false);
+    expect(cardIsHere({ title: 'Ricotta', expiryDate: inDays(-40) }, NOW)).toBe(true);
     expect(cardIsHere(timers.seen, NOW)).toBe(true);
+    expect(cardIsHere({ expiryDate: inDays(4) }, NOW)).toBe(false);
+    expect(cardIsHere(null, NOW)).toBe(false);
     expect(cardCounts(timers, NOW)).toEqual({ pasta: 1, pesto: 1, mozz: 1, dogs: 2, seen: 1 });
   });
 });
@@ -48,9 +49,16 @@ describe('what Claude is sent', () => {
   it('is every card in the house, with what a package holds', () => {
     expect(pantry.kind).toBe('menu');
     expect(pantry.inventory.map((c) => c.id)).toEqual(['pasta', 'pesto', 'mozz', 'dogs', 'seen']);
-    expect(pantry.inventory.find((c) => c.id === 'mozz')).toEqual({ id: 'mozz', title: 'Mozzarella', quantity: 1, unit: '4 cups', daysLeft: 6 });
+    expect(pantry.inventory.find((c) => c.id === 'mozz')).toEqual({ id: 'mozz', title: 'Mozzarella', quantity: 1, unit: '4 cups' });
     expect(pantry.inventory.find((c) => c.id === 'pasta').pantry).toBe(true);
-    expect(pantry.inventory.find((c) => c.id === 'pesto').seen).toBe('2026-12-16');
+    expect(JSON.stringify(pantry.inventory)).not.toMatch(/daysLeft|"seen":/);
+  });
+
+  it('names the foods the house keeps in, and the plan is told to restock them', () => {
+    const cat = { ...catalog, c: { id: 'c', name: 'Coffee', staple: true }, e: { id: 'e', name: 'Eggs', staple: true, notShopped: true }, o: { id: 'o', name: 'Oat milk', staple: true } };
+    const sent = menuRequest({ timers, catalog: cat, now: NOW }).pantry;
+    expect(sent.stocked).toEqual(['Coffee', 'Oat milk']);
+    expect(menuRequest({ timers, catalog, now: NOW }).pantry.stocked).toBeUndefined();
   });
   it('is their meals as taste, what they ate, and what they said', () => {
     expect(pantry.meals).toEqual([{ name: 'Pesto Pasta', ingredients: [{ name: 'Rotini or Farfalle', quantity: 1, units: '' }, { name: 'Pesto', quantity: 1, units: 'jar' }], minutes: 20, lastHad: '2026-12-10' }]);
@@ -65,7 +73,8 @@ describe('what Claude is sent', () => {
     expect(menuRequestError({ ...pantry, inventory: pantry.inventory.slice(0, 2) }).error).toMatch(/fridge check/);
     const prompt = buildMenuPrompt(pantry);
     expect(prompt).toMatch(/not as fixed recipes/);
-    expect(prompt).toMatch(/\[mozz\] Mozzarella \(count 1; one package is 4 cups; 6 days left\)/);
+    expect(prompt).toMatch(/\[mozz\] Mozzarella \(count 1; one package is 4 cups\)/);
+    expect(prompt).not.toMatch(/days left|past its date/);
     expect(prompt).toMatch(/\[pesto\] Pesto \(count 1\)/); // a placeholder date is not a use-by date
     expect(prompt).toMatch(/Carrie is vegetarian/);
     expect(prompt).toMatch(/a large 43-year-old man/); // who eats, so it can size dinners

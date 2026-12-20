@@ -14,7 +14,7 @@ import { foldObservation } from './shelfLife'
 import { sortHistory, HISTORY_LIMIT } from './history'
 import { timersPath, templatesPath, historyPath, templateKey } from './paths'
 import { reconcileShelfLives, fridgeFoodId } from './reconcile'
-import { onHandUntilFrom, topUpPlan } from './inHouse'
+import { topUpPlan } from './inHouse'
 
 // Every real fridge has templates — the migration wrote them and every
 // signed-in visit republishes them — so their absence is the honest test for
@@ -73,22 +73,6 @@ export default {
     templates: (state) => Object.values(state.templates),
     history: (state) => sortHistory(state.history),
     hasFridge: (state) => Boolean(state.fridgeKey),
-
-    // Shelf life by normalized food name, for the staple logic on the shopping
-    // list. This is the whole point of the merge: `lastPurchased` plus a
-    // 60-day default is a GUESS at whether the olive oil is still there, and
-    // the fridge holds the answer.
-    // Normalized food name -> the LATEST expiry among its live timers.
-    //
-    // This is what lets the shopping list stop guessing. It answers exactly one
-    // question — "is this food physically in the house right now?" — and the
-    // staple logic may only ever act on a YES. A name missing from here means
-    // nothing was photographed, not that the cupboard is bare.
-    //
-    // Latest rather than soonest: two cartons of eggs means you have eggs until
-    // the later one goes. Taking the soonest would put eggs back on the list
-    // while a good carton sat in the door.
-    onHandUntil: (state) => onHandUntilFrom(state.timers),
 
     shelfLifeByName: (state) => {
       const out = {}

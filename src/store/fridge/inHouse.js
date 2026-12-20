@@ -33,7 +33,6 @@ import { foodKey } from './foodName.js';
 // holds PACKAGES, a shopping row asks in whatever unit the recipe uses, and
 // `packageSize` is the bridge between them. 10 slices of sandwich bread
 // against a 20-slice loaf is half a package, and one loaf covers it.
-const EPSILON = 1e-6;
 
 const asPositiveNumber = (value) => {
   const n = Number(value);
@@ -44,9 +43,8 @@ const asPositiveNumber = (value) => {
 export const normalizeName = foodKey;
 
 /**
- * Live timers for one food, newest-expiring last. Expired ones are dropped
- * here so no caller has to remember to — except one somebody has said is
- * still here since it expired (see `seenAt` above).
+ * The cards holding one food. Every card counts until it is taken off; the
+ * guessed use-by date decides nothing (2026-12-20).
  */
 export function liveTimersFor (name, timers = {}, now = new Date()) {
   const wanted = normalizeName(name);
@@ -55,13 +53,6 @@ export function liveTimersFor (name, timers = {}, now = new Date()) {
   return Object.entries(timers || {})
     .map(([id, timer]) => ({ id, ...timer }))
     .filter((timer) => timer && normalizeName(timer.title) === wanted)
-    .filter((timer) => {
-      const at = new Date(timer.expiryDate).getTime();
-      if (Number.isNaN(at)) return false;
-      if (at > now.getTime()) return true;
-      const seen = new Date(timer.seenAt).getTime();
-      return !Number.isNaN(seen) && seen >= at;
-    })
     .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
 }
 
@@ -74,68 +65,6 @@ export function liveTimersFor (name, timers = {}, now = new Date()) {
 export function packagesOnHand (name, timers = {}, now = new Date()) {
   return liveTimersFor(name, timers, now)
     .reduce((total, timer) => total + (asPositiveNumber(timer.quantity) ?? 1), 0);
-}
-
-/**
- * Can what is in the house cover what this row is asking for?
- *
- * Returns the numbers as well as the verdict, because a row that is PARTLY
- * covered has to stay on the list and should say why: 3 cups of cheddar
- * against a 2-cup block is one and a half packages, and the one block in the
- * fridge does not cover it. Suppressing that row would leave a meal short,
- * which is the one failure mode this whole area is built to avoid.
- *
- * `packageSize` missing is treated as "one package covers it" — the same
- * assumption `consume.js` makes, flagged the same way so a screen can say so.
- * It errs toward suppressing, so it is deliberately only ever a reason to move
- * a row into a section the user can see and undo, never to delete one.
- */
-export function rowCoverage (row, entry, timers = {}, now = new Date()) {
-  const name = entry?.name;
-  const onHand = packagesOnHand(name, timers, now);
-
-  if (!name || onHand <= 0) {
-    return { onHand: 0, needed: null, covered: false, assumedPackageSize: false };
-  }
-
-  const wanted = asPositiveNumber(row?.quantity);
-  const packageSize = asPositiveNumber(entry.packageSize);
-
-  // A row with no usable quantity is covered by having ANY of the food. The
-  // alternative — refusing to suppress — would keep a row on the list that the
-  // fridge demonstrably holds, on a technicality about its units.
-  if (wanted === null) {
-    return { onHand, needed: null, covered: true, assumedPackageSize: packageSize === null };
-  }
-
-  const needed = packageSize === null ? 1 : wanted / packageSize;
-
-  return {
-    onHand,
-    needed,
-    covered: onHand + EPSILON >= needed,
-    assumedPackageSize: packageSize === null
-  };
-}
-
-/**
- * Normalized food name -> the latest date it counts as in the house, across
- * its timers. Feeds the staple rules (`isOnHand`). A timer somebody has said
- * is here since it expired counts as here, the same as `liveTimersFor` — so
- * the regulars and the meal rows read the house the same way.
- */
-export function onHandUntilFrom (timers = {}) {
-  const out = {};
-  Object.values(timers || {}).forEach((timer) => {
-    const name = normalizeName(timer?.title);
-    if (!name || !timer.expiryDate) return;
-    const expiry = new Date(timer.expiryDate).getTime();
-    if (Number.isNaN(expiry)) return;
-    const seen = new Date(timer.seenAt).getTime();
-    const until = !Number.isNaN(seen) && seen >= expiry ? '9999-12-31T00:00:00.000Z' : timer.expiryDate;
-    if (!out[name] || new Date(until) > new Date(out[name])) out[name] = until;
-  });
-  return out;
 }
 
 /**
@@ -156,37 +85,16 @@ export function topUpPlan (incoming = {}, timers = {}, now = new Date()) {
     .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
   if (!cards.length) return null;
 
-  const live = liveTimersFor(cards[0].title, Object.fromEntries(cards.map((c) => [c.id, c])), now);
-  if (!live.length) {
-    // Everything on file for it has gone off and nobody has said otherwise:
-    // the new food replaces it, on the card it already has.
-    const card = cards[0];
-    return {
-      id: card.id,
-      title: card.title,
-      changes: {
-        expiryDate: incoming.expiryDate,
-        quantity: adding > 1 ? adding : null,
-        seenAt: null,
-        ...(incoming.shelfStable ? { shelfStable: true } : {})
-      },
-      detail: `replaced, ${adding}`
-    };
-  }
-
-  const card = live[0];
+  // Bought food always ADDS to the card that holds it. A card past its
+  // guessed date used to be replaced (two jars plus one bought became one);
+  // dates no longer decide anything (Matt: "I can let you know if food goes
+  // bad").
+  const card = cards[0];
   const had = asPositiveNumber(card.quantity) ?? 1;
-  // A card only alive because somebody said it was here after its date
-  // (`seenAt`) must not swallow fresh food under that old date — a new carton
-  // of milk would arrive already expired. The fresh date wins.
-  const pastDate = new Date(card.expiryDate).getTime() <= now.getTime();
   return {
     id: card.id,
     title: card.title,
-    changes: {
-      quantity: had + adding,
-      ...(pastDate ? { expiryDate: incoming.expiryDate, seenAt: null } : {})
-    },
+    changes: { quantity: had + adding },
     detail: `${had} → ${had + adding}`
   };
 }

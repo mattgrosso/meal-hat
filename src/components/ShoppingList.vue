@@ -23,25 +23,7 @@
         </ul>
       </div>
 
-      <!-- Working the list out again, at the top where it's found (Matt,
-           2026-12-17: "I'm still getting no feedback when I click the rerun
-           button. Let's move that button to the top and make it feel
-           responsive"). It spins while it works, takes long enough to be
-           seen, and then says what changed. -->
-      <div class="shop-top">
-      <p class="shop-status rv-muted">
-        <template v-if="planning">Working out the list…</template>
-        <template v-else>
-          <strong class="shop-status__count">{{ sortedShoppingList.length }} to buy</strong>
-          <span v-if="judgingList"> · checking it against the house…</span>
-          <span v-else-if="judgementCurrent"> · checked against the house at {{ judgedAtLabel }}</span>
-        </template>
-      </p>
-      <button type="button" class="rv-pill shop-rework" :class="{ 'shop-rework--busy': reworking }" :disabled="reworking" :aria-busy="reworking" @click="rework">
-        <i class="bi bi-arrow-clockwise" aria-hidden="true"/> {{ reworking ? 'Working…' : 'Work it out again' }}
-      </button>
-      </div>
-      <p v-if="reworkNote" class="shop-rework__note" role="status">{{ reworkNote }}</p>
+      <p class="shop-status rv-muted"><strong class="shop-status__count">{{ sortedShoppingList.length }} to buy</strong></p>
 
       <!-- Planning the shop is asked for, never automatic (store/menu.js
            shopPlanDue; Matt, 2026-12-17: "I'll see that the runway is
@@ -130,21 +112,10 @@
         </ul>
       </section>
 
-      <div v-if="!sortedShoppingList.length && !planning" class="rv-empty shop-empty">
+      <div v-if="!sortedShoppingList.length" class="rv-empty shop-empty">
         <i class="bi bi-cart-check" aria-hidden="true"/>
         <p>Nothing to buy. Tap Plan the shop when the dinners are running low.</p>
       </div>
-
-      <!-- Food the house already holds enough of: kept, a tap from the list. -->
-      <details v-if="cupboardItems.length" class="rv-more shop-more">
-        <summary>Already in the house ({{ cupboardItems.length }})</summary>
-        <ul class="rv-plain">
-          <li v-for="ingredient in cupboardItems" :key="ingredient.id">
-            <span>{{ nameOf(ingredient) }} <span class="rv-muted shop-why">{{ cupboardReason(ingredient) }}</span></span>
-            <button type="button" class="rv-pill rv-pill--quiet" @click="needStapleNow(ingredient)">Need it</button>
-          </li>
-        </ul>
-      </details>
 
       <details v-if="purchasedItems.length" class="rv-more shop-more">
         <summary>In the cart ({{ purchasedItems.length }})</summary>
@@ -242,16 +213,6 @@
             <span class="rv-muted">{{ editForm.defaultUnits || 'units' }}</span>
           </span>
         </label>
-        <label class="shop-edit__check">
-          <input v-model="editForm.staple" type="checkbox">
-          <span>A regular: put it back on the list when it's due</span>
-        </label>
-        <label v-if="editForm.staple" class="shop-edit__field">Due again after
-          <span class="shop-edit__inline">
-            <input v-model="editForm.stapleIntervalDays" type="number" min="1" class="form-control" :placeholder="String(defaultStapleInterval)">
-            <span class="rv-muted">days</span>
-          </span>
-        </label>
       </div>
     </AppModal>
   </div>
@@ -269,11 +230,8 @@ import Header from '@/components/Header.vue';
 // dialog. This one is the app's own hand-rolled component.
 import AppModal from '@/components/Modal.vue';
 import ListTalk from '@/components/ListTalk.vue';
-import { partitionStaples, partlyCoveredText, formatPackages, DEFAULT_STAPLE_INTERVAL_DAYS } from '@/store/staples';
-import { judgementBasis, judgementFor, buyText } from '@/store/listJudgement';
 import { normalizeName } from '@/store/ingredients';
 import { todayISO } from '@/store/schedule';
-import { runningLowNote, packagesBought } from '@/store/usage';
 import { openRowForGrocery } from '@/store/purchases';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { sectionOf, spotOf, walkOrder, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
@@ -332,27 +290,16 @@ export default {
       searchingProducts: false,
       productError: '',
 
-      // True while the list is being worked out (see planList).
-      planning: false,
       // "Plan the shop": the household's plan (<hat>/shopPlan), whether this
       // screen is waiting on it, and what happened.
       shopPlan: null,
       planningShop: false,
       shopPlanProblem: '',
-      shopPlanDone: '',
-      // "Work it out again" pressed: spinning, then what it changed.
-      reworking: false,
-      reworkNote: '',
-
-      // Staples the user has explicitly pulled onto this list despite being in
-      // the cupboard. Session-only on purpose — "I'm out of olive oil" is about
-      // this shopping trip, and marking it bought records the real answer.
-      forcedOntoList: []
+      shopPlanDone: ''
     }
   },
   async mounted () {
-    this.planList();
-    this.askForJudgement();
+    this.openList();
     this.watchShopPlan();
 
     // Close suggestions when clicking outside
@@ -369,8 +316,6 @@ export default {
   beforeUnmount () {
     // Remove the listeners added in mounted / setupReloadProtection so they don't
     // accumulate on every visit to this page.
-    clearTimeout(this.judgementTimer);
-    clearTimeout(this.reworkTimer);
     clearInterval(this.shopPlanPoll);
     document.removeEventListener('click', this.handleDocumentClick);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
@@ -409,25 +354,12 @@ export default {
         }
       }
     },
-    // The list or the fridge changed: what the reader judged is no longer
-    // what is on screen. Ask again (debounced; ticking a row changes nothing).
-    listBasis () {
-      this.askForJudgement();
-    },
-
     // Hold off an auto-update while this screen is holding something a reload
-    // would destroy. Three cases, all of them real losses:
+    // would destroy:
     //
-    //  - userInteracting: mid aisle/quantity edit, debounced, so keystrokes
-    //    are still on their way to the database.
+    //  - userInteracting: mid quantity edit, so writes are still on their way.
     //  - editingGrocery: the edit form is a WORKING COPY so Cancel can really
-    //    cancel — nothing is written until Save.
-    //  - forcedOntoList: "I'm out of olive oil" is session-only by design. It
-    //    is never persisted, so a reload silently un-says it, and the olive
-    //    oil quietly leaves the list you are standing in the shop reading.
-    //
-    // The last one can block for a whole shopping trip, which is correct: it
-    // clears the moment the user leaves this screen, and the update lands then.
+    //    cancel; nothing is written until Save.
     shoppingListBusy: {
       immediate: true,
       handler (busy) {
@@ -441,47 +373,14 @@ export default {
   },
   computed: {
     // Is this screen holding state a reload would lose? Watched above.
-    plannedAtLabel () {
-      const at = this.$store.state.shoppingListPlannedAt;
-      return at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
-    },
-
-    // What a judgement of this list would be made from; it is used only
-    // while it matches (store/listJudgement.js).
-    listBasis () {
-      return judgementBasis(
-        this.$store.state.shoppingList || {},
-        this.$store.state.groceryCatalog || {},
-        this.$store.state.fridge.timers || {}
-      );
-    },
-
-    judgementCurrent () {
-      const judgement = this.$store.state.listJudgement;
-      return Boolean(judgement && judgement.basis === this.listBasis);
-    },
-
-    judgingList () {
-      return this.$store.state.listJudging && !this.judgementCurrent;
-    },
-
-    judgedAtLabel () {
-      const at = this.$store.state.listJudgement?.at;
-      return at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
-    },
-
     shoppingListBusy () {
-      return Boolean(this.userInteracting || this.editingGrocery || this.forcedOntoList.length);
+      return Boolean(this.userInteracting || this.editingGrocery);
     },
 
     // All catalog grocery items, for the quick-add suggestions.
     groceryItems () {
       const catalog = this.$store.state.groceryCatalog || {};
       return Object.values(catalog).sort((a, b) => a.name.localeCompare(b.name));
-    },
-
-    defaultStapleInterval () {
-      return DEFAULT_STAPLE_INTERVAL_DAYS;
     },
 
     // Warn, do not block. Two entries sharing a name is legal and sometimes
@@ -505,38 +404,6 @@ export default {
           const right = b.groceryItem ? b.groceryItem.name : (b.name || '');
           return left.localeCompare(right);
         });
-    },
-
-    // Staples split off here, and ONLY here — nothing is removed from the
-    // stored list, so a mistake in this rule can misplace an item but never
-    // lose one.
-    stapleSplit () {
-      const { list, cupboard } = partitionStaples(
-        this.$store.getters.unpurchasedShoppingItems,
-        this.$store.state.groceryCatalog || {},
-        new Date(),
-        // What the fridge actually holds. Empty until the hat has a fridge, in
-        // which case this falls back to the date arithmetic exactly as before.
-        this.$store.getters['fridge/onHandUntil'],
-        // The timers themselves, so coverage can be answered in quantities
-        // rather than yes/no — see `fridge/inHouse.js`.
-        this.$store.state.fridge.timers,
-        // The reader's judgement, row by row, while it is current.
-        (row) => judgementFor(row, this.$store.state.listJudgement, this.listBasis)
-      );
-
-      // Anything explicitly asked for this session goes back on the list.
-      const forced = new Set(this.forcedOntoList);
-      const pulled = cupboard.filter((item) => forced.has(item.groceryId));
-
-      return {
-        list: [...list, ...pulled],
-        cupboard: cupboard.filter((item) => !forced.has(item.groceryId))
-      };
-    },
-
-    cupboardItems () {
-      return this.stapleSplit.cupboard;
     },
 
     // The row being edited, as the database has it now.
@@ -613,17 +480,15 @@ export default {
       return [...groups.values()].sort((a, b) => a.order - b.order);
     },
 
+    // Everything still to buy, exactly as the list holds it. Nothing here
+    // decides what belongs on the list: Plan the shop, a hand add and talking
+    // about it are the only things that change it (the old rules that added
+    // "regulars" and hid rows as "already in the house" went on 2026-12-20).
     sortedShoppingList () {
-      return [...this.stapleSplit.list].sort((a, b) => {
-        if (!a.aisle && b.aisle) return 1;
-        if (a.aisle && !b.aisle) return -1;
-        if (!a.aisle && !b.aisle) return 0;
-        return a.aisle - b.aisle;
-      });
+      return this.$store.getters.unpurchasedShoppingItems;
     }
   },
   methods: {
-    runningLowNote,
 
     // Plan the shop: a fresh menu, asked for here; its buy list goes on the
     // list when it lands (applyShopPlan), here or wherever it's seen first.
@@ -719,52 +584,16 @@ export default {
       await this.$store.dispatch('turnDownNew', name);
     },
 
-    // Work the list out from scratch. Runs on every open, and from the
-    // Refresh link. It waits briefly for the hat's meals and catalog on a cold
-    // start, the same as rebuildStaleShoppingList.
-    // The button at the top: the list worked out afresh and Harris Teeter
-    // asked again for every price, held long enough to be seen, then a line
-    // saying what changed.
-    async rework () {
-      if (this.reworking) return;
-      this.reworking = true;
-      this.reworkNote = '';
-      clearTimeout(this.reworkTimer);
-      const before = new Set(this.sortedShoppingList.map((row) => row.groceryId));
-      const started = Date.now();
-      let failed = false;
-      try {
-        await this.planList({ quiet: true });
-        await this.$store.dispatch('checkStore', { force: true }).catch(() => { failed = true; });
-      } finally {
-        const wait = 900 - (Date.now() - started);
-        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-        this.reworking = false;
+    // On open: yesterday's ticks leave the list, then the store is asked for
+    // products for new foods and where things are today.
+    async openList () {
+      for (let waited = 0; waited < 15000; waited += 250) {
+        const state = this.$store.state;
+        if (state.databaseTopKey && Object.keys(state.groceryCatalog || {}).length) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      const after = new Set(this.sortedShoppingList.map((row) => row.groceryId));
-      const added = [...after].filter((id) => !before.has(id)).length;
-      const gone = [...before].filter((id) => !after.has(id)).length;
-      const changes = [added ? `${added} added` : '', gone ? `${gone} off` : ''].filter(Boolean).join(', ');
-      this.reworkNote = `${changes ? `Done: ${changes}.` : 'Done: nothing needed changing.'}${failed ? ' Couldn\'t reach Harris Teeter just now.' : ' Shelves checked just now.'}`;
-      this.reworkTimer = setTimeout(() => { this.reworkNote = ''; }, 6000);
-    },
-    async planList ({ quiet = false } = {}) {
-      if (this.planning) return;
-      this.planning = true;
-      try {
-        for (let waited = 0; waited < 15000; waited += 250) {
-          const state = this.$store.state;
-          if (state.databaseTopKey && state.meals && Object.keys(state.groceryCatalog || {}).length) break;
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
-        await this.$store.dispatch('generateShoppingListFromMeals');
-      } catch (error) {
-        console.error('Could not work out the shopping list:', error);
-      } finally {
-        this.planning = false;
-      }
-      // Then the store: products for new foods, today's prices and stock.
-      if (!quiet) this.$store.dispatch('checkStore').catch((error) => console.warn('Could not check Harris Teeter:', error?.message));
+      await this.$store.dispatch('clearOldTicks').catch((error) => console.warn('Could not clear old ticks:', error?.message));
+      this.$store.dispatch('checkStore').catch((error) => console.warn('Could not check Harris Teeter:', error?.message));
     },
     // Update suggestions as user types
     updateSuggestions () {
@@ -1059,16 +888,10 @@ export default {
       this.productResults = [];
     },
     whyOf (item) {
-      if (item.runningLow) return runningLowNote(item.runningLow);
-      if (item.judged && item.judged.why) return item.judged.why;
       if (item.fromMenu) return item.fromMenu.includes(':') ? item.fromMenu.slice(item.fromMenu.indexOf(':') + 1).trim() : item.fromMenu;
-      if (item.stapleDue) return item.daysSincePurchase === null || item.daysSincePurchase === undefined ? 'a regular, not bought yet' : `a regular, last bought ${item.daysSincePurchase} days ago`;
-      if (item.partlyOnHand) return this.partlyText(item).note;
       return item.groceryItem && item.groceryItem.note ? item.groceryItem.note : '';
     },
     amountOf (item) {
-      if (item.judged && this.judgedBuy(item)) return this.judgedBuy(item);
-      if (item.partlyOnHand && this.partlyText(item).amount) return this.partlyText(item).amount;
       if (item.fromMenu && item.fromMenu.includes(':') && Number(item.quantity) === 1) return item.fromMenu.slice(0, item.fromMenu.indexOf(':')).trim();
       const units = this.pluralizedUnits(item);
       return Number(item.quantity) === 1 && !units ? '' : `${item.quantity} ${units}`.trim();
@@ -1085,8 +908,6 @@ export default {
         defaultUnits: entry.defaultUnits || '',
         defaultAisle: entry.defaultAisle ?? '',
         defaultLocation: entry.defaultLocation || null,
-        staple: Boolean(entry.staple),
-        stapleIntervalDays: entry.stapleIntervalDays || '',
         packageSize: entry.packageSize || '',
         note: entry.note || ''
       };
@@ -1108,7 +929,6 @@ export default {
       // old one rather than writing an empty string.
       if (!name) return;
 
-      const interval = Number(this.editForm.stapleIntervalDays);
       const packageSize = Number(this.editForm.packageSize);
 
       this.$store.dispatch('updateDBValue', {
@@ -1119,12 +939,7 @@ export default {
           defaultUnits: (this.editForm.defaultUnits || '').trim(),
           defaultAisle: Number(this.editForm.defaultAisle) || 0,
           defaultLocation: this.editForm.defaultLocation || null,
-          staple: Boolean(this.editForm.staple),
-          // Only persisted when it is a real override; otherwise the default
-          // applies and the field stays empty next time it is opened.
-          stapleIntervalDays: this.editForm.staple && interval > 0 ? interval : null,
-          // Same rule: blank means "unknown", which is not the same as 1.
-          // Checking a meal off says out loud when it had to assume.
+          // Blank means "unknown", which is not the same as 1.
           packageSize: packageSize > 0 ? packageSize : null,
           // Shown under the name at the shop ("not black cherry").
           note: (this.editForm.note || '').trim() || null
@@ -1138,23 +953,8 @@ export default {
 
       this.closeGroceryEditor();
     },
-    // "I'm out of it after all." Session-scoped: it puts the row back on this
-    // list without editing the grocery, and ticking it off records the real
-    // purchase date, which is what actually resets the cycle.
-    needStapleNow (item) {
-      if (!this.forcedOntoList.includes(item.groceryId)) {
-        this.forcedOntoList.push(item.groceryId);
-      }
-    },
-
-    // Mark bought. Deliberately NOT a delete.
-    //
-    // Deleting was the old behaviour and it did not stick: the meal half of the
-    // list is rebuilt from the upcoming schedule whenever meals are drawn, the
-    // schedule is reordered, a drawn meal is deleted, or one is scheduled from
-    // Show Meals. A deletion was never an input to that calculation, so anything
-    // bought for a still-upcoming meal simply came back. Manual items stayed
-    // gone, which meant the same gesture quietly did two different things.
+    // Mark bought: the row moves to "In the cart" for the rest of the trip
+    // (clearOldTicks takes it off the next day).
     markPurchased (item) {
       this.setPurchased(item, true);
     },
@@ -1171,46 +971,14 @@ export default {
       if (purchased) updated.purchasedOn = todayISO();
       else delete updated.purchasedOn;
       delete updated.groceryItem; // a read-time join, never persisted
-      // Everything the partition attaches is DERIVED AT READ TIME from the
-      // catalog and the fridge. Persisting any of it would freeze a moment's
-      // answer into the row and have it read back as fact after the fridge had
-      // moved on — the row would go on claiming you have two blocks of cheddar
-      // long after they were eaten.
-      delete updated.stapleDue;
-      delete updated.daysSincePurchase;
-      delete updated.onHand;
-      delete updated.packagesOnHand;
-      delete updated.packagesNeeded;
-      delete updated.assumedPackageSize;
-      delete updated.partlyOnHand;
-      delete updated.partlyShort;
-      delete updated.partlyAmount;
-      delete updated.judged;
-
       this.$store.dispatch('updateDBValue', {
         path: `shopping-list/${item.id}`,
         value: updated
       });
 
-      // Record WHEN it was bought, on the grocery itself. This is what lets a
-      // staple settle down and, more importantly, come back later — without it
-      // a staple would be hidden forever, which is exactly the failure mode
-      // this feature must not have.
+      // Where and when it was bought, on the food itself.
       if (purchased) {
         const entry = (this.$store.state.groceryCatalog || {})[item.groceryId];
-        // The purchase half of the usage log (store/usage.js): a rate is
-        // measured across a shop only when it says how many were bought, and
-        // the rows he adds himself give the buying rhythm.
-        if (item.groceryId) {
-          const count = packagesBought(item, entry);
-          this.$store.dispatch('mergeDBValue', {
-            path: `usage-log/${item.groceryId}`,
-            value: {
-              [`${todayISO()}/bought`]: item.source === 'meal' ? 'meal' : 'manual',
-              ...(count ? { [`${todayISO()}/boughtCount`]: count } : {})
-            }
-          }).catch((error) => console.error('Failed to log the purchase:', error));
-        }
         if (entry) {
           this.$store.dispatch('updateDBValue', {
             path: `grocery-catalog/${item.groceryId}`,
@@ -1219,8 +987,6 @@ export default {
             value: { ...entry, lastPurchased: todayISO(), boughtAt: boughtAt(item, todayISO()) }
           });
         }
-        // No longer forced onto the list — it has been dealt with.
-        this.forcedOntoList = this.forcedOntoList.filter((id) => id !== item.groceryId);
       }
 
       // Clear interaction flag after operation
@@ -1284,54 +1050,8 @@ export default {
 
       // Always pluralize based on the item's quantity
       return pluralize(ingredient.units, ingredient.quantity);
-    },
-
-    formatPackages,
-
-    // "1 more package", with "you have 2 packages (4 cups), meals need 5 cups"
-    // under the name — see partlyCoveredText.
-    partlyText (ingredient) {
-      return partlyCoveredText(ingredient);
-    },
-
-    // Ask the reader to check the list against the fridge, a few seconds
-    // after the last change (a plan lands as a burst of row writes). The
-    // store asks at most once for any given list and fridge.
-    askForJudgement () {
-      clearTimeout(this.judgementTimer);
-      this.judgementTimer = setTimeout(() => {
-        if (!this.planning) this.$store.dispatch('refreshListJudgement');
-        else this.askForJudgement();
-      }, 4000);
-    },
-
-    // Which evidence is keeping this row off the list, in the order of how
-    // much it is worth trusting. "The fridge holds enough" is something
-    // somebody described; "you bought one recently" is arithmetic on a date.
-    // Saying which lets a wrong call be spotted rather than silently believed.
-    // "1 more can": what the reader says to buy for a judged row.
-    judgedBuy (ingredient) {
-      return buyText(ingredient.judged);
-    },
-
-    cupboardReason (ingredient) {
-      // The reader's own sentence, when it is the one that decided.
-      if (ingredient.judged && ingredient.judged.why) return ingredient.judged.why;
-      if (ingredient.onHand) {
-        const held = ingredient.packagesOnHand
-          ? `in the house — ${this.formatPackages(ingredient.packagesOnHand)}`
-          : 'in the house';
-        // A guessed package size is what decided this, and a guess that takes
-        // something off a shopping list has to be visible before the shop, not
-        // explained in the kitchen afterwards.
-        return ingredient.assumedPackageSize ? `${held} (assuming one covers it)` : held;
-      }
-      if (ingredient.daysSincePurchase === null || ingredient.daysSincePurchase === undefined) {
-        return 'no purchase recorded';
-      }
-      return `bought ${ingredient.daysSincePurchase} days ago`;
-    },
-  },
+    }
+  }
 };
 </script>
 
@@ -1349,11 +1069,6 @@ export default {
 
 .shop-status { margin: 0 0 0.4rem; }
 .shop-talk { width: 100%; margin: 0.2rem 0 0.9rem; }
-.shop-top { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.4rem; }
-.shop-top .shop-status { flex: 1; min-width: 0; margin: 0; }
-.shop-rework { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; white-space: nowrap; transition: transform 0.08s ease, background-color 0.15s ease; }
-.shop-rework:active:not(:disabled) { transform: scale(0.94); background: #274c77; color: #fff; }
-.shop-rework--busy, .shop-rework:disabled { opacity: 1; background: #eef2f7; }
 .shop-rework--busy .bi { animation: shop-spin 0.8s linear infinite; }
 @keyframes shop-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .shop-rework--busy .bi { animation: none; } }
@@ -1363,7 +1078,6 @@ export default {
 .shop-plan__go.shop-rework--busy .bi { animation: shop-spin 1.2s linear infinite; }
 .shop-plan__note { margin: 0; color: #4a5560; font-size: 0.88rem; }
 .shop-plan__note--done { color: #1f4d2c; font-weight: 600; }
-.shop-rework__note { margin: 0 0 0.6rem; padding: 0.45rem 0.7rem; border-radius: 0.6rem; background: #e8f3ec; color: #1f4d2c; font-weight: 600; font-size: 0.92rem; }
 .shop-new { margin: 0 0 1.2rem; padding: 0.9rem 1rem 0.6rem; border: 2px solid #274c77; border-radius: 1rem; background: #f5f8fc; }
 .shop-new__eyebrow { margin: 0; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #c2410c; }
 .shop-new__name { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; font-weight: 800; color: #274c77; }
@@ -1420,7 +1134,6 @@ export default {
 .shop-empty { text-align: center; padding: 1.5rem 0; }
 .shop-empty .bi { font-size: 2.4rem; color: #8a949e; }
 .shop-more .rv-plain li { align-items: center; }
-.shop-more .rv-pill { min-height: 40px; padding: 0 0.8rem; flex: 0 0 auto; }
 .rv-pill--quiet { border-color: #dee2e6; color: #4a5560; }
 
 .shop-edit { display: flex; flex-direction: column; gap: 0.7rem; }
@@ -1431,7 +1144,5 @@ export default {
 .shop-edit__field { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 600; font-size: 0.9rem; }
 .shop-edit__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 .shop-edit__inline { display: flex; align-items: center; gap: 0.5rem; }
-.shop-edit__check { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; font-weight: 600; }
-.shop-edit__check input { width: 1.3rem; height: 1.3rem; }
 .edit-warning { margin: 0; color: #8a5a12; font-size: 0.88rem; }
 </style>

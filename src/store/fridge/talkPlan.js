@@ -50,11 +50,9 @@ export const planInventory = (timers = [], catalog = [], now = new Date()) => {
   return list(timers)
     .filter((timer) => timer && timer.id && timer.title)
     .map((timer) => {
-      const left = timer.expiryDate ? computeTimeLeft(timer.expiryDate, now) : null
       const card = { id: text(timer.id, 40), title: text(timer.title, 80) }
       if (countOf(timer) !== 1) card.quantity = countOf(timer)
       if (timer.shelfStable) card.pantry = true
-      else if (left) card.daysLeft = left.expired ? -Math.max(1, daysSince(new Date(timer.expiryDate), now)) : left.days
       if (timer.createdAt) card.addedDaysAgo = Math.max(0, daysSince(new Date(timer.createdAt), now))
       if (regulars.has(normalizeFoodName(timer.title))) card.regular = true
       return card

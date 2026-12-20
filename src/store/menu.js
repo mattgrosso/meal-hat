@@ -29,14 +29,14 @@ const toDay = (value) => {
   return Number.isNaN(at.getTime()) ? null : iso(at);
 };
 
-/** Is this card food that is in the house? Live, or read out as still here since its date passed. */
-export function cardIsHere (timer, now = new Date()) {
-  if (!timer || !timer.title) return false;
-  const expiry = new Date(timer.expiryDate).getTime();
-  if (Number.isNaN(expiry)) return false;
-  if (expiry > now.getTime()) return true;
-  const seen = new Date(timer.seenAt).getTime();
-  return !Number.isNaN(seen) && seen >= expiry;
+/**
+ * Is this card food that is in the house? Every card is, until someone takes
+ * it off (cooked, "It's gone", a read-out). The guessed use-by date used to
+ * decide this, so a food quietly left the dinners while The house still
+ * listed it; Matt, 2026-12-16: "I can let you know if food goes bad."
+ */
+export function cardIsHere (timer) {
+  return Boolean(timer && timer.title);
 }
 
 /** How many packages each card holds now: { cardId: count }. */
@@ -69,8 +69,6 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
       // the creamery's meat is the only meat Carrie eats.
       if (entry?.boughtAt?.shop === 'creamery') card.creamery = true;
       if (timer.shelfStable) card.pantry = true;
-      else if (timer.seenAt) card.seen = toDay(timer.seenAt);
-      else card.daysLeft = Math.floor((new Date(timer.expiryDate).getTime() - now.getTime()) / DAY);
       return card;
     })
     .slice(0, 400);
@@ -124,12 +122,16 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
   // What he has taught the shopping list in conversation (listTalk.js), so
   // the menu's "buy" never asks for what they get elsewhere.
   const shopping = list(lessons).filter((l) => l && l.text).map((l) => String(l.text).slice(0, 300)).slice(0, 40);
+  // Foods the house likes to keep in (what used to be "regulars", which put
+  // themselves back on the list by their own rules; Matt, 2026-12-20: drop
+  // them). The plan is told, and decides with everything else in view.
+  const stocked = list(catalog).filter((entry) => entry?.name && entry.staple && !entry.notShopped).map((entry) => String(entry.name).slice(0, 80)).sort().slice(0, 60);
   // Something new chosen last time (the previous menu's tryNext): it comes back
   // as a dinner once its food is in the house, or is offered again.
   const refusedNames = new Set(list(turnedDown).map((t) => String(t?.name || '').toLowerCase()));
   const already = list(chosen).filter((t) => t && t.name && !refusedNames.has(String(t.name).toLowerCase())).slice(0, 4)
     .map((t) => line(`${t.name}${t.line ? `: ${t.line}` : ''}${(t.buy || []).length ? ` (needs ${(t.buy || []).map((b) => b.name).join(', ')})` : ''}`));
-  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(amounts.length ? { amounts } : {}), ...(shopping.length ? { shopping } : {}), ...(already.length ? { chosen: already } : {}), today } };
+  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(amounts.length ? { amounts } : {}), ...(shopping.length ? { shopping } : {}), ...(stocked.length ? { stocked } : {}), ...(already.length ? { chosen: already } : {}), today } };
 }
 
 /** Can this dinner be made from the cards as they stand? Also what it lacks. A card within 15% of the amount counts: "about half a bag" is not a measurement. */

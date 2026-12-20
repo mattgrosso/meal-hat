@@ -1,25 +1,17 @@
 import { createStore } from 'vuex';
-import { onValue, ref, set, get, update, push, query, orderByChild, orderByKey, limitToLast, startAt, runTransaction } from "firebase/database";
+import { onValue, ref, set, get, update, push, query, orderByChild, orderByKey, limitToLast, startAt } from "firebase/database";
 import { GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut } from "firebase/auth";
 import { isNativeShell, nativeGoogleSignIn } from '@/utils/houseShell.js';
 import { db, auth, authReady, firebaseConfig } from '@/firebase';
-import { judgedRows, judgementBasis, judgementRequest, readJudgement } from './listJudgement';
 import { requestPantry, requestStore } from '@/utils/fridge/pantry';
 import { storeRequest, storeWrites, chosenProduct } from './harrisTeeter';
 import { shopPlanDue, shopPlanWrites } from './menu';
-import { talkRequest, applyTalk, lessonLines } from './listTalk';
+import { talkRequest, applyTalk } from './listTalk';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
-import { analyzeDuplicates, findSimilar, remapMealIngredients } from './ingredients';
 import { compareByDate, isUpcoming, toISODate, isoDaysAgo } from './schedule';
-import { readingsPatch, unreadingPatch, receiptPatch, prunePatch, mealUsage } from './usage';
-import { planShoppingList } from './shoppingPlan';
-import { onHandUntilFrom } from './fridge/inHouse';
 import fridge from './fridge';
 import { checkHatAccess, hatToFallBackTo } from './hatAccess';
-
-// One list judgement at a time, and never the same one twice (refreshListJudgement).
-let listJudgementAsk = { basis: '', asking: false, failedAt: 0 };
 
 // How far back drawnMeals is loaded.
 //
@@ -95,15 +87,6 @@ export default createStore({
     groceryCatalog: {}, // Single source for all grocery items: id → { id, name, defaultUnits, defaultAisle, defaultLocation }
     // When this tab last worked the list out (ms), for the list's own header.
     shoppingListPlannedAt: null,
-    // What the last plan read about how the house uses food (usage log, and
-    // what the meals ate). Memory only: the "Maybe add these?" box on the
-    // shopping list reads it, and must write nothing until he answers.
-    planEvidence: { usageLog: {}, mealUseById: {} },
-    // The reader's current judgement of the list against the fridge
-    // (store/listJudgement.js): { basis, at, rows }, or null. `listJudging`
-    // is true while one is being made.
-    listJudgement: null,
-    listJudging: false,
     // What he has taught the list in conversation (store/listTalk.js):
     // <hat>/list-lessons, id -> { id, text, effect, foods, at }.
     listLessons: {},
@@ -207,9 +190,6 @@ export default createStore({
     setUpdateAvailable (state, value) {
       state.updateAvailable = value;
     },
-    setWatchingShoppingListStale (state, value) {
-      state.watchingShoppingListStale = value;
-    },
     setShowTutorial (state, value) {
       state.showTutorial = value;
     },
@@ -226,20 +206,11 @@ export default createStore({
     setListLessons (state, lessons) {
       state.listLessons = lessons || {};
     },
-    setListJudgement (state, judgement) {
-      state.listJudgement = judgement || null;
-    },
-    setListJudging (state, value) {
-      state.listJudging = Boolean(value);
-    },
     setGroceryCatalog (state, groceryCatalog) {
       state.groceryCatalog = groceryCatalog || {};
     },
     setShoppingListPlannedAt (state, at) {
       state.shoppingListPlannedAt = at;
-    },
-    setPlanEvidence (state, evidence) {
-      state.planEvidence = evidence;
     },
     setShoppingList (state, shoppingList) {
       state.shoppingList = shoppingList || {};
@@ -291,167 +262,6 @@ export default createStore({
     }
   },
   actions: {
-    // Read-only: report grocery entries that share a normalized name (likely the
-    // same ingredient split across multiple ids), with how heavily each is
-    // referenced, so duplicates can be reviewed before any merge. Writes nothing.
-    analyzeIngredientDuplicates (context) {
-      return analyzeDuplicates({
-        catalog: context.state.groceryCatalog,
-        meals: context.state.meals,
-        shoppingList: context.state.shoppingList
-      });
-    },
-
-    // Read-only: find catalog entries that are LIKELY the same ingredient but
-    // named differently — close spellings (typos: "mozarella" vs "mozzarella")
-    // and "one name contains the other" sharing a meaningful word ("mozzarella"
-    // vs "mozzarella cheese"). Generic-word-only overlaps (e.g. plain "cheese")
-    // are filtered out. These are HEURISTIC candidates for human review, not
-    // automatic merges. Writes nothing.
-    findSimilarGroceries (context) {
-      return findSimilar(context.state.groceryCatalog);
-    },
-
-    // Apply approved merges. `mapping` is { oldId: canonicalId }. Repoints meal
-    // ingredient references and shopping-list items from each old id to its
-    // canonical id, then deletes the orphaned catalog (and legacy) entries — all
-    // with surgical, key-scoped writes. Never auto-decides what to merge.
-    async mergeDuplicateGroceries (context, { mapping }) {
-      const remap = (id) => (mapping && mapping[id]) || id;
-      const oldIds = Object.keys(mapping || {}).filter((id) => remap(id) !== id);
-      if (!oldIds.length) {
-        return { mealsChanged: 0, shoppingItemsChanged: 0, entriesRemoved: 0 };
-      }
-
-      // 1) Meals: repoint references, merging any that now collapse onto one id.
-      let mealsChanged = 0;
-      for (const meal of (context.state.meals || [])) {
-        if (!meal.ingredients || !meal.ingredients.length) continue;
-        const { ingredients, touched } = remapMealIngredients(meal.ingredients, remap);
-        if (touched) {
-          await context.dispatch('updateDBValue', { path: `meals/${meal.id}`, value: { ...meal, ingredients } });
-          mealsChanged++;
-        }
-      }
-
-      // 2) Shopping list: repoint groceryId on any referencing items.
-      const shoppingUpdates = {};
-      Object.values(context.state.shoppingList || {}).forEach((item) => {
-        if (item.groceryId && remap(item.groceryId) !== item.groceryId) {
-          shoppingUpdates[item.id] = { ...item, groceryId: remap(item.groceryId) };
-        }
-      });
-      const shoppingItemsChanged = Object.keys(shoppingUpdates).length;
-      if (shoppingItemsChanged) {
-        await context.dispatch('mergeDBValue', { path: 'shopping-list', value: shoppingUpdates });
-      }
-
-      // 3) Delete the orphaned catalog entries.
-      const catalogDeletes = {};
-      oldIds.forEach((id) => { catalogDeletes[id] = null; });
-      await context.dispatch('mergeDBValue', { path: 'grocery-catalog', value: catalogDeletes });
-
-      return { mealsChanged, shoppingItemsChanged, entriesRemoved: oldIds.length };
-    },
-
-    // After a talk-through: log what he said was in the house. That is all.
-    //
-    // This used to add "running low" rows to the list on the spot, and take
-    // back its own stale ones. Since 2026-10-11 the list is worked out when it
-    // is OPENED (shoppingPlan.js), from the same log, so the talk-through and
-    // the draw can happen in either order and nothing goes stale in between.
-    //
-    // Non-fatal: the talk-through has already landed.
-    async recordTalkUsage (context, { counts } = {}) {
-      const hat = context.state.databaseTopKey;
-      if (!hat || !counts) return;
-      const catalog = context.state.groceryCatalog || {};
-      const now = new Date();
-
-      try {
-        const readings = readingsPatch(counts, catalog, now);
-        if (Object.keys(readings).length) {
-          await context.dispatch('mergeDBValue', { path: 'usage-log', value: readings });
-        }
-        const usageLog = (await get(ref(db, `${hat}/usage-log`))).val() || {};
-        const pruned = prunePatch(usageLog, now);
-        if (Object.keys(pruned).length) {
-          await context.dispatch('mergeDBValue', { path: 'usage-log', value: pruned });
-        }
-      } catch (error) {
-        console.error('Failed to learn from the talk-through:', error);
-      }
-    },
-
-    // "We have it" after a talk-through: the zero it logged was wrong, and
-    // there is no number to replace it with. See unreadingPatch.
-    async forgetTalkReading (context, { name } = {}) {
-      if (!context.state.databaseTopKey || !name) return;
-      const patch = unreadingPatch(name, context.state.groceryCatalog || {}, new Date());
-      if (!Object.keys(patch).length) return;
-      try {
-        await context.dispatch('mergeDBValue', { path: 'usage-log', value: patch });
-      } catch (error) {
-        console.error('Failed to forget the talk-through reading:', error);
-      }
-    },
-
-    // The shopping list, judged against the fridge by the reader
-    // (store/listJudgement.js, 2026-11-30). Called when the list is open and
-    // whenever what it was judged from changes. Asks at most once per basis:
-    // a judgement another phone already made for the same list and fridge is
-    // read from the hat instead, a request in flight is not repeated, and a
-    // failure is not retried for five minutes. Quiet on failure: the rules
-    // go on deciding, as they did before there was a judgement at all.
-    async refreshListJudgement (context) {
-      const hat = context.state.databaseTopKey;
-      const key = context.state.fridge?.fridgeKey;
-      const catalog = context.state.groceryCatalog || {};
-      const timers = context.state.fridge?.timers || {};
-      const rows = context.state.shoppingList || {};
-      if (!hat || !key || !judgedRows(rows, catalog).length) return 'nothing';
-      // The emulator suite opens the list in a dozen specs; only the one that
-      // stands in for the reader may ask. (Compile-time: production has no
-      // such branch.)
-      if (process.env.VUE_APP_FIREBASE_EMULATORS && localStorage.getItem('e2e.listJudgement') !== '1') return 'nothing';
-      const basis = judgementBasis(rows, catalog, timers);
-      if (context.state.listJudgement?.basis === basis) return 'current';
-      if (listJudgementAsk.basis === basis && (listJudgementAsk.asking || Date.now() - listJudgementAsk.failedAt < 5 * 60 * 1000)) return 'waiting';
-
-      listJudgementAsk = { basis, asking: true, failedAt: 0 };
-      context.commit('setListJudging', true);
-      try {
-        const stored = (await get(ref(db, `${hat}/list-judgement`))).val();
-        if (stored?.basis === basis) {
-          context.commit('setListJudgement', stored);
-          return 'current';
-        }
-        const request = judgementRequest({
-          rows,
-          catalog,
-          drawnMeals: context.state.drawnMeals || [],
-          getMeal: (id) => context.getters.getMeal(id),
-          timers,
-          notes: lessonLines(context.state.listLessons)
-        });
-        const user = await authReady.then(() => auth.currentUser);
-        const idToken = user ? await user.getIdToken() : '';
-        const result = await requestPantry(request.pantry, { householdKey: key, idToken });
-        const judgement = { basis, at: new Date().toISOString(), rows: readJudgement(result, request) };
-        if (context.state.databaseTopKey !== hat) return 'left';
-        await set(ref(db, `${hat}/list-judgement`), removeNaNAndUndefined(judgement));
-        context.commit('setListJudgement', judgement);
-        return 'judged';
-      } catch (error) {
-        // Not console.error (that pages Sentry): the list works without it.
-        console.warn('The list was not checked against the kitchen:', error?.message || error);
-        listJudgementAsk.failedAt = Date.now();
-        return 'failed';
-      } finally {
-        listJudgementAsk.asking = false;
-        context.commit('setListJudging', false);
-      }
-    },
 
     // Talking about the list (store/listTalk.js has the why, in Matt's words).
     async loadListLessons (context) {
@@ -474,7 +284,7 @@ export default createStore({
       // The list as it is in the database right now, not as this tab last saw it.
       const shoppingList = (await get(ref(db, `${hat}/shopping-list`))).val() || {};
       const catalog = context.state.groceryCatalog || {};
-      const request = talkRequest({ shoppingList, catalog, judgement: context.state.listJudgement, lessons, history, message });
+      const request = talkRequest({ shoppingList, catalog, lessons, history, message });
       const user = await authReady.then(() => auth.currentUser);
       const idToken = user ? await user.getIdToken() : '';
       const result = await requestPantry(request.pantry, { householdKey: key, idToken });
@@ -493,6 +303,29 @@ export default createStore({
      * food on it with none yet, and today's price, sale and stock for the
      * rest when they're stale. Quiet on failure: the list works without it.
      */
+    /**
+     * Opening the list: it is read afresh, and a row ticked on an earlier day
+     * leaves it ("In the cart" is this trip's, not a history). This is the one piece of tidying the list still
+     * does by itself; what is ON it changes only by Plan the shop, by hand,
+     * or by talking about it.
+     */
+    async clearOldTicks (context) {
+      const hat = context.state.databaseTopKey;
+      if (!hat) return 0;
+      // Read afresh, as opening the list always has: the screen must show
+      // what the database holds now, whatever this tab last heard.
+      const [catalog, list] = await Promise.all([get(ref(db, `${hat}/grocery-catalog`)), get(ref(db, `${hat}/shopping-list`))]);
+      context.commit('setGroceryCatalog', catalog.val() || {});
+      context.commit('setShoppingList', list.val() || {});
+      const today = toISODate(new Date());
+      const updates = {};
+      for (const [id, row] of Object.entries(context.state.shoppingList || {})) {
+        if (row && row.purchased && toISODate(row.purchasedOn) !== today) updates[id] = null;
+      }
+      if (Object.keys(updates).length) await context.dispatch('mergeDBValue', { path: 'shopping-list', value: updates });
+      return Object.keys(updates).length;
+    },
+
     async checkStore (context, { force = false } = {}) {
       const hat = context.state.databaseTopKey;
       // The fridge key arrives by listener; on a cold open it can trail the list.
@@ -656,127 +489,6 @@ export default createStore({
         console.error('Failed to read the talk-through lessons:', error);
         return [];
       }
-    },
-
-    // After a receipt: log each food as bought, with how many, on the shop's
-    // date. This is what lets a rate be measured ACROSS a shop — what there
-    // was, plus what came in, minus what is left — instead of every shop
-    // wiping out what the talk-throughs had learned. See usage.js.
-    //
-    // Non-fatal: the timers have already landed, and a missing log entry
-    // costs one unmeasured week.
-    async recordReceiptUsage (context, { purchases = [] } = {}) {
-      const hat = context.state.databaseTopKey;
-      if (!hat || !purchases.length) return;
-      const catalog = context.state.groceryCatalog || {};
-
-      try {
-        const usageLog = (await get(ref(db, `${hat}/usage-log`))).val() || {};
-        const byDate = {};
-        purchases.forEach((item) => {
-          const date = toISODate(item.startsAt instanceof Date ? item.startsAt : new Date());
-          (byDate[date] = byDate[date] || []).push(item);
-        });
-        const patch = Object.assign({}, ...Object.entries(byDate)
-          .map(([date, items]) => receiptPatch(items, catalog, usageLog, date)));
-        if (Object.keys(patch).length) {
-          await context.dispatch('mergeDBValue', { path: 'usage-log', value: patch });
-        }
-      } catch (error) {
-        console.error('Failed to log the receipt:', error);
-      }
-    },
-
-    // Generate shopping list items from drawn meals
-    async generateShoppingListFromMeals (context) {
-      console.log('Generating shopping list from drawn meals...');
-
-      if (!context.state.meals) {
-        console.log('No meals data available');
-        return;
-      }
-
-      // Re-read the authoritative drawn meals AND shopping list from the database
-      // before touching anything.
-      //
-      // Drawn meals: the caller (e.g. drawMeals) writes the new draws to the
-      // database and the listener only updates local state after a round-trip, so
-      // this device's drawnMeals can be stale at this instant. Reading them back
-      // here means a meal drawn moments ago is reflected in the shopping list now,
-      // not just on the next regeneration.
-      //
-      // Shopping list: regenerating rewrites the meal-sourced items, and we must
-      // base that on what's actually stored — not on possibly-stale memory — so we
-      // never wipe items added on another device or by someone else sharing this
-      // hat. If we can't confirm either, we fall back / abort rather than risk
-      // generating from stale data or overwriting good data.
-      let drawnMealsToUse = context.state.drawnMealsWithHistory || context.state.drawnMeals;
-      if (context.state.databaseTopKey) {
-        try {
-          const drawnSnapshot = await get(ref(db, `${context.state.databaseTopKey}/drawnMeals`));
-          const drawnData = drawnSnapshot.val();
-          if (drawnData && typeof drawnData === 'object') {
-            drawnMealsToUse = Object.keys(drawnData).map(key => drawnData[key]);
-          }
-        } catch (error) {
-          console.error('Could not refresh drawn meals before regenerating; using local state:', error);
-        }
-
-        try {
-          const snapshot = await get(ref(db, `${context.state.databaseTopKey}/shopping-list`));
-          context.commit('setShoppingList', snapshot.val() || {});
-        } catch (error) {
-          console.error('Could not refresh shopping list before regenerating; aborting to avoid data loss:', error);
-          return;
-        }
-      }
-
-      if (!drawnMealsToUse) {
-        console.log('No drawn meals data available');
-        return;
-      }
-
-      // Everything else the plan reads, straight from the database for the
-      // same reason as the two reads above: the fridge's timers may not have
-      // arrived in this tab yet, and a plan made against an empty fridge would
-      // call every regular "not seen in the house".
-      const hat = context.state.databaseTopKey;
-      let usageLog = {};
-      let timers = context.state.fridge?.timers || {};
-      if (hat) {
-        try {
-          usageLog = (await get(ref(db, `${hat}/usage-log`))).val() || {};
-          const fridgeKey = (await get(ref(db, `${hat}/fridgeKey`))).val();
-          if (fridgeKey) timers = (await get(ref(db, `fridge/${fridgeKey}/timers`))).val() || {};
-        } catch (error) {
-          console.error('Could not read the usage log or fridge; planning without them:', error);
-        }
-      }
-
-      const getMeal = (id) => context.getters.getMeal(id);
-      const mealUseById = mealUsage(drawnMealsToUse, getMeal, context.state.groceryCatalog || {});
-      const { updates, rows } = planShoppingList({
-        stored: context.state.shoppingList || {},
-        drawnMeals: drawnMealsToUse,
-        getMeal,
-        catalog: context.state.groceryCatalog || {},
-        usageLog,
-        onHandUntil: onHandUntilFrom(timers),
-        // The past is what a rate is measured over; see usage.js mealUsage.
-        mealUseById,
-        now: new Date()
-      });
-
-      context.commit('setShoppingList', rows);
-      context.commit('setPlanEvidence', { usageLog, mealUseById });
-      context.commit('setShoppingListPlannedAt', Date.now());
-
-      // Surgical, and only what changed — opening the list twice writes
-      // nothing the second time. See shoppingPlan.js.
-      if (Object.keys(updates).length) {
-        await context.dispatch('mergeDBValue', { path: 'shopping-list', value: updates });
-      }
-      console.log('Shopping list worked out:', Object.keys(updates).length, 'changes,', Object.keys(rows).length, 'rows');
     },
 
     async login (context) {
@@ -1087,18 +799,6 @@ export default createStore({
         subscribeDrawnMeals();
       }
 
-      // The cooking course (mealhat.com/cook/) writes lesson nights straight
-      // into drawnMeals, but it can't run this store's shopping-list rebuild.
-      // It raises this flag instead, and whichever Meal Hat is open (or opens
-      // next) does the rebuild — so a lesson night's ingredients reach the list
-      // the same way a drawn meal's do.
-      if (context.state.watchingShoppingListStale !== context.state.databaseTopKey) {
-        context.commit('setWatchingShoppingListStale', context.state.databaseTopKey);
-        listenToHat(ref(db, `${context.state.databaseTopKey}/schema/shoppingListStale`), (snapshot) => {
-          if (snapshot.val()) context.dispatch('rebuildStaleShoppingList');
-        });
-      }
-
       // If there's no mealHatsList in the state, fetch it from the database.
       if (!context.state.mealHatsList && context.getters.primaryDatabaseTopKey) {
         listenToHat(ref(db, `${context.getters.primaryDatabaseTopKey}/meal-hats-list`), (snapshot) => {
@@ -1262,30 +962,6 @@ export default createStore({
       context.commit('setMirrorFeedKey', key);
 
       return key;
-    },
-
-    // See the shoppingListStale listener in initializeDB. Claims the flag in a
-    // transaction first, so two open devices don't both rebuild at once and
-    // double the list; waits (briefly) for the meals and catalog the rebuild
-    // reads from.
-    async rebuildStaleShoppingList (context) {
-      const hat = context.state.databaseTopKey;
-      if (!hat) return;
-      for (let waited = 0; waited < 15000; waited += 250) {
-        if (context.state.meals && Object.keys(context.state.groceryCatalog || {}).length) break;
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-      let claimed = false;
-      try {
-        await runTransaction(ref(db, `${hat}/schema/shoppingListStale`), (value) => {
-          claimed = Boolean(value);
-          return null;
-        });
-      } catch (error) {
-        console.error('Could not claim the shopping-list rebuild:', error);
-        return;
-      }
-      if (claimed) await context.dispatch('generateShoppingListFromMeals');
     },
 
     async migrateDrawnMealDates (context) {

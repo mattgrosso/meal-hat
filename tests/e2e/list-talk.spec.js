@@ -1,4 +1,8 @@
 const { test, expect } = require('@playwright/test');
+
+// One at a time: every test here writes the same household in the emulator,
+// so two running together read each other's fixtures.
+test.describe.configure({ mode: 'serial' });
 const { setupAuthAndDisableTutorial, navigateDirectly } = require('./test-utils.js');
 
 // Talking about the shopping list (src/store/listTalk.js, 2026-12-17). Matt:
@@ -33,6 +37,8 @@ test('telling it "we get eggs delivered" takes them off and teaches the list', a
     mine: { id: 'mine', groceryId: 'ketchup', quantity: 1, units: 'Bottle', aisle: 4, source: 'manual', purchased: false }
   });
   await put(request, `${HAT}/list-lessons`, null);
+  // No shop plan waiting from another test: landing one would clear the app's own rows.
+  await put(request, `${HAT}/shopPlan`, null);
   await put(request, `${HAT}/fridgeKey`, JSON.stringify(FRIDGE));
 
   const asked = [];

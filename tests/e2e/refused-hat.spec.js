@@ -37,8 +37,8 @@ test('a hat this account is not in sends it home with an explanation', async ({ 
   await expect(notice).toBeVisible({ timeout: 15000 });
   await expect(notice).toContainText(OTHER_HAT);
   await expect(notice).toContainText('test@example.com');
-  await expect(notice).toContainText('share link');
-  await expect(notice).toContainText("You're on your own hat now");
+  await expect(notice).toContainText('invite link');
+  await expect(notice).toContainText("You're in your own household now");
 
   // Moved to their own hat, and it will be the one opened next time too.
   await expect.poll(() => page.evaluate(() => window.localStorage.getItem('mealHatDatabaseTopKey')))

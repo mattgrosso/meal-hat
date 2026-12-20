@@ -742,7 +742,6 @@ const cardLine = (c) => {
   const bits = [];
   if (Number(c.quantity) > 0 && Number(c.quantity) !== 1) bits.push(`count ${c.quantity}`);
   if (c.pantry) bits.push('pantry');
-  else if (Number.isFinite(c.daysLeft)) bits.push(c.daysLeft < 0 ? `${-c.daysLeft} days past its date` : `${c.daysLeft} days left`);
   if (Number.isFinite(c.addedDaysAgo)) bits.push(c.addedDaysAgo === 0 ? 'added today' : `on file ${c.addedDaysAgo} days`);
   if (c.regular) bits.push('a regular, always kept');
   return `[${c.id}] ${c.title}${bits.length ? ` (${bits.join('; ')})` : ''}`;
@@ -779,7 +778,6 @@ THE CARDS THEY DID NOT MENTION. This is the judgement that matters most, and the
 
 - If they named several things from a place and skipped this card, and it is a food they would have named if they had seen it, it is "gone". A walk through the pasta that names lasagna and orzo and not the ziti means the ziti is gone.
 - If they named nothing from where it lives, they did not look there. "untouched".
-- Fresh food well past its date that nobody mentioned is "gone".
 - A regular, a food they have skipped before and still had, a spice, a staple like flour or sugar or oil: "untouched" unless they said otherwise.
 - If two cards are plainly the same food ("Larabars" and "Lara Bars"), keep the one with the better name and make the other "duplicate".
 - When it is a real toss-up, choose "untouched". Wrongly keeping a card costs one tap to remove; wrongly removing one puts food they own on their shopping list.

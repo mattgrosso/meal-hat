@@ -175,9 +175,6 @@ export default {
         // Tops up the food's existing card when there is one.
         await this.$store.dispatch('fridge/addOrTopUpTimer', { ...timer, source: 'scan' });
       }
-      // What was bought and how many, so the house's usage rates can be
-      // measured across a shop instead of stopping at it (store/usage.js).
-      await this.$store.dispatch('recordReceiptUsage', { purchases });
       for (const template of templates) {
         await this.$store.dispatch('fridge/saveTemplate', { ...template, source: 'scan' });
       }

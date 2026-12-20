@@ -234,26 +234,6 @@
           </ul>
         </template>
 
-        <!-- Matt, 2026-09-28: "things that I definitely listed... still ended
-             up on the shopping list". So the report says, food by food, what
-             the list made of what he said. Live: it re-reads the fridge, so it
-             settles as the writes above echo back. -->
-        <template v-if="shoppingCheck.off.length || shoppingCheck.stillOn.length">
-          <h3 class="pile-head">Your shopping list</h3>
-          <ul class="seen-list">
-            <li v-for="row in shoppingCheck.stillOn" :key="'on' + row.id" class="seen-row">
-              <span class="seen-tick gone">!</span>
-              <span class="seen-title">{{ row.name }}</span>
-              <span class="seen-left">still on — {{ row.why }}</span>
-            </li>
-            <li v-for="row in shoppingCheck.off" :key="'off' + row.id" class="seen-row">
-              <span class="seen-tick">✓</span>
-              <span class="seen-title">{{ row.name }}</span>
-              <span class="seen-left">off — you have it</span>
-            </li>
-          </ul>
-        </template>
-
         <!-- His own words, exactly as sent. The check on everything above. -->
         <template v-if="savedTranscript">
           <button class="said-toggle" @click="showSaid = !showSaid">
@@ -296,7 +276,6 @@ import { saveDraft, readDraft, clearDraft } from '@/utils/fridge/talkDraft'
 import { rememberJob, readPendingJob, clearPendingJob } from '@/utils/fridge/pendingJob'
 import { requestNotifyPermission, notifyDone } from '@/utils/fridge/notify'
 import { knownFoodNames } from '@/store/fridge/vocabulary'
-import { partitionStaples } from '@/store/staples'
 import { normalizeFoodName } from '@/store/fridge/scanReview'
 
 export default {
@@ -385,16 +364,7 @@ export default {
       const parts = []
       if (added) parts.push(`${added} added`)
       if (removed) parts.push(`${removed} removed`)
-      // "Your shopping list knows about it" used to close every report, even
-      // one whose own list below said cheddar and mozzarella were still on it
-      // (2026-10-07). Point at the exceptions instead of vouching for them.
-      const stillOn = this.shoppingCheck.stillOn.length
-      const listNote = stillOn
-        ? ` ${stillOn === 1 ? '1 thing you mentioned is' : `${stillOn} things you mentioned are`} still on the shopping list: see the end of this page.`
-        : ''
-      const done = parts.length
-        ? `${parts.join(', ')}.${listNote}`
-        : `Nothing changed.${listNote}`
+      const done = parts.length ? `${parts.join(', ')}.` : 'Nothing changed.'
       // Say it out loud. A partial apply that reports itself as a clean one
       // sends him to the shop trusting a list that is wrong.
       return failed
@@ -420,40 +390,6 @@ export default {
       return new Date(this.runAt).toLocaleString(undefined, {
         weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
       })
-    },
-
-    // Every shopping-list row for a food he just mentioned, and what the list
-    // made of it — the same partition the shopping list itself renders, so
-    // this cannot disagree with it. A row still on the list says why: the
-    // house holds some but not enough, or nothing matched it at all.
-    shoppingCheck () {
-      const empty = { off: [], stillOn: [] }
-      if (this.stage !== 'done' || !this.report.spoken.length) return empty
-      const catalog = this.$store.state.groceryCatalog || {}
-      const rows = this.$store.getters.unpurchasedShoppingItems || []
-      if (!rows.length) return empty
-
-      const spoken = new Set(this.report.spoken)
-      const nameOf = (row) => catalog[row.groceryId]?.name || ''
-      const mentioned = (row) => spoken.has(normalizeFoodName(nameOf(row)))
-      const { list, cupboard } = partitionStaples(
-        rows, catalog, new Date(),
-        this.$store.getters['fridge/onHandUntil'],
-        this.$store.state.fridge.timers
-      )
-
-      return {
-        off: cupboard.filter(mentioned).map((row) => ({ id: row.id, name: nameOf(row) })),
-        stillOn: list.filter(mentioned).map((row) => ({
-          id: row.id,
-          name: nameOf(row),
-          why: row.runningLow
-            ? 'running low'
-            : row.partlyOnHand
-              ? `you have ${row.partlyOnHand}, need ${row.partlyShort ?? 'more'} more`
-              : 'nothing in the house matched it'
-        }))
-      }
     },
 
     // Both vocabularies, not just the fridge's — see vocabulary.js. A signed-in
@@ -653,9 +589,6 @@ export default {
         payload: talkPayload(review, now)
       })
 
-      // Only a signed-in phone has a hat to log into; the store action checks.
-      await this.$store.dispatch('recordTalkUsage', { counts: review.counts })
-
       this.applied = applied
       // A card folded into its twin went too, and can be put back the same way.
       const merged = review.confirmed.filter((row) => row.mergedAway && row.into)
@@ -696,8 +629,6 @@ export default {
         if (this.runId) {
           this.$store.dispatch('updateTalkRun', { id: this.runId, patch: { [`kept/${row.id}`]: true } })
         }
-        // Only a signed-in phone has a usage log; the store action checks.
-        await this.$store.dispatch('forgetTalkReading', { name: row.title })
       } catch (error) {
         console.error(`Failed to put ${row.title} back:`, error)
         this.restoreFailed = { ...this.restoreFailed, [row.id]: true }
@@ -819,7 +750,6 @@ export default {
         const byId = new Map(this.timers.map((timer) => [timer.id, timer]))
         const removed = fixed.notHeard.map((row) => ({ ...row, record: restoredTimer(byId.get(row.id)) }))
         const applied = await this.$store.dispatch('fridge/applyTalk', { payload: talkPayload(fixed, now) })
-        await this.$store.dispatch('recordTalkUsage', { counts: correctionCounts(review) })
 
         const confirmed = fixed.confirmed.filter((row) => !row.mergedAway)
         const confirmedIds = new Set(confirmed.map((row) => row.id))

@@ -1,4 +1,8 @@
 const { test, expect } = require('@playwright/test');
+
+// One at a time: every test here writes the same household in the emulator,
+// so two running together read each other's fixtures.
+test.describe.configure({ mode: 'serial' });
 const { setupAuthAndDisableTutorial, navigateDirectly } = require('./test-utils.js');
 
 // The revamp's home screen (Matt, 2026-12-16: "As soon as I do a fridge
