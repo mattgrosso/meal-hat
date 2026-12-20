@@ -35,14 +35,14 @@ const ACTION_VERBS = {
 // them is something you decided on purpose.
 const SOURCE_LABELS = {
   hand: 'by hand',
-  scan: 'from a photo',
-  fridge: 'from a fridge check',
-  edit: 'from the wall',
+  scan: 'from a receipt',
+  fridge: 'from a read-out',
+  edit: 'by hand',
   meal: 'from cooking',
   // A spoken walk around the kitchen. Worth its own label: a removal from a
   // talk-through is the only kind that happens because a food was NOT
   // mentioned, which is a different thing to have decided.
-  talk: 'from a talk-through'
+  talk: 'from a read-out'
 }
 
 // Firebase object -> array, NEWEST FIRST. Push keys already sort

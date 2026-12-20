@@ -47,12 +47,11 @@ const storeStub = {
     userEmail: 'matt@example.com',
     databaseTopKey: 'matt-example-com',
     meals: [{ id: 'm1' }, { id: 'm2' }],
-    drawnMeals: [{ id: 'd1' }],
-    drawnMealsWithHistory: [{ id: 'd1' }, { id: 'd0' }],
+    fridge: { timers: { t1: {}, t2: {}, t3: {} } },
     shoppingList: {
-      a: { id: 'a', source: 'meal', purchased: false },
+      a: { id: 'a', source: 'manual', menuStamp: 7, purchased: false },
       b: { id: 'b', source: 'manual', purchased: true },
-      c: { id: 'c', source: 'meal', purchased: false }
+      c: { id: 'c', source: 'manual', menuStamp: 7, tryFor: 'Curry', shop: 'creamery', purchased: false }
     },
     groceryCatalog: { g1: {}, g2: {} },
     mealHatsList: ['matt-example-com', 'family']
@@ -93,14 +92,15 @@ describe('submitBugReport', () => {
     expect(typeof written.appState).toBe('string');
     expect(JSON.parse(written.appState)).toMatchObject({
       route: '/shopping-list',
-      hat: 'matt-example-com',
-      isPrimaryHat: true,
-      mealCount: 2,
-      drawnUpcoming: 1,
-      drawnLoaded: 2,
+      household: 'matt-example-com',
+      ownHousehold: true,
+      cardsInHouse: 3,
+      dinnersWeLike: 2,
       shoppingTotal: 3,
-      shoppingFromMeals: 2,
-      shoppingManual: 1,
+      shoppingFromPlan: 2,
+      shoppingToTry: 1,
+      shoppingCreamery: 1,
+      shoppingByHand: 1,
       shoppingPurchased: 1
     });
   });

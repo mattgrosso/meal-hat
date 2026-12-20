@@ -9,7 +9,7 @@
 
 import { ref, push, set, update, remove, get, onValue, query, limitToLast } from 'firebase/database'
 import { db, ensureSession } from '@/firebase'
-import { sortTimers, spanInDays, formatDaySpan } from './timers'
+import { sortTimers, formatDaySpan } from './timers'
 import { foldObservation } from './shelfLife'
 import { sortHistory, HISTORY_LIMIT } from './history'
 import { timersPath, templatesPath, historyPath, templateKey } from './paths'
@@ -218,11 +218,10 @@ export default {
         await set(newTimerRef, timerData)
         commit('SET_ERROR', null)
 
-        const days = spanInDays(timerData.createdAt, timerData.expiryDate)
         dispatch('recordHistory', {
           action: 'added',
           title: timerData.title,
-          detail: days ? formatDaySpan(days) : '',
+          detail: '',
           source
         })
       } catch (error) {

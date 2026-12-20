@@ -75,9 +75,9 @@ describe('describeSource', () => {
   // The same removal means different things depending on where it came from.
   it('distinguishes a deliberate removal from a fridge check', () => {
     expect(describeSource({ source: 'hand' })).toBe('by hand')
-    expect(describeSource({ source: 'fridge' })).toBe('from a fridge check')
-    expect(describeSource({ source: 'scan' })).toBe('from a photo')
-    expect(describeSource({ source: 'edit' })).toBe('from the wall')
+    expect(describeSource({ source: 'fridge' })).toBe('from a read-out')
+    expect(describeSource({ source: 'scan' })).toBe('from a receipt')
+    expect(describeSource({ source: 'edit' })).toBe('by hand')
   })
 
   it('says nothing rather than guessing', () => {

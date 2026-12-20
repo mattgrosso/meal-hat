@@ -12,7 +12,7 @@ import { getDatabase, ref as dbRef, push, set, serverTimestamp } from 'firebase/
  * What was true when the report was filed.
  *
  * Chosen from what actually went wrong in this app rather than copied: the
- * hat you were in, how much was loaded, and the shape of the shopping list.
+ * household you were in, how much was loaded, and the shape of the shopping list.
  * Cinema Roll had to add fields later after a report it could not diagnose,
  * so this errs toward "would this have explained the bug?".
  */
@@ -24,27 +24,24 @@ function buildAppStateSummary (store, route) {
     route: route?.fullPath || window.location.hash,
     version: process.env.VUE_APP_VERSION || null,
 
-    // Which hat, and whether it is their own or one they joined — a bug that
-    // only happens in a shared hat is a very different bug.
-    hat: state.databaseTopKey,
-    isPrimaryHat: state.databaseTopKey === store.getters.primaryDatabaseTopKey,
-    hatCount: (state.mealHatsList || []).length,
+    // Which household, and whether it is their own or one they joined.
+    household: state.databaseTopKey,
+    ownHousehold: state.databaseTopKey === store.getters.primaryDatabaseTopKey,
 
-    mealCount: (state.meals || []).length,
+    // The house and what it likes: a menu complaint with 0 cards loaded is a
+    // read that failed, not a menu that was wrong.
+    cardsInHouse: Object.keys(state.fridge?.timers || {}).length,
+    dinnersWeLike: (state.meals || []).length,
 
-    // Both numbers matter. `loaded` is bounded by the 400-day window, so
-    // "upcoming is 0 but loaded is 247" means something very different from
-    // "both are 0", which would suggest the read itself failed.
-    drawnUpcoming: (state.drawnMeals || []).length,
-    drawnLoaded: (state.drawnMealsWithHistory || []).length,
-
-    // Split by source: regeneration rebuilds meal items and leaves manual ones
-    // alone, so the ratio is the first thing worth seeing on any shopping-list
-    // complaint.
+    // The list, by where each row came from: the plan, a dinner to try, the
+    // creamery, or his own hand.
     shoppingTotal: shopping.length,
-    shoppingFromMeals: shopping.filter((item) => item && item.source === 'meal').length,
-    shoppingManual: shopping.filter((item) => item && item.source !== 'meal').length,
+    shoppingFromPlan: shopping.filter((item) => item && item.menuStamp).length,
+    shoppingToTry: shopping.filter((item) => item && item.tryFor).length,
+    shoppingCreamery: shopping.filter((item) => item && item.shop === 'creamery').length,
+    shoppingByHand: shopping.filter((item) => item && !item.menuStamp).length,
     shoppingPurchased: shopping.filter((item) => item && item.purchased).length,
+    lessons: Object.keys(state.listLessons || {}).length,
 
     catalogSize: Object.keys(state.groceryCatalog || {}).length,
     online: navigator.onLine
