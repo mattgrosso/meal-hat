@@ -29,7 +29,7 @@ export default {
 /* Low in the stack on purpose: every sheet and dialog in the app opens OVER
    the bar (the fridge's add-food sheet has its Save button at the very
    bottom, and the bar once sat on top of it). */
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; background: #16304f; padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid #0f2238; }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; background: #16304f; padding-bottom: env(safe-area-inset-bottom, 0); border-top: 1px solid #0f2238; }
 .tabbar__tab { flex: 1 1 0; min-width: 0; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 2px; color: #a9bdd6; text-decoration: none; font-size: 0.72rem; font-weight: 700; -webkit-tap-highlight-color: transparent; }
 .tabbar__tab .bi { font-size: 1.25rem; line-height: 1; }
 .tabbar__tab.is-on { color: #fff; background: #274c77; }

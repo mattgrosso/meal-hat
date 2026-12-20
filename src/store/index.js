@@ -1423,7 +1423,7 @@ export default createStore({
     async joinHatWithCode (context, { hatName, code }) {
       const uid = auth.currentUser?.uid;
       if (!uid) throw new Error('Not signed in.');
-      if (!hatName) throw new Error('No hat name.');
+      if (!hatName) throw new Error('No household named.');
 
       await set(ref(db, `${hatName}/members/${uid}`), {
         joined: true,
@@ -1465,9 +1465,9 @@ export default createStore({
      * you can never remove yourself, the last member can never be removed.
      */
     async removeHatMember (context, { hatName, uid }) {
-      if (!hatName || !uid) throw new Error('Missing hat or member.');
+      if (!hatName || !uid) throw new Error('Missing household or member.');
       if (uid === auth.currentUser?.uid) {
-        throw new Error('You cannot remove yourself from a hat.');
+        throw new Error('You cannot remove yourself from the household.');
       }
 
       await set(ref(db, `${hatName}/members/${uid}`), null);

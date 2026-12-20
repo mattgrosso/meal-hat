@@ -382,6 +382,7 @@ body.kitchen-body .meal-hat {
 
   /* A sheet's close X and title stay below the iPhone's status area (EDGE-RULES.md E1). */
   .modal { padding-top: var(--safe-top); padding-bottom: var(--safe-bottom); }
+
   .toast.show {
     position: absolute;
     top: calc(var(--safe-top) + 16px);
@@ -390,7 +391,6 @@ body.kitchen-body .meal-hat {
     transform: translateX(-50%);
   }
 }
-
 
 .shepherd-element.shepherd-has-title {
   margin-top: 15px;

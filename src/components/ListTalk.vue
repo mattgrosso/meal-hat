@@ -125,10 +125,11 @@ export default {
 
 <style scoped>
 .talk-backdrop { position: fixed; inset: 0; z-index: 1250; background: rgba(16, 24, 32, 0.45); display: flex; align-items: flex-end; justify-content: center; }
+
 .talk {
   width: 100%; max-width: 560px; height: min(88dvh, 720px); display: flex; flex-direction: column;
   background: #fff; color: #1d2733; border-radius: 1.25rem 1.25rem 0 0;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0);
 }
 .talk__head { display: flex; align-items: center; justify-content: space-between; padding: 0.9rem 1rem 0.5rem; border-bottom: 1px solid #eef0f2; }
 .talk__title { margin: 0; font-size: 1.15rem; font-weight: 800; color: #274c77; }

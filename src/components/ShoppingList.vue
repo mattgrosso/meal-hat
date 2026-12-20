@@ -61,20 +61,6 @@
       </button>
       <ListTalk v-if="talking" @close="talking = false"/>
 
-      <!-- Regulars it noticed you keep buying (regularSuggestions.js). -->
-      <section v-if="regularSuggestions.length" class="shop-regulars">
-        <h2 class="rv-label">Maybe add these?</h2>
-        <ul class="rv-plain">
-          <li v-for="suggestion in regularSuggestions" :key="suggestion.groceryId">
-            <span>{{ suggestion.name }} <span class="rv-muted shop-why">{{ suggestionReason(suggestion) }}</span></span>
-            <span class="shop-regulars__answer">
-              <button type="button" class="rv-pill" :aria-label="`Yes, add ${suggestion.name}`" @click="answerSuggestion(suggestion, true)">Yes</button>
-              <button type="button" class="rv-pill rv-pill--quiet" :aria-label="`No, not ${suggestion.name}`" @click="answerSuggestion(suggestion, false)">No</button>
-            </span>
-          </li>
-        </ul>
-      </section>
-
       <!-- Something new: the menu's dinners to try, each with what it needs
            (store/menu.js buyListWrites, tryNext). Buy it, and the dinner turns
            up on the menu; "Not this one" takes it off and tells the menu. -->
@@ -84,6 +70,7 @@
         <p v-if="dish.line" class="shop-new__line">{{ dish.line }}</p>
         <ul class="shop-items">
           <li v-for="ingredient in dish.items" :key="ingredient.id" class="shop-item">
+            <button type="button" class="shop-item__photo" tabindex="-1" aria-hidden="true" @click="openGroceryEditor(ingredient)"><img v-if="rowPhoto(ingredient)" :key="rowPhoto(ingredient)" :src="rowPhoto(ingredient)" alt="" loading="lazy" @error="photoFailed(ingredient)"></button>
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
               <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}</span></span></span>
@@ -112,6 +99,7 @@
         <p class="shop-new__line">Arrives {{ dayLabel(creameryOrder.arrives) }}. Tick each one once it's in the order.</p>
         <ul class="shop-items">
           <li v-for="ingredient in creameryRows" :key="ingredient.id" class="shop-item">
+            <button type="button" class="shop-item__photo" tabindex="-1" aria-hidden="true" @click="openGroceryEditor(ingredient)"><img v-if="rowPhoto(ingredient)" :key="rowPhoto(ingredient)" :src="rowPhoto(ingredient)" alt="" loading="lazy" @error="photoFailed(ingredient)"></button>
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
               <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}</span></span></span>
@@ -130,6 +118,7 @@
         <h2 class="rv-label shop-group__label">{{ group.label }}</h2>
         <ul class="shop-items">
           <li v-for="ingredient in group.items" :key="ingredient.id" class="shop-item">
+            <button type="button" class="shop-item__photo" tabindex="-1" aria-hidden="true" @click="openGroceryEditor(ingredient)"><img v-if="rowPhoto(ingredient)" :key="rowPhoto(ingredient)" :src="rowPhoto(ingredient)" alt="" loading="lazy" @error="photoFailed(ingredient)"></button>
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
               <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}</span></span></span>
@@ -143,7 +132,7 @@
 
       <div v-if="!sortedShoppingList.length && !planning" class="rv-empty shop-empty">
         <i class="bi bi-cart-check" aria-hidden="true"/>
-        <p>Nothing to buy. The menu adds what it needs after each fridge check.</p>
+        <p>Nothing to buy. Tap Plan the shop when the dinners are running low.</p>
       </div>
 
       <!-- Food the house already holds enough of: kept, a tap from the list. -->
@@ -286,9 +275,8 @@ import { normalizeName } from '@/store/ingredients';
 import { todayISO } from '@/store/schedule';
 import { runningLowNote, packagesBought } from '@/store/usage';
 import { openRowForGrocery } from '@/store/purchases';
-import { suggestRegulars, suggestionReason, answerPatch } from '@/store/regularSuggestions';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
-import { sectionOf, spotOf, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
+import { sectionOf, spotOf, walkOrder, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
 import { inNewBox, jobIsLive } from '@/store/menu';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { get, ref } from 'firebase/database';
@@ -312,6 +300,8 @@ export default {
       brokenPhotos: {},
       // The creamery's photo of the row in the sheet, once looked up.
       creameryPhotoSrc: null,
+      // The creamery's photos for the rows on the list, by its item id.
+      creameryPhotos: {},
       // The "Talk about the list" sheet is open.
       talking: false,
       // Quick add functionality
@@ -406,6 +396,17 @@ export default {
         this.creameryPhotoSrc = null;
         if (!id) return;
         creameryPhoto(id).then((url) => { if (this.editCreameryId === id) this.creameryPhotoSrc = url; });
+      }
+    },
+    // Creamery rows get the creamery's own photo (one lookup per item).
+    creameryIdsOnList: {
+      immediate: true,
+      handler (ids) {
+        for (const id of ids) {
+          if (id in this.creameryPhotos) continue;
+          this.creameryPhotos[id] = null;
+          creameryPhoto(id).then((url) => { this.creameryPhotos[id] = url; });
+        }
       }
     },
     // The list or the fridge changed: what the reader judged is no longer
@@ -538,22 +539,6 @@ export default {
       return this.stapleSplit.cupboard;
     },
 
-    // Read-only: nothing is written until Yes or No. Hidden while the list is
-    // still being worked out, so it never offers something the plan is about
-    // to add anyway.
-    regularSuggestions () {
-      if (this.planning) return [];
-      const evidence = this.$store.state.planEvidence || {};
-      return suggestRegulars({
-        catalog: this.$store.state.groceryCatalog || {},
-        usageLog: evidence.usageLog,
-        shoppingList: this.$store.state.shoppingList || {},
-        onHandUntil: this.$store.getters['fridge/onHandUntil'],
-        mealUseById: evidence.mealUseById,
-        now: new Date()
-      });
-    },
-
     // The row being edited, as the database has it now.
     liveRow () {
       return this.editingRow ? (this.$store.state.shoppingList || {})[this.editingRow.id] || null : null;
@@ -575,6 +560,9 @@ export default {
     },
     creameryOrder () {
       return openOrder(this.sortedShoppingList.filter(isCreamery));
+    },
+    creameryIdsOnList () {
+      return [...new Set(this.sortedShoppingList.filter((row) => isCreamery(row) && row.creameryId).map((row) => String(row.creameryId)))];
     },
     creameryStore () {
       return CREAMERY_STORE;
@@ -605,14 +593,13 @@ export default {
     },
     // The list in the order you walk Harris Teeter (store/harrisTeeter.js):
     // produce, the numbered aisles, then the cold cases and frozen. Inside a
-    // section, by case number, side and bay, so you work along the shelf.
+    // section, by case number and then bay in the direction that aisle is
+    // walked, so you work along the shelf.
     aisleGroups () {
       const catalog = this.$store.state.groceryCatalog || {};
       const groups = new Map();
-      const along = (item) => {
-        const a = catalog[item.groceryId]?.ht?.aisle;
-        return a ? (Number(a.number) || 0) * 10000 + (a.side === 'R' ? 5000 : 0) + (Number(a.bay) || 0) : 1e9;
-      };
+      // Along each aisle the way it's walked (the snake: harrisTeeter.js walkOrder).
+      const along = (item) => walkOrder(catalog[item.groceryId]?.ht);
       for (const item of this.sortedShoppingList) {
         if (inNewBox(item) || isCreamery(item)) continue; // shown in their own boxes
         // A food the store doesn't know goes by the aisle typed in its sheet.
@@ -637,7 +624,6 @@ export default {
   },
   methods: {
     runningLowNote,
-    suggestionReason,
 
     // Plan the shop: a fresh menu, asked for here; its buy list goes on the
     // list when it lands (applyShopPlan), here or wherever it's seen first.
@@ -731,31 +717,6 @@ export default {
     },
     async turnDown (name) {
       await this.$store.dispatch('turnDownNew', name);
-    },
-
-    // Yes: a staple from now on (field-scoped, so nothing else on the entry
-    // is touched) and on this trip's list as his own row, which the plan
-    // leaves alone until it is ticked. No: quiet for about two months.
-    async answerSuggestion (suggestion, yes) {
-      const patch = answerPatch(suggestion, yes);
-      // Local first, so the row leaves the box at once.
-      const entry = (this.$store.state.groceryCatalog || {})[suggestion.groceryId];
-      if (entry) {
-        Object.entries(patch).forEach(([path, value]) => {
-          const field = path.split('/')[1];
-          if (value === null) delete entry[field];
-          else entry[field] = value;
-        });
-      }
-      try {
-        await this.$store.dispatch('mergeDBValue', { path: 'grocery-catalog', value: patch });
-      } catch (error) {
-        console.error('Could not save the answer:', error);
-      }
-      if (yes && entry) {
-        this.addToShoppingList({ ...entry, id: suggestion.groceryId, quantity: 1 });
-        this.$emit('showToast', { delay: 3000, message: `Added ${entry.name}. It will come back when you're due.` });
-      }
     },
 
     // Work the list out from scratch. Runs on every open, and from the
@@ -1006,6 +967,21 @@ export default {
     },
     // Why it is on the list, in a few words. A row the menu put there carries
     // "amount: why" (store/menu.js buyListWrites).
+    // The picture beside a row (Matt, in the store, 2026-12-20: "I'm looking
+    // at the pictures on pretty much every item. I think if we could get
+    // those to be on the main list, that would be awesome"): the store's own
+    // photo of the product, or the creamery's. None on file: an empty square,
+    // so every name still starts at the same place.
+    rowPhoto (item) {
+      if (isCreamery(item)) return (item.creameryId && this.creameryPhotos[String(item.creameryId)]) || null;
+      const ht = this.htOf(item);
+      const src = photoOf(ht, 'medium');
+      return src && !this.brokenPhotos[ht.id] ? src : null;
+    },
+    photoFailed (item) {
+      if (isCreamery(item)) this.creameryPhotos[String(item.creameryId)] = null;
+      else if (this.htOf(item)?.id) this.brokenPhotos[this.htOf(item).id] = true;
+    },
     htOf (item) {
       return (this.$store.state.groceryCatalog || {})[item.groceryId]?.ht || null;
     },
@@ -1398,15 +1374,13 @@ export default {
 .shop-new__yes { background: #274c77; border-color: #274c77; color: #fff; }
 .shop-status__count { color: #212529; }
 
-.shop-regulars .rv-plain li { align-items: center; }
-.shop-regulars__answer { display: flex; gap: 0.4rem; flex: 0 0 auto; }
-.shop-regulars__answer .rv-pill { min-height: 40px; padding: 0 0.8rem; }
-
 .shop-items { list-style: none; margin: 0; padding: 0; }
-.shop-item { display: flex; align-items: center; gap: 0.5rem; min-height: 56px; border-bottom: 1px solid #eef0f2; }
+.shop-item { display: flex; align-items: center; gap: 0.6rem; min-height: 64px; border-bottom: 1px solid #eef0f2; }
 .shop-item__tick { flex: 0 0 auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: flex-end; border: 0; background: transparent; }
 .shop-item__tick span { width: 26px; height: 26px; border: 2px solid #274c77; border-radius: 50%; }
 .shop-item__tick:active span { background: #274c77; }
+.shop-item__photo { flex: 0 0 auto; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 0.5rem; background: #f3f5f7; overflow: hidden; }
+.shop-item__photo img { display: block; width: 100%; height: 100%; object-fit: contain; background: #fff; }
 .shop-item__main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0.4rem 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; }
 .shop-item__name { font-weight: 700; overflow-wrap: anywhere; }
 .shop-store { color: #274c77; font-size: 0.85rem; font-weight: 600; }

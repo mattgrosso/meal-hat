@@ -100,8 +100,12 @@ describe('prep ahead', () => {
     expect(prepOf(go({ now: at(8, 45) }))).toEqual([]);
     const [notice] = prepOf(go({ now: at(9, 5) }));
     expect(notice).toEqual({
-      kind: 'prep', to: ['carrie'], title: '10 minutes of prep, any time before 2 pm',
-      body: 'Put the tofu in the marinade, and Teriyaki Tofu is a 20 minute dinner tonight.', path: '/dinner/d1', badge: 1,
+      kind: 'prep',
+      to: ['carrie'],
+      title: '10 minutes of prep, any time before 2 pm',
+      body: 'Put the tofu in the marinade, and Teriyaki Tofu is a 20 minute dinner tonight.',
+      path: '/dinner/d1',
+      badge: 1,
       data: { category: 'house.snooze.calendar', snoozeMinutes: 30, calendar: { title: 'Prep for Teriyaki Tofu', notes: 'Put the tofu in the marinade. Done by 2 pm, and Teriyaki Tofu is a 20 minute dinner.', start: '2026-12-16T17:50:00Z', minutes: 10 } }
     });
   });

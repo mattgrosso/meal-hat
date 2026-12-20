@@ -60,15 +60,8 @@
 <script>
 import { foodKey } from '@/store/fridge/foodName'
 import { handAddNames, handAddPlan, handAddTimer } from '@/store/fridge/handAdd'
-import { formatDaySpan } from '@/store/fridge/timers'
 
 const MAX_SUGGESTIONS = 6
-
-const BASIS_WORDS = {
-  yours: 'what yours usually lasts',
-  catalog: 'its usual shelf life',
-  guess: 'best guess'
-}
 
 const count = (n) => String(Math.round(n * 100) / 100)
 
@@ -114,10 +107,7 @@ export default {
       if (plan.existing) {
         return `Adds ${count(plan.quantity)} to ${plan.existing.title} (now ${count(plan.existing.quantity + plan.quantity)}).`
       }
-      const how = plan.shelfStable
-        ? 'pantry, no countdown'
-        : `good for about ${formatDaySpan(plan.days)} (${BASIS_WORDS[plan.basis]})`
-      return `New: ${plan.title}${plan.quantity !== 1 ? ` × ${count(plan.quantity)}` : ''}, ${how}.`
+      return `New: ${plan.title}${plan.quantity !== 1 ? ` × ${count(plan.quantity)}` : ''}.`
     }
   },
   methods: {

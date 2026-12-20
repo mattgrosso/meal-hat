@@ -52,14 +52,16 @@ test('the list is in Harris Teeter order, with where, price and sales; a new foo
   await expect(page.locator('.shop-item__name', { hasText: 'Eggs' })).toBeVisible({ timeout: 20000 });
 
   // The new food was looked up, and lands in aisle 1 with the coconut milk.
+  // Aisle 1 is walked from its far end back (the snake), so bay 12 comes
+  // before bay 3 and the store's left is on his right.
   await expect.poll(async () => (await read(request, `${HAT}/grocery-catalog/goch/ht/name`)), { timeout: 15000 }).toBe('bibigo Gochujang Sauce');
   expect(asked[0].match).toEqual(['Gochujang']);
-  await expect(page.locator('.shop-group', { hasText: 'Aisle 1' }).locator('.shop-item__name')).toHaveText(['Gochujang', 'Coconut milk']);
+  await expect(page.locator('.shop-group', { hasText: 'Aisle 1' }).locator('.shop-item__name')).toHaveText(['Coconut milk', 'Gochujang']);
 
   // The store's walk: produce, aisles, then dairy.
   await expect(page.locator('.shop-group__label')).toHaveText(['Produce', 'Aisle 1', 'Aisle 5', 'Dairy']);
   const coconut = page.locator('.shop-item', { hasText: 'Coconut milk' });
-  await expect(coconut.locator('.shop-meta')).toContainText('Left side, bay 12');
+  await expect(coconut.locator('.shop-meta')).toContainText('Right side, bay 12');
   await expect(page.locator('.shop-meta__part--price')).toHaveCount(0);
   await expect(page.locator('.shop-sale')).toHaveCount(0);
   await expect(page.locator('.shop-item', { hasText: 'Cheezits' }).locator('.shop-out')).toHaveText('Out of stock there right now');
@@ -217,6 +219,12 @@ test('a food’s sheet shows a photo of it', async ({ page, request }) => {
   await page.route('**cdn.southmountaincreamery.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: pixel }));
 
   await navigateDirectly(page, '/shopping-list');
+  // On the list itself, every row carries its photo (2026-12-20), and the
+  // ticks still sit on the right edge with nothing spilling.
+  await expect(page.locator('.shop-item', { hasText: 'Fennel' }).locator('.shop-item__photo img')).toHaveAttribute('src', 'https://www.kroger.com/product/images/medium/front/0000000004515', { timeout: 10000 });
+  await expect(page.locator('.shop-creamery .shop-item__photo img')).toHaveAttribute('src', /chickenthigh_Desktop/, { timeout: 10000 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'the page must not scroll sideways').toBe(false);
+  await page.screenshot({ path: 'test-results/ht-row-photos.png' });
   await page.locator('.shop-item__main', { hasText: 'Fennel' }).click();
   await expect(page.locator('.shop-ht__photo')).toHaveAttribute('src', 'https://www.kroger.com/product/images/large/front/0000000004515', { timeout: 10000 });
   await page.keyboard.press('Escape');

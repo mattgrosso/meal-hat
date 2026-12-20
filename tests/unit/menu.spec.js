@@ -35,7 +35,10 @@ describe('what is in the house', () => {
 describe('what Claude is sent', () => {
   const meals = { a: { id: 'a', name: 'Pesto Pasta', lastDrawn: '2026-12-07', ingredients: [{ groceryItemId: 'r', quantity: 1 }, { groceryItemId: 'p', quantity: 1 }] } };
   const { pantry } = menuRequest({
-    timers, catalog, meals, recipes: { a: { minutes: 20 } },
+    timers,
+    catalog,
+    meals,
+    recipes: { a: { minutes: 20 } },
     log: { x: { mealId: 'a', name: 'Pesto Pasta', date: '2026-12-10', tookMinutes: 24 }, old: { name: 'Old', date: '2026-10-01' } },
     tried: { t1: { name: 'Baked cavatappi', verdict: 'again' }, t2: { name: 'Fritters', verdict: 'no' } },
     passes: { p1: { name: 'Lasagna', date: '2026-12-14' }, p2: { name: 'Lasagna', date: '2026-12-15' }, p3: { name: 'Tacos', date: '2026-12-15' } },
@@ -88,13 +91,16 @@ describe('what Claude is sent', () => {
 });
 
 describe('the menu against the house as it stands', () => {
-  const menu = { madeFor: 5, dinners: [
-    dinner('Pesto Pasta', [{ cardId: 'pasta', amount: '1 lb', packages: 1 }, { cardId: 'pesto', amount: 'half the jar', packages: 0.5 }]),
-    dinner('Pizza', [{ cardId: 'mozz', amount: '3 cups', packages: 0.75 }]),
-    dinner('Caprese pasta', [{ cardId: 'pasta', amount: '1 lb', packages: 1 }, { cardId: 'mozz', amount: '2 cups', packages: 0.5 }]),
-    dinner('Hot Dogs', [{ cardId: 'dogs', amount: '1 pack', packages: 1 }]),
-    dinner('Lasagna', [{ cardId: 'gone', amount: '15 oz', packages: 1 }])
-  ] };
+  const menu = {
+    madeFor: 5,
+    dinners: [
+      dinner('Pesto Pasta', [{ cardId: 'pasta', amount: '1 lb', packages: 1 }, { cardId: 'pesto', amount: 'half the jar', packages: 0.5 }]),
+      dinner('Pizza', [{ cardId: 'mozz', amount: '3 cups', packages: 0.75 }]),
+      dinner('Caprese pasta', [{ cardId: 'pasta', amount: '1 lb', packages: 1 }, { cardId: 'mozz', amount: '2 cups', packages: 0.5 }]),
+      dinner('Hot Dogs', [{ cardId: 'dogs', amount: '1 pack', packages: 1 }]),
+      dinner('Lasagna', [{ cardId: 'gone', amount: '15 oz', packages: 1 }])
+    ]
+  };
   it('says which dinners can be made tonight, and how many together', () => {
     const now = menuNow(menu, timers, NOW);
     expect(now.dinners.map((d) => [d.name, d.canMake])).toEqual([['Pesto Pasta', true], ['Pizza', true], ['Caprese pasta', true], ['Hot Dogs', true], ['Lasagna', false]]);
@@ -139,13 +145,16 @@ describe('what comes back is checked, not trusted', () => {
     expect(menu.buy).toEqual([{ name: 'Milk', amount: '1 gal', why: 'out of it', shop: 'store' }]);
   });
   it('drops a dinner that names a card that is not there, wants too much, or repeats', () => {
-    const { menu, dropped } = checkMenu({ dinners: [
-      { ...good, name: 'Ghost', uses: [{ cardId: 'zz', amount: '1', packages: 1 }] },
-      { ...good, name: 'Greedy', uses: [{ cardId: 'a', amount: '3 lb', packages: 3 }] },
-      { ...good, name: 'Empty', uses: [] },
-      good,
-      { ...good }
-    ], buy: [] }, inventory);
+    const { menu, dropped } = checkMenu({
+      dinners: [
+        { ...good, name: 'Ghost', uses: [{ cardId: 'zz', amount: '1', packages: 1 }] },
+        { ...good, name: 'Greedy', uses: [{ cardId: 'a', amount: '3 lb', packages: 3 }] },
+        { ...good, name: 'Empty', uses: [] },
+        good,
+        { ...good }
+      ],
+      buy: []
+    }, inventory);
     expect(menu.dinners.map((d) => d.name)).toEqual(['Pesto Pasta']);
     expect(dropped).toHaveLength(4);
   });
@@ -167,7 +176,7 @@ describe('the shopping list follows the menu', () => {
   it('puts each food on the list once, adds a new food to the catalog, and clears the last menu\'s unbought rows', () => {
     n = 0;
     const shoppingList = {
-      mine: { id: 'mine', groceryId: 'a', source: 'manual', purchased: false },             // his own row for avocados: left, and not doubled
+      mine: { id: 'mine', groceryId: 'a', source: 'manual', purchased: false }, // his own row for avocados: left, and not doubled
       old: { id: 'old', groceryId: 'x', source: 'manual', purchased: false, menuStamp: 100 }, // last menu's, unbought: goes
       bought: { id: 'bought', groceryId: 'y', source: 'manual', purchased: true, menuStamp: 100 } // last menu's, bought: stays
     };
@@ -199,11 +208,13 @@ describe('the Magic Mirror', () => {
     const later = new Date(Date.now() + 30 * 86400000).toISOString();
     const timers = { a: { title: 'A', expiryDate: later }, b: { title: 'B', expiryDate: later } };
     const step = { title: 's', text: 't' };
-    const menu = { dinners: [
-      { id: 'd1', name: 'Pizza', minutes: 70, uses: [{ cardId: 'a', packages: 0.2 }], steps: [step] },
-      { id: 'd2', name: 'Hot Dogs', minutes: 15, uses: [{ cardId: 'b', packages: 0.5 }], steps: [step] },
-      { id: 'd3', name: 'Lasagna', minutes: 75, uses: [{ cardId: 'gone', packages: 1 }], steps: [step] }
-    ] };
+    const menu = {
+      dinners: [
+        { id: 'd1', name: 'Pizza', minutes: 70, uses: [{ cardId: 'a', packages: 0.2 }], steps: [step] },
+        { id: 'd2', name: 'Hot Dogs', minutes: 15, uses: [{ cardId: 'b', packages: 0.5 }], steps: [step] },
+        { id: 'd3', name: 'Lasagna', minutes: 75, uses: [{ cardId: 'gone', packages: 1 }], steps: [step] }
+      ]
+    };
     const feed = mirrorMenuFeed(menu, timers);
     expect(feed).toEqual({ upcoming: [], tonight: { count: 2, dinners: [{ id: 'd2', name: 'Hot Dogs', minutes: 15 }, { id: 'd1', name: 'Pizza', minutes: 70 }] } });
     expect(sameMirrorFeed({ ...feed, updatedAt: 5 }, feed)).toBe(true);

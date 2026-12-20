@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { shopsFor, foodNamed, talkRequest, applyTalk, lessonLines, SKIP_DAYS } from '@/store/listTalk.js';
 import { regularDue } from '@/store/shoppingPlan.js';
 import { buyListWrites } from '@/store/menu.js';
-import { suggestRegulars } from '@/store/regularSuggestions.js';
 
 const now = new Date('2026-12-17T15:00:00');
 const catalog = {
@@ -108,12 +107,6 @@ describe('talking about the list', () => {
     expect(foodNamed(catalog, 'oat milk')).toBeNull();
     expect(foodNamed({ f: { id: 'f', name: 'Crumbled feta' } }, 'feta').id).toBe('f');
     expect(foodNamed({ a: { id: 'a', name: 'Chocolate Milk' }, b: { id: 'b', name: 'Oat Milk' } }, 'milk')).toBeNull();
-  });
-
-  it('"Maybe add these?" leaves out a food he said never to buy', () => {
-    const cat = { yog: { id: 'yog', name: 'Yogurt', notShopped: true } };
-    const usageLog = { yog: { '2026-11-01': { bought: 'manual' }, '2026-11-15': { bought: 'manual' }, '2026-12-01': { bought: 'manual' } } };
-    expect(suggestRegulars({ catalog: cat, usageLog, shoppingList: {}, timers: {}, now })).toEqual([]);
   });
 });
 

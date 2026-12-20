@@ -79,86 +79,65 @@
         <!-- The reader's own account of how it read the walk (2026-11-30). -->
         <p v-if="report.understanding" class="understanding">{{ report.understanding }}</p>
 
-        <p v-if="canCorrect" class="pile-note">
-          Tap <strong>Not right</strong> on anything it got wrong, or tell it
-          what it missed at the bottom. It learns from both.
-        </p>
-
-        <template v-if="report.added.length">
-          <h3 class="pile-head">Added ({{ report.added.length }})</h3>
-          <ul class="seen-list">
-            <li v-for="(row, i) in report.added" :key="'a' + i" class="seen-row">
-              <span class="seen-tick" :class="{ gone: flagged[rowKey('added', row)] }">+</span>
-              <span class="seen-title">
-                {{ row.name }}<span v-if="row.quantity && row.quantity !== 1"> ×{{ row.quantity }}</span>
-                <span v-if="row.why" class="seen-why">{{ row.why }}</span>
-                <span v-if="row.heard || canCorrect" class="seen-heard">
-                  <template v-if="row.heard">“{{ row.heard }}”</template>
-                  <template v-if="row.readAs"> — heard as {{ row.readAs }}</template>
-                  <template v-if="canCorrect">
-                    <span v-if="flagged[rowKey('added', row)]" class="flag-done">noted, taken off</span>
-                    <button v-else-if="flagging !== rowKey('added', row)" class="flag-btn" @click="startFlag('added', row)">Not right</button>
-                  </template>
-                </span>
-                <span v-if="flagging === rowKey('added', row)" class="flag-form">
-                  <span class="flag-help">It comes off the fridge. What was it really? Leave it blank if it was nothing.</span>
-                  <input v-model="flagText" class="flag-input" type="text" placeholder="e.g. pepper jack, one block" @keyup.enter="saveFlag('added', row)">
-                  <span class="flag-actions">
-                    <button class="keep-btn" :disabled="flagSaving" @click="saveFlag('added', row)">{{ flagSaving ? 'Saving…' : 'Save' }}</button>
-                    <button class="link-btn" @click="flagging = ''">Cancel</button>
-                  </span>
-                </span>
-              </span>
-              <span class="seen-left">{{ row.shelfStable ? 'pantry' : formatDays(row.days) }}</span>
+        <!-- What needs him comes FIRST (Matt, 2026-12-20: "if I need to be
+             prompted for something at the end, that needs to be at the top ...
+             I should need to work through all the things that it is not sure
+             about before I get to the list ... a big list of stuff at the top
+             that I can't act on, and I had to scroll all the way to the bottom
+             and actually interact with it"). So: what it couldn't place, what
+             it may have missed, what it left alone, what it took off. Then
+             the record of what it heard, which asks nothing of him. -->
+        <template v-if="report.unclear.length">
+          <h3 class="pile-head">Couldn't place these</h3>
+          <ul class="unclear-list">
+            <li v-for="(row, index) in report.unclear" :key="'u' + index">
+              “{{ row.heard }}” — {{ row.why }}
             </li>
           </ul>
         </template>
 
-        <template v-if="report.confirmed.length">
-          <h3 class="pile-head">Already had ({{ report.confirmed.length }})</h3>
+        <!-- The other half of a correction: what it never heard at all. Read
+             straight away and ADDED (never removes anything unless he says
+             they're out of it), and kept as a lesson. -->
+        <div v-if="canCorrect" class="missed-box">
+          <h3 class="pile-head">Did it miss something?</h3>
+          <textarea
+            v-model="missedText"
+            class="talk-box missed-input"
+            rows="3"
+            placeholder="e.g. you missed the hummus, and there are two bags of hot dog buns"
+            :disabled="correcting"
+          ></textarea>
+          <button class="talk-btn" :disabled="correcting || !missedText.trim()" @click="saveMissed">
+            {{ correcting ? 'Reading that…' : 'Add what it missed' }}
+          </button>
+        </div>
+        <p v-if="correctionMessage" class="pile-note correction-note">{{ correctionMessage }}</p>
+        <p v-if="flagError" class="talk-error">{{ flagError }}</p>
+
+        <!-- Cards nobody mentioned that the reader had no reason to remove.
+             They stay; "Gone" takes one off. (2026-11-30: the old rule removed
+             all of these, and Matt put 25 of 52 back by hand.) -->
+        <template v-if="report.untouched && report.untouched.length">
+          <h3 class="pile-head">Left alone ({{ report.untouched.length }})</h3>
+          <p class="pile-note">
+            You didn't mention these and nothing you said settles it, so they
+            stay as they were. Tap Gone on any that aren't there.
+          </p>
           <ul class="seen-list">
-            <li v-for="row in report.confirmed" :key="row.id" class="seen-row">
-              <span class="seen-tick">✓</span>
+            <li v-for="row in report.untouched" :key="'t' + row.id" class="seen-row removed-row">
+              <span class="seen-tick" :class="{ gone: gone[row.id] }">{{ gone[row.id] ? '−' : '·' }}</span>
               <span class="seen-title">
                 {{ row.title }}
-                <span v-if="row.why" class="seen-why">{{ row.why }}</span>
-                <span v-if="row.heard || canCorrect" class="seen-heard">
-                  <template v-if="row.heard">“{{ row.heard }}”</template>
-                  <template v-if="canCorrect">
-                    <span v-if="flagged[rowKey('confirmed', row)]" class="flag-done">noted</span>
-                    <button v-else-if="flagging !== rowKey('confirmed', row)" class="flag-btn" @click="startFlag('confirmed', row)">Not right</button>
-                  </template>
-                </span>
-                <span v-if="flagging === rowKey('confirmed', row)" class="flag-form">
-                  <span class="flag-help">What did you actually mean? Anything you name here gets added.</span>
-                  <input v-model="flagText" class="flag-input" type="text" placeholder="e.g. that was the pepper jack" @keyup.enter="saveFlag('confirmed', row)">
-                  <span class="flag-actions">
-                    <button class="keep-btn" :disabled="flagSaving" @click="saveFlag('confirmed', row)">{{ flagSaving ? 'Saving…' : 'Save' }}</button>
-                    <button class="link-btn" @click="flagging = ''">Cancel</button>
-                  </span>
-                </span>
+                <span v-if="row.why && !gone[row.id]" class="seen-why">{{ row.why }}</span>
               </span>
-              <span class="seen-left">{{ row.quantity ? `now ${row.quantity}, ` : '' }}{{ leftLabel(row) }}</span>
-            </li>
-          </ul>
-        </template>
-
-        <!-- Matt, 2026-09-28: "things that I definitely listed... still ended
-             up on the shopping list". So the report says, food by food, what
-             the list made of what he said. Live: it re-reads the fridge, so it
-             settles as the writes above echo back. -->
-        <template v-if="shoppingCheck.off.length || shoppingCheck.stillOn.length">
-          <h3 class="pile-head">Your shopping list</h3>
-          <ul class="seen-list">
-            <li v-for="row in shoppingCheck.stillOn" :key="'on' + row.id" class="seen-row">
-              <span class="seen-tick gone">!</span>
-              <span class="seen-title">{{ row.name }}</span>
-              <span class="seen-left">still on — {{ row.why }}</span>
-            </li>
-            <li v-for="row in shoppingCheck.off" :key="'off' + row.id" class="seen-row">
-              <span class="seen-tick">✓</span>
-              <span class="seen-title">{{ row.name }}</span>
-              <span class="seen-left">off — you have it</span>
+              <span v-if="gone[row.id]" class="seen-left">removed</span>
+              <button
+                v-else-if="liveIds.has(row.id)"
+                class="keep-btn"
+                :disabled="removing[row.id]"
+                @click="markGone(row)"
+              >{{ removing[row.id] ? 'Removing…' : 'Gone' }}</button>
             </li>
           </ul>
         </template>
@@ -192,60 +171,88 @@
           </ul>
         </template>
 
-        <!-- Cards nobody mentioned that the reader had no reason to remove.
-             They stay; "Gone" takes one off. (2026-11-30: the old rule removed
-             all of these, and Matt put 25 of 52 back by hand.) -->
-        <template v-if="report.untouched && report.untouched.length">
-          <h3 class="pile-head">Left alone ({{ report.untouched.length }})</h3>
-          <p class="pile-note">
-            You didn't mention these and nothing you said settles it, so they
-            stay as they were. Tap Gone on any that aren't there.
-          </p>
+        <h3 v-if="report.added.length || report.confirmed.length" class="pile-head pile-head--record">What it heard</h3>
+        <p v-if="canCorrect && (report.added.length || report.confirmed.length)" class="pile-note">
+          Nothing to do here unless something is wrong: tap <strong>Not right</strong> on it.
+        </p>
+
+        <template v-if="report.added.length">
+          <h3 class="pile-head">Added ({{ report.added.length }})</h3>
           <ul class="seen-list">
-            <li v-for="row in report.untouched" :key="'t' + row.id" class="seen-row removed-row">
-              <span class="seen-tick" :class="{ gone: gone[row.id] }">{{ gone[row.id] ? '−' : '·' }}</span>
+            <li v-for="(row, i) in report.added" :key="'a' + i" class="seen-row">
+              <span class="seen-tick" :class="{ gone: flagged[rowKey('added', row)] }">+</span>
+              <span class="seen-title">
+                {{ row.name }}<span v-if="row.quantity && row.quantity !== 1"> ×{{ row.quantity }}</span>
+                <span v-if="row.why" class="seen-why">{{ row.why }}</span>
+                <span v-if="row.heard || canCorrect" class="seen-heard">
+                  <template v-if="row.heard">“{{ row.heard }}”</template>
+                  <template v-if="row.readAs"> — heard as {{ row.readAs }}</template>
+                  <template v-if="canCorrect">
+                    <span v-if="flagged[rowKey('added', row)]" class="flag-done">noted, taken off</span>
+                    <button v-else-if="flagging !== rowKey('added', row)" class="flag-btn" @click="startFlag('added', row)">Not right</button>
+                  </template>
+                </span>
+                <span v-if="flagging === rowKey('added', row)" class="flag-form">
+                  <span class="flag-help">It comes out of the house. What was it really? Leave it blank if it was nothing.</span>
+                  <input v-model="flagText" class="flag-input" type="text" placeholder="e.g. pepper jack, one block" @keyup.enter="saveFlag('added', row)">
+                  <span class="flag-actions">
+                    <button class="keep-btn" :disabled="flagSaving" @click="saveFlag('added', row)">{{ flagSaving ? 'Saving…' : 'Save' }}</button>
+                    <button class="link-btn" @click="flagging = ''">Cancel</button>
+                  </span>
+                </span>
+              </span>
+            </li>
+          </ul>
+        </template>
+
+        <template v-if="report.confirmed.length">
+          <h3 class="pile-head">Already had ({{ report.confirmed.length }})</h3>
+          <ul class="seen-list">
+            <li v-for="row in report.confirmed" :key="row.id" class="seen-row">
+              <span class="seen-tick">✓</span>
               <span class="seen-title">
                 {{ row.title }}
-                <span v-if="row.why && !gone[row.id]" class="seen-why">{{ row.why }}</span>
+                <span v-if="row.why" class="seen-why">{{ row.why }}</span>
+                <span v-if="row.heard || canCorrect" class="seen-heard">
+                  <template v-if="row.heard">“{{ row.heard }}”</template>
+                  <template v-if="canCorrect">
+                    <span v-if="flagged[rowKey('confirmed', row)]" class="flag-done">noted</span>
+                    <button v-else-if="flagging !== rowKey('confirmed', row)" class="flag-btn" @click="startFlag('confirmed', row)">Not right</button>
+                  </template>
+                </span>
+                <span v-if="flagging === rowKey('confirmed', row)" class="flag-form">
+                  <span class="flag-help">What did you actually mean? Anything you name here gets added.</span>
+                  <input v-model="flagText" class="flag-input" type="text" placeholder="e.g. that was the pepper jack" @keyup.enter="saveFlag('confirmed', row)">
+                  <span class="flag-actions">
+                    <button class="keep-btn" :disabled="flagSaving" @click="saveFlag('confirmed', row)">{{ flagSaving ? 'Saving…' : 'Save' }}</button>
+                    <button class="link-btn" @click="flagging = ''">Cancel</button>
+                  </span>
+                </span>
               </span>
-              <span v-if="gone[row.id]" class="seen-left">removed</span>
-              <button
-                v-else-if="liveIds.has(row.id)"
-                class="keep-btn"
-                :disabled="removing[row.id]"
-                @click="markGone(row)"
-              >{{ removing[row.id] ? 'Removing…' : 'Gone' }}</button>
+              <span v-if="row.quantity" class="seen-left">now {{ row.quantity }}</span>
             </li>
           </ul>
         </template>
 
-        <template v-if="report.unclear.length">
-          <h3 class="pile-head">Couldn't place these</h3>
-          <ul class="unclear-list">
-            <li v-for="(row, index) in report.unclear" :key="'u' + index">
-              “{{ row.heard }}” — {{ row.why }}
+        <!-- Matt, 2026-09-28: "things that I definitely listed... still ended
+             up on the shopping list". So the report says, food by food, what
+             the list made of what he said. Live: it re-reads the fridge, so it
+             settles as the writes above echo back. -->
+        <template v-if="shoppingCheck.off.length || shoppingCheck.stillOn.length">
+          <h3 class="pile-head">Your shopping list</h3>
+          <ul class="seen-list">
+            <li v-for="row in shoppingCheck.stillOn" :key="'on' + row.id" class="seen-row">
+              <span class="seen-tick gone">!</span>
+              <span class="seen-title">{{ row.name }}</span>
+              <span class="seen-left">still on — {{ row.why }}</span>
+            </li>
+            <li v-for="row in shoppingCheck.off" :key="'off' + row.id" class="seen-row">
+              <span class="seen-tick">✓</span>
+              <span class="seen-title">{{ row.name }}</span>
+              <span class="seen-left">off — you have it</span>
             </li>
           </ul>
         </template>
-
-        <!-- The other half of a correction: what it never heard at all. Read
-             straight away and ADDED (never removes anything unless he says
-             they're out of it), and kept as a lesson. -->
-        <div v-if="canCorrect" class="missed-box">
-          <h3 class="pile-head">Did it miss something?</h3>
-          <textarea
-            v-model="missedText"
-            class="talk-box missed-input"
-            rows="3"
-            placeholder="e.g. you missed the hummus, and there are two bags of hot dog buns"
-            :disabled="correcting"
-          ></textarea>
-          <button class="talk-btn" :disabled="correcting || !missedText.trim()" @click="saveMissed">
-            {{ correcting ? 'Reading that…' : 'Add what it missed' }}
-          </button>
-        </div>
-        <p v-if="correctionMessage" class="pile-note correction-note">{{ correctionMessage }}</p>
-        <p v-if="flagError" class="talk-error">{{ flagError }}</p>
 
         <!-- His own words, exactly as sent. The check on everything above. -->
         <template v-if="savedTranscript">
@@ -285,7 +292,6 @@ import { ensureSession } from '@/firebase'
 import { buildTalkReview, talkPayload, restoredTimer, cardsForReader } from '@/store/fridge/talkReview'
 import { toISODate } from '@/store/schedule'
 import { buildPlanReview, isPlan, planInventory, planCatalog, skipsFromRuns } from '@/store/fridge/talkPlan'
-import { computeTimeLeft, formatDaySpan } from '@/store/fridge/timers'
 import { saveDraft, readDraft, clearDraft } from '@/utils/fridge/talkDraft'
 import { rememberJob, readPendingJob, clearPendingJob } from '@/utils/fridge/pendingJob'
 import { requestNotifyPermission, notifyDone } from '@/utils/fridge/notify'
@@ -340,7 +346,7 @@ export default {
       correctionMessage: '',
       elapsed: 0,
       ticker: null,
-      placeholder: 'Okay, fridge — there\'s a half gallon of milk, couple of eggs left maybe four, the cheddar\'s open but fine, lettuce is starting to go…'
+      placeholder: 'Okay, the fridge: there\'s a half gallon of milk, couple of eggs left maybe four, the cheddar\'s open but fine, lettuce is starting to go…'
     }
   },
   computed: {
@@ -384,7 +390,7 @@ export default {
       // (2026-10-07). Point at the exceptions instead of vouching for them.
       const stillOn = this.shoppingCheck.stillOn.length
       const listNote = stillOn
-        ? ` ${stillOn === 1 ? '1 thing you mentioned is' : `${stillOn} things you mentioned are`} still on the shopping list — see below.`
+        ? ` ${stillOn === 1 ? '1 thing you mentioned is' : `${stillOn} things you mentioned are`} still on the shopping list: see the end of this page.`
         : ''
       const done = parts.length
         ? `${parts.join(', ')}.${listNote}`
@@ -392,7 +398,7 @@ export default {
       // Say it out loud. A partial apply that reports itself as a clean one
       // sends him to the shop trusting a list that is wrong.
       return failed
-        ? `${done} ${failed} didn't save — check the fridge before you shop.`
+        ? `${done} ${failed} didn't save. Check The house before you shop.`
         : done
     },
     templates () {
@@ -445,7 +451,7 @@ export default {
             ? 'running low'
             : row.partlyOnHand
               ? `you have ${row.partlyOnHand}, need ${row.partlyShort ?? 'more'} more`
-              : 'nothing in the fridge matched it'
+              : 'nothing in the house matched it'
         }))
       }
     },
@@ -675,7 +681,7 @@ export default {
         run: buildTalkRun({ transcript: words, result, report: this.report, applied, now })
       }).then((id) => { this.runId = id })
       // Only fires if he is looking elsewhere — see notify.js.
-      notifyDone('Fridge updated', this.doneMessage)
+      notifyDone('The house is up to date', this.doneMessage)
     },
 
     // "We have it": the card goes back as it was, and the zero this
@@ -854,17 +860,6 @@ export default {
       } finally {
         this.correcting = false
       }
-    },
-
-    formatDays (days) {
-      return formatDaySpan(days)
-    },
-
-    leftLabel (row) {
-      const left = row.timeLeft || computeTimeLeft(row.expiryDate, new Date())
-      // Counted as in the house (he just said so); the date is still past.
-      if (left.expired) return row.pastDate ? 'past its date — check it' : 'expired'
-      return left.days > 0 ? `${left.days}d left` : `${left.hours}h left`
     }
   }
 }
@@ -1117,6 +1112,12 @@ export default {
   &.danger {
     color: var(--fr-danger);
   }
+}
+
+.pile-head--record {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--fr-line, #e5e7eb);
 }
 
 .pile-note {

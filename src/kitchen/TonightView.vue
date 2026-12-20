@@ -47,7 +47,7 @@
 
     <section v-else-if="!offer" class="tonight__block">
       <p class="tonight__eyebrow">Dinner tonight</p>
-      <h1 class="tonight__ask">Nothing in the hat fits {{ minutes }} minutes.</h1>
+      <h1 class="tonight__ask">Nothing on the menu fits {{ minutes }} minutes.</h1>
       <button type="button" class="kbtn kbtn--quiet" @click="minutes = 0">Change the time</button>
     </section>
 

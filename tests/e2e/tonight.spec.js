@@ -32,7 +32,9 @@ test('home is tonight: what can be cooked, by how long there is, with the shoppi
     timers: { pasta: { title: 'TN Pasta', expiryDate: inDays(300) }, pesto: { title: 'TN Pesto', expiryDate: inDays(20) }, flour: { title: 'TN Flour', expiryDate: inDays(200) } },
     menuWanted: at,
     menu: {
-      madeAt: at, madeFor: at, note: 'Plenty of pasta, short on fresh food.',
+      madeAt: at,
+      madeFor: at,
+      note: 'Plenty of pasta, short on fresh food.',
       dinners: [
         { id: 'd1', name: 'TN Pesto Pasta', kind: 'standby', minutes: 20, line: 'Any shape.', forCarrie: '', basics: ['salt'], uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }, { cardId: 'pesto', amount: 'the jar', packages: 1 }], steps: [step, { title: 'Drop the pasta', text: 'Stir once.', timer: { label: 'Pasta', minutes: 9 } }], finish: 'Bowls.' },
         { id: 'd2', name: 'TN Pizza', kind: 'new', minutes: 70, line: 'From the flour.', forCarrie: 'Her half has no pepperoni.', basics: [], uses: [{ cardId: 'flour', amount: '4 cups', packages: 0.25 }], steps: [step, step], finish: 'Slices.' },
@@ -120,10 +122,16 @@ test('on the Duo the side column carries the four places and the tab bar goes', 
     templates: { tn: { title: 'DU Pasta', days: 300 } },
     timers: { pasta: { title: 'DU Pasta', expiryDate: inDays(300) }, dogs: { title: 'DU Hot Dogs', expiryDate: inDays(9) } },
     menuWanted: at,
-    menu: { madeAt: at, madeFor: at, note: 'A note from the kitchen.', buy: [], dinners: [
-      { id: 'd1', name: 'DU Pesto Pasta with Asparagus and Zucchini', kind: 'twist', minutes: 20, line: 'Cavatappi for rotini, with the asparagus cooked in the pasta water.', forCarrie: '', basics: [], uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }], steps: [step, step], finish: '' },
-      { id: 'd2', name: 'DU Hot Dogs', kind: 'standby', minutes: 15, line: 'Theirs.', forCarrie: 'Veggie dogs in their own skillet.', basics: [], uses: [{ cardId: 'dogs', amount: '3', packages: 0.4 }], steps: [step, step], finish: '' }
-    ] }
+    menu: {
+      madeAt: at,
+      madeFor: at,
+      note: 'A note from the kitchen.',
+      buy: [],
+      dinners: [
+        { id: 'd1', name: 'DU Pesto Pasta with Asparagus and Zucchini', kind: 'twist', minutes: 20, line: 'Cavatappi for rotini, with the asparagus cooked in the pasta water.', forCarrie: '', basics: [], uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }], steps: [step, step], finish: '' },
+        { id: 'd2', name: 'DU Hot Dogs', kind: 'standby', minutes: 15, line: 'Theirs.', forCarrie: 'Veggie dogs in their own skillet.', basics: [], uses: [{ cardId: 'dogs', amount: '3', packages: 0.4 }], steps: [step, step], finish: '' }
+      ]
+    }
   });
   await put(`${HAT}/fridgeKey`, JSON.stringify(key));
   await page.reload();
@@ -168,11 +176,26 @@ test('cooking a dinner from Tonight uses its food up and logs it', async ({ page
     templates: { ck: { title: 'CK Pasta', days: 300 } },
     timers: { pasta: { title: 'CK Pasta', expiryDate: inDays(300) }, pesto: { title: 'CK Pesto', expiryDate: inDays(20), quantity: 2 } },
     menuWanted: at,
-    menu: { madeAt: at, madeFor: at, note: '', buy: [], dinners: [
-      { id: 'd1', name: 'CK Pesto Pasta', kind: 'standby', minutes: 20, line: 'Any shape.', forCarrie: '', basics: ['salt'], finish: 'Bowls.',
-        uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }, { cardId: 'pesto', amount: 'half the jars', packages: 1 }],
-        steps: [{ title: 'Boil the water', text: 'Big pot, salted.' }, { title: 'Drop the pasta', text: 'Stir once.', timer: { label: 'Pasta', minutes: 9 } }, { title: 'Toss with pesto', text: 'Drain and toss.' }] }
-    ] }
+    menu: {
+      madeAt: at,
+      madeFor: at,
+      note: '',
+      buy: [],
+      dinners: [
+        {
+          id: 'd1',
+          name: 'CK Pesto Pasta',
+          kind: 'standby',
+          minutes: 20,
+          line: 'Any shape.',
+          forCarrie: '',
+          basics: ['salt'],
+          finish: 'Bowls.',
+          uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }, { cardId: 'pesto', amount: 'half the jars', packages: 1 }],
+          steps: [{ title: 'Boil the water', text: 'Big pot, salted.' }, { title: 'Drop the pasta', text: 'Stir once.', timer: { label: 'Pasta', minutes: 9 } }, { title: 'Toss with pesto', text: 'Drain and toss.' }]
+        }
+      ]
+    }
   });
   await put(`${HAT}/fridgeKey`, JSON.stringify(key));
   await page.reload();

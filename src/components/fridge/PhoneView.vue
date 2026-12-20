@@ -131,6 +131,7 @@ export default {
 
 <style scoped>
 .house-check { margin-bottom: 1.2rem; }
+
 .house-check__go {
   display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 84px; padding: 1rem 1.1rem;
   border: 0; border-radius: 0.9rem; background: #274c77; color: #fff; text-align: left; font: inherit;
@@ -145,7 +146,7 @@ export default {
 .house-check__more .rv-pill { flex: 1 1 0; padding: 0 0.5rem; }
 .house-added { margin: 0 0 1rem; }
 
-.house-list__head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0.4rem 0 0.4rem; }
+.house-list__head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0.4rem 0; }
 .house-list__label { margin: 0; }
 .house-search { flex: 0 1 12rem; min-width: 0; min-height: 40px; padding: 0 0.7rem; border: 2px solid #dee2e6; border-radius: 999px; font: inherit; }
 .house-search:focus { outline: none; border-color: #274c77; }

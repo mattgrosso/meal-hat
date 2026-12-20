@@ -5,9 +5,9 @@
       <!-- A hat that refused this account. initializeDB has already moved
            them back to their own hat when it can; this says what happened. -->
       <div v-if="deniedHat" class="rv-card rv-card--warn denied-hat" role="alert">
-        <p><strong>{{ deniedHat }}</strong> is a hat this account isn't a member of, so it can't be opened. You're signed in as <strong>{{ userEmail }}</strong>.</p>
-        <p>To join it, ask someone in that hat to send you its share link.</p>
-        <p v-if="!onDeniedHat">You're on your own hat now.</p>
+        <p><strong>{{ deniedHat }}</strong> is a household this account isn't a member of, so it can't be opened. You're signed in as <strong>{{ userEmail }}</strong>.</p>
+        <p>To join it, ask someone in it to send you its invite link.</p>
+        <p v-if="!onDeniedHat">You're in your own household now.</p>
         <button v-if="onDeniedHat" type="button" class="btn btn-sm btn-primary" @click="signInAgain">Sign in with a different account</button>
         <button v-else type="button" class="btn btn-sm btn-secondary" @click="$store.commit('setDeniedHat', null)">OK</button>
       </div>

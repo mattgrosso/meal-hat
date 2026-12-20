@@ -260,6 +260,7 @@ onBeforeUnmount(() => {
   background: var(--g-paper); color: var(--g-ink);
   font-family: Archivo, Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+
 .glist--night {
   --g-paper: #17150f;
   --g-ink: #f1eadc;
@@ -273,11 +274,13 @@ onBeforeUnmount(() => {
 .glist__top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .glist__heading { min-width: 0; }
 .glist__date { font-size: var(--k-xs); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--g-soft); margin-bottom: 0.35em; }
+
 .glist__title {
   font-family: Fraunces, Georgia, "Times New Roman", serif;
   font-weight: 800; font-size: clamp(3rem, 11vw, 6rem); line-height: 0.92; letter-spacing: -0.02em;
   font-variation-settings: "opsz" 144;
 }
+
 .glist__count {
   flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
   width: clamp(96px, 17vw, 150px); aspect-ratio: 1; border-radius: 50%;
@@ -291,6 +294,7 @@ onBeforeUnmount(() => {
 .glist__groups { columns: 2; column-gap: clamp(28px, 5.5vw, 52px); }
 .glist__group { break-inside: avoid; margin-bottom: calc(clamp(18px, 3.4vw, 30px) * var(--g-scale)); }
 .glist__label { margin: 0 0 calc(0.35em * var(--g-scale)); line-height: 1; }
+
 .glist__label span {
   display: inline-block; padding: 0.38em 0.6em 0.32em;
   font-size: calc(var(--k-xs) * var(--g-scale)); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
@@ -308,6 +312,7 @@ onBeforeUnmount(() => {
 .glist__group--house { --g-kind: var(--g-house); }
 .glist__group--other { --g-kind: var(--g-other); --g-kind-on: var(--g-paper); }
 .glist__items { list-style: none; margin: 0; padding: 0; }
+
 .glist__item {
   display: flex; align-items: baseline; gap: 0.4em;
   padding: calc(0.26em * var(--g-scale)) 0;
@@ -317,6 +322,7 @@ onBeforeUnmount(() => {
 }
 .glist__name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .glist__qty { font-weight: 800; color: var(--g-kind); font-variant-numeric: tabular-nums; }
+
 .glist__new {
   align-self: center; flex: none;
   font-size: 0.45em; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
@@ -329,6 +335,7 @@ onBeforeUnmount(() => {
 /* ---- buttons ---- */
 .glist__actions { display: grid; grid-template-columns: 3fr 2fr; align-items: center; gap: clamp(12px, 2.5vw, 22px); padding-right: 60px; }
 .glist__actions--solo { grid-template-columns: 1fr; }
+
 .glist__btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.45em; min-width: 0;
   min-height: 60px; padding: 0.45em 1em; border-radius: 18px;
@@ -342,6 +349,7 @@ onBeforeUnmount(() => {
 .glist__btn--big { min-height: clamp(76px, 11vw, 100px); font-size: var(--k-md); }
 .glist__btn--live { border-color: var(--g-red); color: var(--g-red); }
 .glist__btn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .glist__link {
   background: none; border: 0; padding: 0.4em 0.2em; min-height: 48px;
   font: inherit; font-size: var(--k-xs); font-weight: 700; color: var(--g-soft);
@@ -353,6 +361,7 @@ onBeforeUnmount(() => {
 /* ---- adding ---- */
 .glist__add { display: flex; flex-direction: column; gap: clamp(10px, 2vw, 16px); }
 .glist__form { display: flex; gap: 12px; }
+
 .glist__input {
   flex: 1; min-width: 0; min-height: 68px; padding: 0 0.7em; box-sizing: border-box;
   border-radius: 18px; border: 3px solid var(--g-ink); background: transparent; color: var(--g-ink);
@@ -362,6 +371,7 @@ onBeforeUnmount(() => {
 .glist__input::placeholder { color: var(--g-soft); }
 .glist__input:focus { outline: none; border-color: var(--g-red); }
 .glist__chips { display: flex; flex-wrap: wrap; gap: 10px; }
+
 .glist__chip {
   min-height: 52px; padding: 0 1em; border-radius: 999px;
   border: 2px solid var(--g-rule); background: transparent; color: var(--g-ink);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sectionOf, spotOf, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS, photoOf } from '@/store/harrisTeeter.js';
+import { sectionOf, spotOf, walkOrder, walkSide, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS, photoOf } from '@/store/harrisTeeter.js';
 import kroger from '../../aws-lambda/kroger.js';
 
 const { pickProduct, shapeProduct, searchTerm } = kroger;
@@ -24,8 +24,33 @@ describe('the list knows Harris Teeter', () => {
     expect(sectionOf({ missing: true }).label).toBe('Not at Harris Teeter');
   });
 
+  it('puts what to ask about before everything else', () => {
+    const produce = sectionOf(bananas).order;
+    expect(sectionOf(null).order).toBeLessThan(produce);
+    expect(sectionOf({ categories: ['Mystery'] }).order).toBeLessThan(produce);
+    expect(sectionOf({ missing: true }).order).toBeLessThan(produce);
+  });
+
+  it('snakes: odd aisles from the high bay down, even aisles from bay 1 up', () => {
+    const at = (number, bay, side = 'L') => ({ aisle: { number, side, bay } });
+    const odd = [at(1, 3), at(1, 20, 'R'), at(1, 12)].sort((a, b) => walkOrder(a) - walkOrder(b)).map((ht) => ht.aisle.bay);
+    expect(odd).toEqual([20, 12, 3]);
+    const even = [at(2, 9, 'R'), at(2, 1), at(2, 14)].sort((a, b) => walkOrder(a) - walkOrder(b)).map((ht) => ht.aisle.bay);
+    expect(even).toEqual([1, 9, 14]);
+    // The cold cases aren't part of the snake.
+    expect(walkOrder(at(63, 1))).toBeLessThan(walkOrder(at(63, 4)));
+    expect(walkOrder({ aisle: null })).toBeGreaterThan(walkOrder(at(63, 4)));
+  });
+
+  it('left and right are as he meets them: swapped on an aisle walked down', () => {
+    expect(walkSide({ aisle: { number: 1, side: 'L', bay: 12 } })).toBe('R');
+    expect(walkSide({ aisle: { number: 2, side: 'L', bay: 12 } })).toBe('L');
+    expect(walkSide(eggs)).toBe('R');
+    expect(walkSide(bananas)).toBe('');
+  });
+
   it('says where on the shelf, and the sale price', () => {
-    expect(spotOf(coconut)).toBe('Left side, bay 12');
+    expect(spotOf(coconut)).toBe('Right side, bay 12');
     expect(spotOf(eggs)).toBe('Case 63, right side, bay 1');
     expect(spotOf(bananas)).toBe('');
     expect(priceOf(coconut)).toEqual({ now: '$2.00', was: '$2.19', sale: true });

@@ -19,7 +19,7 @@
 export const STORE_NAME = 'Harris Teeter'
 export const STALE_MS = 6 * 60 * 60 * 1000
 
-// The walk through the store: fresh things first, cold and frozen last so
+// The walk through the store: what to ask about, then fresh things, cold and frozen last so
 // they ride in the cart for the shortest time. The numbered aisles 1 to 9
 // sit between. Kroger numbers the store's dairy cases 60 to 63, its frozen
 // cases 50 and 51, wine 120, health 200 and the checkout lanes 300.
@@ -35,8 +35,11 @@ const SECTIONS = [
   { key: 'wine', label: 'Wine & mixers', order: 34 },
   { key: 'health', label: 'Health & beauty', order: 35 },
   { key: 'checkout', label: 'By the checkout', order: 36 },
-  { key: 'ask', label: 'Ask at the store', order: 40 },
-  { key: 'none', label: 'Not at Harris Teeter', order: 50 }
+  // First, not last (Matt, in the store, 2026-12-20: "the things I need to ask
+  // about should be at the top ... That way I know to keep an eye out for
+  // them going through the whole store").
+  { key: 'ask', label: 'Ask at the store', order: -2 },
+  { key: 'none', label: 'Not at Harris Teeter', order: -1 }
 ]
 const byKey = Object.fromEntries(SECTIONS.map((s) => [s.key, s]))
 
@@ -70,6 +73,39 @@ export function sectionOf (ht) {
 }
 
 const SIDES = { L: 'left', R: 'right' }
+const OTHER_SIDE = { L: 'R', R: 'L' }
+
+// The walk snakes (Matt, in the store, 2026-12-20: "you go like a snake draft
+// ... we're gonna be coming in at the high end of aisle one to start, and then
+// alternate after that. It also affects the left and right indication"). So
+// aisle 1, 3, 5... are walked from the highest bay down to bay 1, and aisle
+// 2, 4, 6... from bay 1 up. The store's own left and right are as seen walking
+// up from bay 1 (an assumption, not yet checked on the shelf), so on an aisle
+// walked the other way they swap.
+const walkedDown = (ht) => {
+  const section = sectionOf(ht)
+  return section.key.startsWith('aisle-') && section.number % 2 === 1
+}
+
+/** Left or right as he meets it on the walk: 'L' | 'R' | ''. */
+export function walkSide (ht) {
+  const side = ht?.aisle?.side
+  if (!SIDES[side]) return ''
+  return walkedDown(ht) ? OTHER_SIDE[side] : side
+}
+
+/**
+ * Where a food comes along its section, smallest first: by case number, then
+ * along the bays in the direction that aisle is walked. Both sides of an aisle
+ * are passed together, so the side doesn't order anything. A food with no
+ * place goes last.
+ */
+export function walkOrder (ht) {
+  const a = ht?.aisle
+  if (!a) return 1e9
+  const bay = Number(a.bay) || 0
+  return (Number(a.number) || 0) * 10000 + (walkedDown(ht) ? 5000 - bay : bay)
+}
 
 /** "Left side, bay 12" / "Case 63, bay 1": the finer place, after the section. */
 export function spotOf (ht) {
@@ -78,7 +114,8 @@ export function spotOf (ht) {
   const section = sectionOf(ht)
   const parts = []
   if (!section.key.startsWith('aisle-') && a.number) parts.push(`case ${a.number}`)
-  if (SIDES[a.side]) parts.push(`${SIDES[a.side]} side`)
+  const side = walkSide(ht)
+  if (side) parts.push(`${SIDES[side]} side`)
   if (a.bay) parts.push(`bay ${a.bay}`)
   const text = parts.join(', ')
   return text ? text[0].toUpperCase() + text.slice(1) : ''

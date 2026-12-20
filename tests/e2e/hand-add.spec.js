@@ -55,7 +55,7 @@ test('adding by hand tops up a card and never asks how long', async ({ page, req
   // A food nobody knows: a new card, guessed at a week, said so.
   await page.getByRole('button', { name: 'Add something' }).click();
   await sheet.getByLabel('What is it').fill('Dragonfruit');
-  await expect(sheet.locator('.hand-plan')).toHaveText('New: Dragonfruit, good for about 1 week (best guess).');
+  await expect(sheet.locator('.hand-plan')).toHaveText('New: Dragonfruit.');
   await page.screenshot({ path: 'test-results/hand-add-new.png' });
   await sheet.getByRole('button', { name: 'Put it in the house' }).click();
   await expect.poll(async () => Object.values(await get(`fridge/${FRIDGE_KEY}/timers`) || {}).map((t) => t.title).sort())

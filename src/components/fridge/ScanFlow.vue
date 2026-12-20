@@ -70,9 +70,6 @@
               <span v-if="item.printedText" class="seen-printed">{{ item.printedText }}</span>
               <span v-if="item.why" class="seen-printed seen-why">{{ item.why }}</span>
             </span>
-            <span class="seen-left">
-              {{ item.shelfStable ? 'pantry' : formatDays(item.days) }}
-            </span>
           </li>
         </ul>
 
@@ -103,7 +100,6 @@ import {
   confirmPayload,
   isStorageScan
 } from '@/store/fridge/scanReview'
-import { formatDaySpan } from '@/store/fridge/timers'
 import { knownFoodNames } from '@/store/fridge/vocabulary'
 import { markBusy, clearBusy } from '@/utils/appUpdate'
 
@@ -138,7 +134,6 @@ export default {
       crops: {},
       newCrops: {},
       scans: [],
-      // The duration presets are gone: nothing asks for a duration any more.
     }
   },
   computed: {
@@ -160,18 +155,15 @@ export default {
     templates () {
       return this.$store.getters['fridge/templates']
     },
-    // Named so a receipt is obviously understood as a receipt, and so a
-    // backdated batch says why the timers look short.
-    // A statement of what happened, not a question.
+    // A statement of what happened, not a question. It says what the house
+    // gained and nothing about use-by dates (Matt, 2026-12-20, after a
+    // receipt: "the language is still talking about, like, timers and stuff,
+    // which isn't relevant"; the menu works from what is in the house, and he
+    // says when food goes bad).
     doneMessage () {
       const n = this.reviewItems.length
       if (!n) return 'Nothing on that photo looked like food.'
-      const pantry = this.reviewItems.filter((item) => item.shelfStable).length
-      const fridge = n - pantry
-      const parts = []
-      if (fridge) parts.push(`${fridge} on the timers`)
-      if (pantry) parts.push(`${pantry} in the pantry`)
-      return `Added ${parts.join(' and ')}.`
+      return `${n === 1 ? '1 thing is' : `${n} things are`} in the house now. Tonight's dinners will catch up in a few minutes.`
     },
 
     // What the scan deliberately left out. Worth saying: a household that
@@ -186,8 +178,7 @@ export default {
       if (!receipt) return ''
       const backdated = this.reviewItems.find((item) => item.daysElapsed > 0)
       if (!backdated) return 'Read as a receipt.'
-      const days = backdated.daysElapsed
-      return `Read as a receipt from ${this.formatDate(backdated.startsAt)} — ${days} day${days === 1 ? '' : 's'} ago, so it counts from then.`
+      return `Read as a receipt from ${this.formatDate(backdated.startsAt)}.`
     }
   },
   methods: {
@@ -202,27 +193,8 @@ export default {
       const user = await ensureSession();
       return user ? user.getIdToken() : '';
     },
-    // On change (blur/enter), not on every keystroke: snapping the text to a
-    // template's title mid-word would fight the typing.
-    formatDays (days) {
-      return formatDaySpan(days)
-    },
-
-    // Where this guess came from, in four words. Not a decision to make — a
-    // claim that can be checked, which is what makes a wrong one correctable
-    // instead of mysterious.
-    daysSource (item) {
-      if (item.printedDays && item.days === item.printedDays) return 'printed on the pack'
-      if (item.fromTemplate) return 'what yours usually lasts'
-      return 'best guess'
-    },
     formatDate (date) {
       return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-    },
-    remainingLabel (item) {
-      const left = item.days - item.daysElapsed
-      if (left <= 0) return `${formatDaySpan(item.days)} from purchase — already past`
-      return `${formatDaySpan(item.days)} from purchase — ${formatDaySpan(left)} left`
     },
     tryClose () {
       // Mid-scan the server keeps working either way, but a stray tap must
@@ -291,7 +263,7 @@ export default {
       // spoken inventory has a few real weeks behind it, not before it has
       // actually replaced anything.)
       if (scans.some(isStorageScan)) {
-        this.errorMessage = 'That looks like the inside of a fridge rather than a receipt. Use "Talk through the kitchen" for that now.'
+        this.errorMessage = 'That looks like the inside of a fridge rather than a receipt. Use "Read out the kitchen" for that.'
         this.stage = 'pick'
         return
       }
@@ -305,20 +277,6 @@ export default {
       // the screen was only ever a place to change one's mind.
       this.$emit('confirm', confirmPayload(this.reviewItems, now))
       this.stage = 'done'
-    },
-    // Re-cut from that source. The review thumbnail is capped at 480px on its
-    // long edge, so scaling THAT up would just show bigger blur.
-    // Magnifying scrolls a bigger image inside a fixed box, and a scroll box
-    // starts at its top-left — which on a crop is empty background. The
-    // subject is in the middle, so start there.
-    leftLabel (row) {
-      if (!row.timeLeft) return ''
-      if (row.timeLeft.expired) return 'expired'
-      return row.timeLeft.days > 0 ? `${formatDaySpan(row.timeLeft.days)} left` : 'today'
-    },
-    confirm () {
-      if (!this.ready) return
-      this.$emit('confirm', confirmPayload(this.reviewItems, new Date()))
     }
   }
 }

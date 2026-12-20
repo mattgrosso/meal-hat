@@ -21,8 +21,8 @@
 //   - a "never" lesson ("we get eggs delivered") sets `notShopped` on each
 //     food it names and takes their open rows off. Every place that puts food
 //     on the list asks `shopsFor` first: the regulars (shoppingPlan.js), the
-//     menu's buy list (menu.js buyListWrites) and "Maybe add these?"
-//     (regularSuggestions.js). Adding it by hand still works; that's asking.
+//     menu's buy list (menu.js buyListWrites). Adding it by hand still
+//     works; that's asking.
 //   - every lesson is kept at <hat>/list-lessons/<id> and its text rides along
 //     with every later list check and menu as standing rules.
 //   - forgetting a lesson removes it, and lifts `notShopped` from foods no
