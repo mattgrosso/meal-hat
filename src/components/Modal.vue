@@ -19,6 +19,10 @@
 </template>
 
 <script>
+import { lockScroll, unlockScroll } from '@/utils/scrollLock';
+
+let modalCount = 0;
+
 export default {
   props: {
     showModal: {
@@ -50,9 +54,25 @@ export default {
       required: true
     }
   },
+  // The page behind stays put while the dialog is open (utils/scrollLock.js).
+  data () {
+    // Set before the immediate watcher below runs (created() is too late).
+    return { lockReason: `modal-${++modalCount}` };
+  },
+  watch: {
+    showModal: {
+      immediate: true,
+      handler (open) {
+        if (open) lockScroll(this.lockReason); else unlockScroll(this.lockReason);
+      }
+    }
+  },
+  beforeUnmount () {
+    unlockScroll(this.lockReason);
+  }
 };
 </script>
 
 <style lang="scss">
-
+#meal-hat-modal { overscroll-behavior: contain; }
 </style>

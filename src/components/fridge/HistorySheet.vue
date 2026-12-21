@@ -34,11 +34,13 @@
 </template>
 
 <script>
+import { lockWhileMounted } from '@/utils/scrollLock'
 // The change log, newest first, headed by day. Read-only on purpose: this
 // answers "where did that timer come from?", it doesn't offer to undo it.
 import { groupByDay, describeEntry, describeSource, entryTime } from '@/store/fridge/history'
 
 export default {
+  mixins: [lockWhileMounted],
   name: 'HistorySheet',
   emits: ['close'],
   computed: {
@@ -90,6 +92,7 @@ export default {
   max-width: 440px;
   max-height: 85vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--fr-line);
 }
 

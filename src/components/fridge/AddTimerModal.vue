@@ -58,6 +58,7 @@
 </template>
 
 <script>
+import { lockWhileMounted } from '@/utils/scrollLock'
 import { foodKey } from '@/store/fridge/foodName'
 import { handAddNames, handAddPlan, handAddTimer } from '@/store/fridge/handAdd'
 
@@ -66,6 +67,7 @@ const MAX_SUGGESTIONS = 6
 const count = (n) => String(Math.round(n * 100) / 100)
 
 export default {
+  mixins: [lockWhileMounted],
   name: 'AddTimerModal',
   emits: ['close', 'add-food'],
   data () {
@@ -157,6 +159,7 @@ export default {
   // were above the screen on a phone.
   max-height: 90vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   border: 1px solid var(--fr-line);
 }

@@ -86,7 +86,7 @@
         <h2 id="creamery-title" class="shop-creamery__title">Order by {{ dayLabel(creameryOrder.orderBy) }}</h2>
         <p class="shop-new__line">Arrives {{ dayLabel(creameryOrder.arrives) }}. Tick each one once it's in the order.</p>
         <ul class="shop-items">
-          <li v-for="ingredient in creameryRows" :key="ingredient.id" class="shop-item">
+          <li v-for="ingredient in creameryRows" :key="ingredient.id" class="shop-item shop-item--creamery">
             <button type="button" class="shop-item__photo" tabindex="-1" aria-hidden="true" @click="openGroceryEditor(ingredient)"><img v-if="rowPhoto(ingredient)" :key="rowPhoto(ingredient)" :src="rowPhoto(ingredient)" alt="" loading="lazy" @error="photoFailed(ingredient)"></button>
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
               <span class="shop-item__name">{{ nameOf(ingredient) }}</span>
@@ -94,6 +94,7 @@
               <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
             </button>
             <button type="button" class="shop-item__tick" :aria-label="`${nameOf(ingredient)} is in the creamery order`" @click="markPurchased(ingredient)"><span/></button>
+            <a :href="creameryLink(ingredient)" target="_blank" rel="noopener" class="shop-item__creamery-link">Open at the creamery <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
           </li>
         </ul>
         <a :href="creameryStore" target="_blank" rel="noopener" class="rv-pill shop-creamery__open">Open the creamery's store <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
@@ -179,9 +180,10 @@
             <button type="button" class="rv-pill" :class="{ 'rv-pill--quiet': !editingIsCreamery }" :aria-pressed="editingIsCreamery" @click="moveRow(true)">The creamery</button>
           </span>
         </div>
-        <section v-if="editingIsCreamery && creameryPhotoSrc" class="shop-ht" aria-label="At the creamery">
+        <section v-if="editingIsCreamery" class="shop-ht" aria-label="At the creamery">
           <p class="shop-ht__head">At the creamery</p>
-          <img :src="creameryPhotoSrc" class="shop-ht__photo" :alt="`What ${editingGrocery ? editingGrocery.name : 'it'} looks like`" @error="creameryPhotoSrc = null">
+          <img v-if="creameryPhotoSrc" :src="creameryPhotoSrc" class="shop-ht__photo" :alt="`What ${editingGrocery ? editingGrocery.name : 'it'} looks like`" @error="creameryPhotoSrc = null">
+          <a :href="creameryLink(liveRow || editingRow)" target="_blank" rel="noopener" class="rv-pill shop-creamery__open">Open at the creamery <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
         </section>
         <section v-if="!editingIsCreamery" class="shop-ht" aria-label="At Harris Teeter">
           <p class="shop-ht__head">At Harris Teeter</p>
@@ -275,7 +277,7 @@ import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { get, ref } from 'firebase/database';
 import { auth, db } from '@/firebase';
 import { creameryPhoto } from '@/utils/creameryPhoto';
-import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, creameryWeek, CREAMERY_STORE } from '@/store/creamery';
+import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
 const BUSY_REASON = 'shopping-list';
@@ -579,6 +581,11 @@ export default {
     }
   },
   methods: {
+    // The row's own page at the creamery (the item id is enough; the store
+    // ignores the name after it), or the store when the menu named no item.
+    creameryLink (row) {
+      return row?.creameryId ? creameryItemUrl(row.creameryId, this.nameOf(row)) : CREAMERY_STORE;
+    },
 
     // Plan the shop: a fresh menu, asked for here; its buy list goes on the
     // list when it lands (applyShopPlan), here or wherever it's seen first.
@@ -1233,6 +1240,8 @@ export default {
 .shop-creamery__title { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; font-weight: 800; color: #1f4d2c; }
 .shop-creamery .shop-item { border-bottom-color: #dfeadb; }
 .shop-creamery .shop-item__tick span { border-color: #2e6b3f; }
+.shop-item--creamery { flex-wrap: wrap; row-gap: 0; }
+.shop-item__creamery-link { flex: 0 0 auto; width: calc(100% - 52px - 0.6rem); display: inline-flex; align-items: center; gap: 0.35rem; min-height: 40px; margin: -0.3rem 0 0.2rem calc(52px + 0.6rem); color: #2e6b3f; font-size: 0.88rem; font-weight: 700; text-decoration: none; }
 .shop-creamery__open { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.6rem; min-height: 44px; text-decoration: none; }
 .shop-where { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin: 0 0 0.8rem; }
 .shop-where__choices { display: flex; gap: 0.4rem; }

@@ -1517,3 +1517,15 @@ of old-model leftovers followed, and most of it was deleted the same day.
   the map's dots are numbered in the list's order. Dragging still works as a
   touch-up; a block moved by hand stays until that place is described again
   (the newer of `storeMap.at` and the place's `at` wins).
+
+### Sheets hold the page still (2026-12-20)
+
+Matt: scrolling in a food's sheet "scrolls the page behind it". Every sheet
+and dialog pins the page while open (`utils/scrollLock.js`: the body goes
+`position: fixed` at its scroll offset and is put back on close; iOS ignores
+`overflow: hidden` on the body). `Modal.vue` and the bug button lock on
+their open flag; the v-if'd sheets use the `lockWhileMounted` mixin. A new
+sheet needs one of the two, and `overscroll-behavior: contain` on whatever
+scrolls inside it. Creamery rows and their sheet link to the item's own page
+at the creamery (`creameryItemUrl`; the item number alone opens the right
+page, checked live), or the store when the menu named no item.

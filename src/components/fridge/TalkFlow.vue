@@ -249,6 +249,7 @@
 </template>
 
 <script>
+import { lockWhileMounted } from '@/utils/scrollLock'
 // The spoken inventory: a few minutes of "what's in the fridge", turned into
 // what the house holds.
 //
@@ -279,6 +280,7 @@ import { knownFoodNames } from '@/store/fridge/vocabulary'
 import { normalizeFoodName } from '@/store/fridge/scanReview'
 
 export default {
+  mixins: [lockWhileMounted],
   name: 'TalkFlow',
   props: {
     householdKey: { type: String, required: true },
@@ -838,6 +840,7 @@ export default {
   max-width: 440px;
   max-height: 85vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--fr-line);
 }
 

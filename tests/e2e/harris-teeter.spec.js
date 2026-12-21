@@ -111,6 +111,10 @@ test('the creamery order is its own box, and a tick says where the food came fro
   await expect(page.locator('.shop-group .shop-item__name', { hasText: 'Chicken' })).toHaveCount(0);
   await expect(page.locator('.shop-group .shop-item__name', { hasText: 'Soy sauce' })).toHaveCount(1);
   await page.screenshot({ path: 'test-results/creamery-1-list.png' });
+  // "link ... directly into each of those items": the row opens its own page
+  // at the creamery, and still fits a phone's width.
+  await expect(box.locator('.shop-item__creamery-link').first()).toHaveAttribute('href', 'https://store.southmountaincreamery.com/p/shop/item/11/chicken-thighs-boneless');
+  expect(await box.evaluate((el) => el.scrollWidth <= Math.ceil(el.getBoundingClientRect().width))).toBe(true);
 
   await box.getByRole('button', { name: /is in the creamery order/ }).click();
   await expect.poll(async () => (await read(request, `${HAT}/grocery-catalog/th/boughtAt`))?.shop).toBe('creamery');
@@ -120,6 +124,8 @@ test('the creamery order is its own box, and a tick says where the food came fro
   await page.getByRole('button', { name: 'The creamery' }).click();
   await expect.poll(async () => (await read(request, `${HAT}/shopping-list/soy/shop`))).toBe('creamery');
   await page.screenshot({ path: 'test-results/creamery-2-sheet.png' });
+  // With no creamery item behind it, the sheet's link opens the store.
+  await expect(page.locator('section[aria-label="At the creamery"] a')).toHaveAttribute('href', /southmountaincreamery\.com\/p\/shop\/addons/);
 });
 
 // Planning the shop is asked for (store/menu.js shopPlanDue): "Plan the shop"
@@ -224,6 +230,16 @@ test('a food’s sheet shows a photo of it', async ({ page, request }) => {
   await expect(page.locator('section[aria-label="At the creamery"] .shop-ht__photo'))
     .toHaveAttribute('src', 'https://cdn.southmountaincreamery.com/Home/Images/Items/_formatted/chickenthigh_Desktop_20240807120805.jpg', { timeout: 10000 });
   expect(asked).toContain('objectID:6749');
+  await expect(page.locator('section[aria-label="At the creamery"] a')).toHaveAttribute('href', /\/p\/shop\/item\/6749\//);
+  // Scrolling in the sheet must not scroll the list behind it (Matt,
+  // 2026-12-20): the page is pinned while it is open and put back after.
+  await expect(page.locator('body')).toHaveCSS('position', 'fixed');
+  const before = await page.evaluate(() => document.body.style.top);
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, 600);
+  expect(await page.evaluate(() => document.body.style.top)).toBe(before);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('body')).not.toHaveCSS('position', 'fixed');
 });
 
 // A map of the store (src/store/storeMap.js, StoreMap.vue; Matt, 2026-12-20:

@@ -55,6 +55,7 @@
 </template>
 
 <script>
+import { lockWhileMounted } from '@/utils/scrollLock';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 
 // The conversation survives a reload of the page (not of the app's whole
@@ -63,6 +64,7 @@ const KEPT = 'mealhat.listTalk';
 const BUSY = 'list-talk';
 
 export default {
+  mixins: [lockWhileMounted],
   emits: ['close'],
   data () {
     let turns = [];

@@ -91,6 +91,7 @@
 </template>
 
 <script>
+import { lockWhileMounted } from '@/utils/scrollLock'
 import { planInventory, planCatalog } from '@/store/fridge/talkPlan'
 import { preparePhoto } from '@/utils/fridge/photo'
 import { scanPhoto, ScanError } from '@/utils/fridge/scan'
@@ -107,6 +108,7 @@ import { markBusy, clearBusy } from '@/utils/appUpdate'
 const BUSY_REASON = 'fridge-scan'
 
 export default {
+  mixins: [lockWhileMounted],
   name: 'ScanFlow',
   props: {
     householdKey: { type: String, required: true },
@@ -312,6 +314,7 @@ export default {
   max-width: 440px;
   max-height: 85vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--fr-line);
 }
 

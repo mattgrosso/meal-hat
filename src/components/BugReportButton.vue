@@ -57,6 +57,7 @@
 
 <script>
 import { submitBugReport } from '@/utils/bugReports';
+import { lockScroll, unlockScroll } from '@/utils/scrollLock';
 
 export default {
   name: 'BugReportButton',
@@ -69,6 +70,15 @@ export default {
       sent: false,
       queuedOffline: false
     };
+  },
+  watch: {
+    // The page behind stays put while the report panel is open.
+    isOpen (open) {
+      if (open) lockScroll('bug-report'); else unlockScroll('bug-report');
+    }
+  },
+  beforeUnmount () {
+    unlockScroll('bug-report');
   },
   methods: {
     open () {
