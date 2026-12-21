@@ -130,3 +130,53 @@ test('a household with no creamery sign-in keeps the old box: Monday, ticks, and
   await expect(page.getByTestId('creamery-add')).toHaveCount(0);
   await expect(box.getByRole('button', { name: /is in the creamery order/ })).toHaveCount(1);
 });
+
+test('a delivery that has come is offered for the house, with names that can be put right and are remembered', async ({ page, request }) => {
+  await page.setViewportSize({ width: 382, height: 760 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+  await put(request, `${HAT}/grocery-catalog`, { cb: { id: 'cb', name: 'Chicken breasts' } });
+  await put(request, `${HAT}/shopping-list`, { cb: { id: 'cb', groceryId: 'cb', quantity: 1, source: 'manual', purchased: false, shop: 'creamery', creameryId: '6753' } });
+  await put(request, `${HAT}/fridgeKey`, JSON.stringify(FRIDGE));
+  await put(request, `${HAT}/creameryNames`, { 6644: 'Butter' });
+  await put(request, `fridge/${FRIDGE}/timers`, null);
+  await put(request, `fridge/${FRIDGE}/creameryOrder`, order(START));
+  await put(request, `fridge/${FRIDGE}/creameryDelivered`, {
+    [iso(0)]: {
+      date: iso(0),
+      label: 'Today',
+      total: 40,
+      items: [
+        { id: '6644', name: 'Butter - Unsalted - 1 lbs - 4 sticks', size: '1 lb', qty: 2, price: 17.98 },
+        { id: '6591', name: 'Whole Homogenized - HG', size: '.5 gallon', qty: 2, price: 10.42 },
+        { id: '6753', name: 'Chicken - Breasts', size: '1 lb', qty: 1, price: 10.76 },
+        { id: '6606', name: 'Eggnog (Seasonal) - HG', size: '', qty: 1, price: 13.49 }
+      ]
+    }
+  });
+  await page.route('**/scan**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) }));
+  await page.route('**algolia.net/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ hits: [] }) }));
+
+  await navigateDirectly(page, '/shopping-list');
+  const card = page.getByTestId('creamery-delivery');
+  await expect(card).toContainText('Today\'s creamery delivery', { timeout: 20000 });
+  const names = card.locator('.shop-delivery__name');
+  // Remembered, a plain guess, the list row that asked for it, a plain guess.
+  await expect(names).toHaveCount(4);
+  await expect.poll(async () => names.evaluateAll((inputs) => inputs.map((i) => i.value))).toEqual(['Butter', 'Whole milk', 'Chicken breasts', 'Eggnog']);
+  await page.screenshot({ path: 'test-results/creamery-delivery-1.png', fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // He calls it Milk, and the eggnog didn't come.
+  await names.nth(1).fill('Milk');
+  await card.getByRole('button', { name: 'Leave out Eggnog (Seasonal) - HG' }).click();
+  await expect(page.getByTestId('creamery-delivery-add')).toHaveText('Add 3 things to the house');
+  await page.getByTestId('creamery-delivery-add').click();
+  await expect(page.getByTestId('creamery-delivery-done')).toContainText('3 things from the creamery added to the house', { timeout: 20000 });
+  await expect(card).toHaveCount(0);
+  // In the house, in the right numbers; the name is kept; the list row is ticked as the creamery's.
+  await expect.poll(async () => Object.values((await read(request, `fridge/${FRIDGE}/timers`)) || {}).map((t) => `${t.quantity || 1} ${t.title}`).sort()).toEqual(['1 Chicken breasts', '2 Butter', '2 Milk']);
+  expect((await read(request, `${HAT}/creameryNames`))['6591']).toBe('Milk');
+  await expect.poll(async () => (await read(request, `${HAT}/grocery-catalog/cb/boughtAt`))?.shop).toBe('creamery');
+  expect(typeof (await read(request, `fridge/${FRIDGE}/creameryDelivered/${iso(0)}/takenAt`))).toBe('number');
+});

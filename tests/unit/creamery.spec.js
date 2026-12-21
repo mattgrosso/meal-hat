@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl, creameryPhotoUrl, orderMessage, smsLink, nextOpenDelivery, packagesFor, orderPlan, turns, changeSummary, readAgo } from '@/store/creamery.js';
+import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl, creameryPhotoUrl, orderMessage, smsLink, nextOpenDelivery, packagesFor, orderPlan, turns, changeSummary, readAgo, houseName, deliveriesToTakeIn, takeInLines } from '@/store/creamery.js';
 import { menuRequest, buyListWrites, storedMenu, shopPlanDue, shopPlanWrites } from '@/store/menu.js';
 import { dueNotices } from '../../aws-lambda/push/plan.mjs';
 import menuLambda from '../../aws-lambda/menu.js';
@@ -201,5 +201,36 @@ describe('the real creamery order on the list', () => {
     expect(changeSummary([{ id: '6715', mode: 'remove', asked: 1, done: 1 }], names)).toBe('Taken out: Burger patties.');
     expect(changeSummary([])).toBe('Nothing changed.');
     expect(readAgo(Date.now() - 20 * 60000)).toBe('20 minutes ago');
+  });
+});
+
+describe('a creamery delivery goes into the house', () => {
+  it('starts each item from a plain name', () => {
+    expect(houseName('Butter - Unsalted - 1 lbs - 4 sticks')).toBe('Unsalted butter');
+    expect(houseName('Chicken - Breasts')).toBe('Chicken breasts');
+    expect(houseName('Beef - Hamburger Patties')).toBe('Beef hamburger patties');
+    expect(houseName('Yogurt - Plain - 32oz')).toBe('Plain yogurt');
+    expect(houseName('Eggnog (Seasonal) - HG')).toBe('Eggnog');
+    expect(houseName('Heavy Whipping Cream - pint')).toBe('Heavy whipping cream');
+    expect(houseName('Whole Homogenized - HG')).toBe('Whole milk');
+    expect(houseName('Eggs - Large Brown - 1 dozen')).toBe('Large brown eggs');
+  });
+
+  it('offers a delivery once it has come, until it is taken in, for six days', () => {
+    const delivered = {
+      '2026-12-10': { date: '2026-12-10', items: [{ name: 'Old', qty: 1 }] },
+      '2026-12-17': { date: '2026-12-17', items: [{ name: 'In already', qty: 1 }], takenAt: 5 },
+      '2026-12-22': { date: '2026-12-22', items: [{ name: 'Butter', qty: 2 }] },
+      '2026-12-30': { date: '2026-12-30', items: [{ name: 'Not here yet', qty: 1 }] }
+    };
+    expect(deliveriesToTakeIn(delivered, new Date(2026, 11, 21, 12)).map((d) => d.date)).toEqual([]);
+    expect(deliveriesToTakeIn(delivered, new Date(2026, 11, 22, 7)).map((d) => d.date)).toEqual(['2026-12-22']);
+    expect(deliveriesToTakeIn(delivered, new Date(2026, 11, 29, 7)).map((d) => d.date)).toEqual([]);
+  });
+
+  it('names each line: what he called it before, else the list row that asked for it, else a guess', () => {
+    const lines = takeInLines({ items: [{ id: '6591', name: 'Whole Homogenized - HG', qty: 2 }, { id: '6753', name: 'Chicken - Breasts', qty: 1 }, { id: '6644', name: 'Butter - Unsalted - 1 lbs - 4 sticks', qty: 2 }, { name: 'Mystery', qty: 0 }] },
+      { remembered: { 6591: 'Milk' }, rows: [{ id: 'cb', creameryId: '6753', name: 'Chicken breast' }] });
+    expect(lines.map((l) => [l.name, l.qty, l.rowId])).toEqual([['Milk', 2, null], ['Chicken breast', 1, 'cb'], ['Unsalted butter', 2, null], ['Mystery', 1, null]]);
   });
 });

@@ -196,3 +196,57 @@ export function readAgo (readAt, now = Date.now()) {
   if (minutes < 36 * 60) return `${Math.round(minutes / 60)} hour${Math.round(minutes / 60) === 1 ? '' : 's'} ago`;
   return `${Math.round(minutes / 1440)} days ago`;
 }
+
+// ---------------------------------------------------------------------------
+// A delivery that has come goes into the house (2026-12-21). Matt: "This
+// should also help suppergood keep track of what we have in the house, yeah?"
+// Creamery food has no receipt, and Carrie adds things on the creamery's own
+// site that never touch the list. The server keeps what each delivery held
+// once it can no longer change (fridge/<key>/creameryDelivered/<date>); on
+// the day, Shopping offers to put it in the house.
+
+const MEATS = /^(beef|chicken|pork|turkey|lamb|bison|veal|duck)$/i;
+// Sizes and the creamery's own shorthand, which are not part of what a food is called.
+const NOT_A_NAME = /\d|^(hg|qt|gal|pt|pint|quart|gallon|half gallon|seasonal|each)$/i;
+const sentence = (text) => { const t = String(text).replace(/\s+/g, ' ').trim().toLowerCase(); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
+
+/**
+ * A plain name for a creamery item, to start from (he can change it, and the
+ * change is remembered): "Butter - Unsalted - 1 lbs - 4 sticks" → "Unsalted
+ * butter"; "Chicken - Breasts" → "Chicken breasts"; "Yogurt - Plain - 32oz" →
+ * "Plain yogurt"; "Whole Homogenized - HG" → "Whole milk".
+ */
+export function houseName (creameryName) {
+  const parts = String(creameryName || '').replace(/\([^)]*\)/g, ' ').split(' - ').map((part) => part.replace(/\s+/g, ' ').trim()).filter((part) => part && !NOT_A_NAME.test(part));
+  if (!parts.length) return sentence(String(creameryName || '').replace(/\([^)]*\)/g, ' '));
+  const [first, second] = parts;
+  // Their milks are named for how they're made, never "milk".
+  if (/homogenized|creamline|skim|2%|1%/i.test(first) && !/milk|cream|yogurt|kefir|butter/i.test(parts.join(' '))) return sentence(`${first.replace(/\s*homogenized/i, '')} milk`.trim());
+  if (!second) return sentence(first);
+  return MEATS.test(first) ? sentence(`${first} ${second}`) : sentence(`${second} ${first}`);
+}
+
+const dayOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Deliveries that have come (in the last six days) and are not in the house yet, oldest first. */
+export function deliveriesToTakeIn (delivered = {}, now = new Date()) {
+  const today = dayOf(now);
+  const since = dayOf(new Date(now.getTime() - 6 * DAY_MS));
+  return Object.values(delivered || {})
+    .filter((d) => d && d.date && d.date <= today && d.date >= since && !d.takenAt && Array.isArray(d.items) && d.items.length)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * The lines to offer for one delivery: [{ key, id, creamery, qty, name, rowId }].
+ * The name is what he called it last time (`remembered`: creamery id → name),
+ * else the list row that asked for it, else a plain guess. `rows` =
+ * [{ id, creameryId, name }] (the list's creamery rows, to tick when it's in).
+ */
+export function takeInLines (delivery, { remembered = {}, rows = [] } = {}) {
+  return (delivery?.items || []).map((item, i) => {
+    const id = item.id ? String(item.id) : null;
+    const row = id ? rows.find((r) => String(r.creameryId || '') === id) : null;
+    return { key: `${id || 'x'}-${i}`, id, creamery: item.name, qty: Number(item.qty) > 0 ? Number(item.qty) : 1, name: (id && remembered[id]) || row?.name || houseName(item.name), rowId: row?.id || null };
+  });
+}

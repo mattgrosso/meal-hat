@@ -1425,6 +1425,66 @@ track of where it told me to buy things."
 - Tests: `tests/unit/creamery.spec.js`, the second test in
   `tests/e2e/harris-teeter.spec.js`.
 
+
+### The creamery's real order (2026-12-21, 2.34.0 and 2.35.0)
+
+Matt (a Workbench report): "what I really like is for me to be able to or
+Carrie to be able to go to add things to our order and for you to be able to
+see when that order is coming and what's in the order … I would very much like
+to not have to think about it. Even better if you could just add stuff to our
+order for us." And on how: "don't build anything that will overload their
+systems or trigger any notice. We're not pressed for time on these checks so
+let's take it easy."
+
+- **Light on purpose.** The whole order is one ordinary page of the store
+  (Manage Orders). A read is the sign-in (three small requests, what the
+  store's own page does) and that page; a warm server keeps the sign-in for
+  15 minutes. One read a day (`meal-hat-push`, first sweep after 6 am) plus
+  "Check again" (at most every ten minutes). Requests go one at a time; a
+  refused sign-in is not retried by itself for three days. The store's robots
+  file asks crawlers to stay out; reading the household's own account is
+  Matt's call ("I'm not that worried about the robots file for my own stuff").
+- **`aws-lambda/creameryOrder.js`**: `signIn`, `ordersPage`, `parseOrders`
+  (each delivery: date, cutoff, open?, total, items), `parseCart` (the delivery
+  the store has "selected", whose rows carry item ids), `changeOrder`,
+  `withIds`, `closedWrites`. `aws-lambda/creameryRoute.js`: the app's way in,
+  `{ creamery: { read } | { change: { date, add, remove } } }` on the scan
+  endpoint. Pure parsers, tested against the page's own markup with a pretend
+  store (`tests/unit/creameryOrder.spec.js`).
+- **Changing the order** (watched once in a browser with Matt's yes): an
+  item's quick view (`/p/Ajax/quickview/pdp/<id>`) carries a one-unit link;
+  `GET /p/Ajax/order-manage/<add|remove>/<link>/-/false/<time>` answers
+  `<id>|||<new qty>|||<delivery id>|||…` or `ERROR-…` (past cutoff, maxed out,
+  not offered, paused). Two requests a unit, six units a request (the gateway
+  gives 30 s); the app sends a longer list in turns (`turns`). Only ever on a
+  tap; only the delivery the store has selected, which must be the open one.
+- **Who may:** ONE fridge. The sign-in is in both Lambdas' settings beside the
+  fridge it belongs to (`CREAMERY_EMAIL`, `CREAMERY_PASSWORD`,
+  `CREAMERY_FRIDGE`); a flag in the database would not do, since a fridge can
+  write its own node. `node scripts/creamery-signin.mjs` (Matt types the
+  password; saved to `~/.config/creamery/keys.env`, never printed) then
+  `node scripts/creamery-setup.mjs`. It is Carrie's creamery account.
+- **Kept at** `fridge/<key>/creameryOrder` = `{ readAt, deliveries, error }`
+  (the last good deliveries stay beside an error) and
+  `fridge/<key>/creameryDelivered/<date>` = what a delivery held once it could
+  no longer change (the page drops it after it arrives), plus `takenAt`.
+- **The list** (`ShoppingList.vue`, `store/creamery.js`): the green box shows
+  the real cutoff and day, each row's standing (`orderPlan`, `packagesFor`:
+  "2 lb" of a 1 lb pack is 2), "Add these to our order", "Take it out of the
+  order", what's in the order now, what's arriving, how old the read is. A
+  household with no sign-in keeps the old box (Monday guess, ticks).
+- **The menu** is told the real dates, what is already in the order and what
+  is arriving (`menuRequest` → `pantry.creameryOrder` → `creamerySection`).
+- **Notices:** "Creamery order closes today" on the real cutoff day and only
+  counting rows not yet in the order; "The creamery delivery" once it has come.
+- **Into the house:** `deliveriesToTakeIn` / `takeInLines`; the card at the
+  top of Shopping; names remembered at `<hat>/creameryNames/<creamery id>`;
+  cards made the hand-add way (`source: 'creamery'`); the list row that asked
+  for an item is ticked (`boughtAt` the creamery).
+- Not seen live yet: a real "Add these to our order" from the app (only the
+  browser test with one butter), the delivery card on a real delivery day
+  (first one: Dec 22), and whether the creamery's page changes shape.
+
 ### Plan the shop: the list changes only when asked (2026-12-17, 2.18.0)
 
 Matt: "Maybe the meal generator should only happen manually. So, I'll see

@@ -86,7 +86,7 @@ const clip = (text, max) => (String(text).length <= max ? String(text) : `${Stri
  * ({ cookDay, shopTold, checkToldFor }); `lastCheckAt` is when the kitchen
  * was last read out (ms), `listCount` how many rows wait on the shopping list.
  */
-export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, creameryCloses = null, shopPlan = null, trip = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
+export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, creameryCloses = null, creameryArrived = null, shopPlan = null, trip = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
   const { day, minute } = localTime(now);
   const next = { ...state };
   const out = [];
@@ -198,6 +198,16 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
       ? `${creameryCount} thing${creameryCount === 1 ? '' : 's'} on the list to add to the South Mountain order.`
       : 'Plan the shop to see what to get from the creamery this week.';
     out.push({ kind: 'shop', title: 'Creamery order closes today', body, path: '/shopping-list', badge: 1 });
+  }
+
+  // creamery delivery: it has come and isn't in the house yet (2026-12-21;
+  // store/creamery.js deliveriesToTakeIn). Once per delivery, mid-morning on
+  // the day or the first daytime sweep after. `creameryArrived` is
+  // { date, count }. Rides on "shop".
+  if (daytime && minute >= 10 * 60 && creameryArrived?.date && creameryArrived.date <= day && state.creameryArrivedToldFor !== creameryArrived.date) {
+    next.creameryArrivedToldFor = creameryArrived.date;
+    const count = Number(creameryArrived.count) || 0;
+    out.push({ kind: 'shop', title: 'The creamery delivery', body: `${count ? `${count} thing${count === 1 ? '' : 's'} came` : 'It came'}. Tap to put ${count === 1 ? 'it' : 'them'} in the house.`, path: '/shopping-list', badge: 1 });
   }
 
   // receipt: the shop is over and no receipt came in (store/shopTrip.js).

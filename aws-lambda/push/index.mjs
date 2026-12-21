@@ -139,6 +139,13 @@ async function sweepHat (hat, now) {
   const creamery = await creameryDaily(fridgeKey, now).catch((error) => { console.error(`creamery read for ${hat} failed:`, error.message); return null; });
   const anyone = ['cook', 'shop', 'check', 'prep'].some((kind) => recipients(push, kind).length);
   if (!anyone) return sent;
+  // A delivery that has come and isn't in the house yet (kept by the reads).
+  let creameryArrived = null;
+  if (creamery) {
+    const delivered = await db(`fridge/${fridgeKey}/creameryDelivered`, { query: 'orderBy="$key"&limitToLast=4' }).catch(() => null);
+    const waiting = Object.values(delivered || {}).filter((d) => d && d.date && !d.takenAt && Array.isArray(d.items) && d.items.length && now.getTime() - Date.parse(`${d.date}T12:00:00Z`) < 3 * 86400000).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (waiting) creameryArrived = { date: waiting.date, count: waiting.items.length };
+  }
   // The days the open orders close, once the real order has been read.
   const creameryCloses = creamery?.deliveries?.length ? creamery.deliveries.map((d) => d.closes).filter(Boolean) : null;
   const [menu, timers, log, lastRun, list, trip] = await Promise.all([
@@ -155,7 +162,7 @@ async function sweepHat (hat, now) {
   const inOpenOrders = new Set((creamery?.deliveries || []).filter((d) => d.open).flatMap((d) => d.items.map((item) => String(item.id || ''))).filter(Boolean));
   const creameryCount = Object.values(list || {}).filter((row) => row && !row.purchased && row.shop === 'creamery' && !inOpenOrders.has(String(row.creameryId || '-'))).length;
   const prepTimes = Object.fromEntries(recipients(push, 'prep').map(({ uid }) => [uid, prepTimeOf(push[uid])]));
-  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, creameryCloses, shopPlan, trip, state: push.state || {}, prepTimes, now });
+  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, creameryCloses, creameryArrived, shopPlan, trip, state: push.state || {}, prepTimes, now });
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
   for (const notice of notices) {

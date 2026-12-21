@@ -185,6 +185,16 @@ describe('the day’s read, and the reminder on the real cutoff', () => {
     expect(told(monday, ['2026-12-26', '2027-01-04'])).toBe(false)
     expect(told(monday, null)).toBe(true)
   })
+
+  it('says once that a delivery has come, from mid-morning on its day', () => {
+    const arrived = { date: '2026-12-22', count: 6 }
+    const told = (now, state = {}) => dueNotices({ creameryArrived: arrived, state, now })
+    expect(told(at('2026-12-21T16:00:00Z')).notices.some((n) => n.title === 'The creamery delivery')).toBe(false)
+    expect(told(at('2026-12-22T13:00:00Z')).notices.some((n) => n.title === 'The creamery delivery')).toBe(false) // 8 am
+    const said = told(at('2026-12-22T15:30:00Z'))
+    expect(said.notices.find((n) => n.title === 'The creamery delivery').body).toBe('6 things came. Tap to put them in the house.')
+    expect(told(at('2026-12-22T18:00:00Z'), said.state).notices.some((n) => n.title === 'The creamery delivery')).toBe(false)
+  })
 })
 
 describe('the menu is told the real order', () => {

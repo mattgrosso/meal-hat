@@ -39,6 +39,30 @@
       </section>
       <p v-if="tripDone" class="shop-trip__done" role="status">{{ tripDone }}</p>
 
+      <!-- A creamery delivery has come (store/creamery.js deliveriesToTakeIn):
+           creamery food has no receipt, and Carrie's own adds never touch the
+           list, so the order itself is what goes into the house. Each name
+           can be put right, and is remembered for that item. -->
+      <section v-if="delivery" class="shop-trip shop-delivery" data-testid="creamery-delivery" aria-labelledby="creamery-delivery-title">
+        <h2 id="creamery-delivery-title" class="shop-trip__title">{{ deliveryTitle }}</h2>
+        <p class="shop-trip__line">Put it in the house? Fix any name that isn't what you call it; it's remembered.</p>
+        <ul class="shop-delivery__lines">
+          <li v-for="line in deliveryLines" :key="line.key" class="shop-delivery__line" :class="{ 'shop-delivery__line--out': deliverySkip[line.key] }">
+            <span class="shop-delivery__qty">{{ line.qty }}</span>
+            <span class="shop-delivery__what">
+              <input v-model="deliveryNames[line.key]" type="text" class="form-control shop-delivery__name" maxlength="60" autocomplete="off" :aria-label="`What you call ${line.creamery}`" :disabled="deliverySkip[line.key] || deliveryBusy">
+              <small>{{ line.creamery }}</small>
+            </span>
+            <button type="button" class="shop-delivery__skip" :aria-pressed="!!deliverySkip[line.key]" :aria-label="deliverySkip[line.key] ? `Include ${line.creamery}` : `Leave out ${line.creamery}`" @click="deliverySkip[line.key] = !deliverySkip[line.key]">{{ deliverySkip[line.key] ? 'Include' : 'Leave out' }}</button>
+          </li>
+        </ul>
+        <div class="shop-trip__go">
+          <button type="button" class="btn btn-primary" :disabled="deliveryBusy || !deliveryCount" data-testid="creamery-delivery-add" @click="deliveryAdd">{{ deliveryBusy ? 'Adding…' : `Add ${deliveryCount} thing${deliveryCount === 1 ? '' : 's'} to the house` }}</button>
+          <button type="button" class="rv-pill" :disabled="deliveryBusy" data-testid="creamery-delivery-skip" @click="deliveryDismiss">It's already in</button>
+        </div>
+      </section>
+      <p v-if="deliveryDone" class="shop-trip__done" role="status" data-testid="creamery-delivery-done">{{ deliveryDone }}</p>
+
       <!-- Planning the shop is asked for, never automatic (store/menu.js
            shopPlanDue; Matt, 2026-12-17: "I'll see that the runway is
            getting short and I'll load the list and tell it to generate").
@@ -318,7 +342,7 @@ import { auth, db } from '@/firebase';
 import { creameryPhoto, creameryItem } from '@/utils/creameryPhoto';
 import { tickWrites, untickWrites, tripOpen, tripWaiting, tripFoods, tripCountText } from '@/store/shopTrip';
 import { handAddPlan, handAddTimer } from '@/store/fridge/handAdd';
-import { isCreamery, openOrder, nextOpenDelivery, orderPlan, changeSummary, readAgo, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, orderMessage, smsLink, CREAMERY_STORE } from '@/store/creamery';
+import { isCreamery, openOrder, nextOpenDelivery, orderPlan, changeSummary, readAgo, deliveriesToTakeIn, takeInLines, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, orderMessage, smsLink, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
 const BUSY_REASON = 'shopping-list';
@@ -348,6 +372,13 @@ export default {
       creameryNote: '',
       // Ticks over so "read 20 minutes ago" keeps up.
       creameryClock: Date.now(),
+      // A delivery being put in the house: the names as edited, lines left
+      // out, what he has called each creamery item before, and how it went.
+      deliveryNames: {},
+      deliverySkip: {},
+      creameryRemembered: {},
+      deliveryBusy: false,
+      deliveryDone: '',
       // The "Talk about the list" sheet is open.
       talking: false,
       // The map of the store is open.
@@ -401,6 +432,7 @@ export default {
   },
   async mounted () {
     this.creameryTick = setInterval(() => { this.creameryClock = Date.now(); }, 60000);
+    this.loadCreameryNames();
     this.openList();
     this.watchShopPlan();
     this.watchTrip();
@@ -448,6 +480,17 @@ export default {
         if (!id) return;
         creameryPhoto(id).then((url) => { if (this.editCreameryId === id) this.creameryPhotoSrc = url; });
       }
+    },
+    // A delivery to take in: each line starts with its name, and an edit is kept.
+    deliveryLines: {
+      immediate: true,
+      handler (lines) {
+        for (const line of lines) if (!(line.key in this.deliveryNames)) this.deliveryNames[line.key] = line.name;
+      }
+    },
+    // Names remembered from before load a moment later: they replace a guess he hasn't touched.
+    creameryRemembered () {
+      this.deliveryNames = Object.fromEntries(this.deliveryLines.map((line) => [line.key, line.name]));
     },
     // Creamery rows get the creamery's own photo (one lookup per item).
     editingGrocery () {
@@ -555,6 +598,23 @@ export default {
     },
     creameryOrder () {
       return openOrder(this.sortedShoppingList.filter(isCreamery), new Date(), this.$store.state.fridge?.creameryOrder);
+    },
+    // The oldest delivery that has come and isn't in the house yet.
+    delivery () {
+      return deliveriesToTakeIn(this.$store.state.fridge?.creameryDelivered, new Date(this.creameryClock))[0] || null;
+    },
+    deliveryLines () {
+      if (!this.delivery) return [];
+      const rows = this.sortedShoppingList.filter(isCreamery).map((row) => ({ id: row.id, creameryId: row.creameryId, name: this.nameOf(row) }));
+      return takeInLines(this.delivery, { remembered: this.creameryRemembered, rows });
+    },
+    deliveryTitle () {
+      const today = new Date(this.creameryClock);
+      const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      return this.delivery.date === iso ? 'Today\'s creamery delivery' : `The creamery delivery from ${dayLabel(this.delivery.date)}`;
+    },
+    deliveryCount () {
+      return this.deliveryLines.filter((line) => !this.deliverySkip[line.key] && String(this.deliveryNames[line.key] || '').trim()).length;
     },
     // The real next delivery that can still be changed, once the server has
     // read the creamery's own page (null for a household with no sign-in there).
@@ -696,6 +756,51 @@ export default {
     creameryLink (row) {
       return row?.creameryId ? creameryItemUrl(row.creameryId, this.nameOf(row)) : CREAMERY_STORE;
     },
+    // "Add N things to the house": each line tops up its card or starts one,
+    // as "Add something" does; its name is remembered for that creamery item;
+    // a list row that asked for it is ticked as bought at the creamery.
+    async deliveryAdd () {
+      const hat = this.$store.state.databaseTopKey;
+      const key = this.$store.state.fridgeKeyForHat;
+      const delivery = this.delivery;
+      if (!hat || !key || !delivery || this.deliveryBusy) return;
+      this.deliveryBusy = true;
+      markBusy('creamery-delivery');
+      try {
+        await this.$store.dispatch('fridge/subscribe', { key });
+        const [timers, templates] = await Promise.all([get(ref(db, `fridge/${key}/timers`)), get(ref(db, `fridge/${key}/templates`))]);
+        this.$store.commit('fridge/SET_TIMERS', timers.val());
+        this.$store.commit('fridge/SET_TEMPLATES', templates.val());
+        const lines = this.deliveryLines.filter((line) => !this.deliverySkip[line.key]).map((line) => ({ ...line, name: String(this.deliveryNames[line.key] || '').trim().slice(0, 60) })).filter((line) => line.name);
+        const names = {};
+        for (const line of lines) {
+          const plan = handAddPlan({ title: line.name, count: line.qty }, { timers: this.$store.state.fridge.timers, templates: this.$store.state.fridge.templates, catalog: this.$store.state.groceryCatalog || {} });
+          const timer = handAddTimer(plan);
+          if (timer) await this.$store.dispatch('fridge/addOrTopUpTimer', { ...timer, source: 'creamery' });
+          if (line.id) names[`creameryNames/${line.id}`] = line.name;
+        }
+        if (Object.keys(names).length) await update(ref(db, hat), names);
+        // The list rows that asked for these: ticked, bought at the creamery.
+        for (const line of lines) {
+          const row = line.rowId ? this.sortedShoppingList.find((r) => r.id === line.rowId) : null;
+          if (row) await this.markPurchased(row);
+        }
+        await update(ref(db, `fridge/${key}/creameryDelivered/${delivery.date}`), { takenAt: Date.now(), took: lines.length });
+        this.deliveryDone = `${lines.length} thing${lines.length === 1 ? '' : 's'} from the creamery added to the house. Tonight's dinners will catch up in a few minutes.`;
+      } catch (error) {
+        console.error('Could not add the creamery delivery to the house:', error);
+        this.deliveryDone = "Couldn't add them just now. Check the connection and try again.";
+      } finally {
+        this.deliveryBusy = false;
+        clearBusy('creamery-delivery');
+      }
+    },
+    // "It's already in": someone read it out or added it by hand.
+    async deliveryDismiss () {
+      const key = this.$store.state.fridgeKeyForHat;
+      if (!key || !this.delivery) return;
+      await update(ref(db, `fridge/${key}/creameryDelivered/${this.delivery.date}`), { takenAt: Date.now(), took: 0 }).catch(() => {});
+    },
     planOf (row) {
       return this.creameryPlan.find((p) => p.key === row.id) || { want: 1, have: 0, add: 0, id: null };
     },
@@ -729,6 +834,13 @@ export default {
       const { results, error } = await this.$store.dispatch('changeCreameryOrder', { date: this.creameryNext.date, remove: [{ id: plan.id, qty: Math.min(plan.have, plan.want) }], names, why: '“Take it out of the order” on the shopping list' });
       this.creameryNote = [results.length ? changeSummary(results, names) : '', error].filter(Boolean).join(' ');
       this.creameryBusy = false;
+    },
+    // What he has called each creamery item before (<hat>/creameryNames/<id>).
+    async loadCreameryNames () {
+      for (let waited = 0; waited < 8000 && !this.$store.state.databaseTopKey; waited += 250) await new Promise((resolve) => setTimeout(resolve, 250));
+      const hat = this.$store.state.databaseTopKey;
+      if (!hat) return;
+      try { this.creameryRemembered = (await get(ref(db, `${hat}/creameryNames`))).val() || {}; } catch { /* the guesses will do */ }
     },
     async checkCreamery () {
       if (this.creameryBusy) return;
@@ -1445,6 +1557,16 @@ export default {
 .shop-trip__line { margin: 0 0 0.3rem; }
 .shop-trip__foods { margin: 0 0 0.7rem; color: #4a5560; font-size: 0.88rem; }
 .shop-trip__go { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.shop-delivery { border-color: #2e6b3f; background: #f3f8f2; }
+.shop-delivery .shop-trip__title { color: #1f4d2c; }
+.shop-delivery__lines { list-style: none; margin: 0.5rem 0 0.8rem; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.shop-delivery__line { display: flex; align-items: flex-start; gap: 0.6rem; }
+.shop-delivery__line--out { opacity: 0.5; }
+.shop-delivery__qty { flex: 0 0 auto; min-width: 2rem; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: #dfeadb; color: #1f4d2c; font-weight: 800; }
+.shop-delivery__what { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.shop-delivery__name { min-height: 44px; font-size: 16px; }
+.shop-delivery__what small { color: #4a5560; font-size: 0.78rem; overflow-wrap: anywhere; }
+.shop-delivery__skip { flex: 0 0 auto; min-height: 44px; border: none; background: none; padding: 0 0.2rem; font: inherit; font-size: 0.82rem; text-decoration: underline; color: #1f4d2c; cursor: pointer; }
 .shop-trip__done { margin: 0 0 0.6rem; color: #1f4d2c; font-weight: 600; font-size: 0.9rem; }
 .shop-plan { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.2rem 0 0.6rem; }
 .shop-plan__go { width: 100%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; background: #274c77; border-color: #274c77; color: #fff; font-weight: 800; }
