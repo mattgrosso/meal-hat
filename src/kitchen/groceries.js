@@ -161,6 +161,8 @@ export function planAdd (name, { list = {}, catalog = {}, now = Date.now(), make
     };
   }
   updates[`shopping-list/${row.id}`] = row;
+  // The change log (store/changeLog.js).
+  updates[`changes/${now.toString(36)}-w${Math.random().toString(36).slice(2, 7)}`] = { at: new Date(now).toISOString(), area: 'list', what: open ? 'changed' : 'added', food: String(food.name).slice(0, 80), by: 'wall', why: 'put on at the kitchen tablet', row: row.id, ...(open ? { detail: `how many: ${Number(open.quantity) || 1} to ${row.quantity}` } : {}) };
   return { name: food.name, updates, row, food };
 }
 

@@ -799,13 +799,17 @@ export default {
           quantity: existingItem.quantity + (item.quantity || 1)
         };
 
+        // The list as it was, for the change log (the next line changes this tab's copy first).
+        const before = { ...this.$store.state.shoppingList, [existingItem.id]: { ...existingItem } };
         // Update local state immediately
         this.$store.state.shoppingList[existingItem.id] = updatedItem;
 
         // Update database
         const dbEntry = {
           path: `shopping-list/${existingItem.id}`,
-          value: updatedItem
+          value: updatedItem,
+          before,
+          why: 'added again by hand in the app'
         };
         this.$store.dispatch('updateDBValue', dbEntry);
       } else {
@@ -826,13 +830,16 @@ export default {
           addedOn: 'app'
         };
 
+        const before = { ...this.$store.state.shoppingList };
         // Update local state immediately
         this.$store.state.shoppingList[shoppingItemId] = newItem;
 
         // Update database
         const dbEntry = {
           path: `shopping-list/${shoppingItemId}`,
-          value: newItem
+          value: newItem,
+          before,
+          why: 'added by hand in the app'
         };
         this.$store.dispatch('updateDBValue', dbEntry);
       }

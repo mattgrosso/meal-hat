@@ -150,6 +150,11 @@ export const wantMenu = (fridgeKey) => dbPut(`fridge/${fridgeKey}/menuWanted`, D
 export async function useUp (fridgeKey, dinner, timers) {
   const { patch, used } = cookedPatch(dinner, timers);
   if (fridgeKey && Object.keys(patch).length) await dbPatch(`fridge/${fridgeKey}/timers`, patch);
+  // The house's own log (fridge/<key>/history), so a card that went has a reason on record.
+  if (fridgeKey) {
+    const at = new Date().toISOString();
+    for (const use of used) await dbPost(`fridge/${fridgeKey}/history`, { at, title: use.title, action: use.left ? 'recounted' : 'used up', source: 'dinner', detail: `${dinner?.name || 'a dinner'} used ${use.amount || 'some'}${use.left ? `; ${use.left} left` : ''}` }).catch(() => null);
+  }
   return used;
 }
 
@@ -165,6 +170,7 @@ export async function reportMissing ({ hat, fridgeKey, dinner, cardIds, timers }
     const title = timers?.[cardId]?.title;
     if (!title) continue;
     patch[cardId] = null;
+    await dbPost(`fridge/${fridgeKey}/history`, { at: today.toISOString(), title, action: 'removed', source: 'kitchen', detail: `not there when cooking ${dinner.name}` }).catch(() => null);
     await dbPost(`${hat}/cooking/kitchen/missing`, { food: title, dinner: dinner.name, date, at: Date.now() }).catch(() => null);
   }
   if (Object.keys(patch).length) await dbPatch(`fridge/${fridgeKey}/timers`, patch);

@@ -60,9 +60,13 @@ describe('the kitchen wall grocery list', () => {
     const ids = ['row1'];
     const plan = planAdd('lemons', { list: {}, catalog, now: 5, makeId: () => ids.shift() });
     expect(plan.name).toBe('Lemon');
-    expect(plan.updates).toEqual({
+    const logged = Object.entries(plan.updates).filter(([path]) => path.startsWith('changes/'));
+    expect(Object.fromEntries(Object.entries(plan.updates).filter(([path]) => !path.startsWith('changes/')))).toEqual({
       'shopping-list/row1': { id: 'row1', groceryId: 'g2', quantity: 1, units: 'lemon', aisle: 1.5, location: 'upstairs', source: 'manual', purchased: false, addedAt: 5, addedOn: 'wall' }
     });
+    // And the change log hears about it (store/changeLog.js).
+    expect(logged).toHaveLength(1);
+    expect(logged[0][1]).toMatchObject({ area: 'list', what: 'added', food: 'Lemon', by: 'wall', row: 'row1' });
   });
 
   it('tops up a food already waiting on the list, never a bought one', () => {
@@ -71,7 +75,8 @@ describe('the kitchen wall grocery list', () => {
       r1: { id: 'r1', groceryId: 'g1', quantity: 2, purchased: false, source: 'stock' }
     };
     const plan = planAdd('eggs', { list, catalog, now: 9 });
-    expect(Object.keys(plan.updates)).toEqual(['shopping-list/r1']);
+    expect(Object.keys(plan.updates).filter((path) => !path.startsWith('changes/'))).toEqual(['shopping-list/r1']);
+    expect(Object.values(plan.updates).find((value) => value.area === 'list')).toMatchObject({ what: 'changed', detail: 'how many: 2 to 3' });
     expect(plan.updates['shopping-list/r1']).toMatchObject({ quantity: 3, source: 'stock', addedAt: 9 });
   });
 

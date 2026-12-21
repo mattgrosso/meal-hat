@@ -873,7 +873,20 @@ const readGroceries = async ({ image, mediaType, knownFoods, inventory, catalog 
 // stores what it is handed if it is there to see it.
 const fridgeWrite = (store, path, value) => fetch(`${DATABASE_URL}/fridge/${store.key}/${path}.json?auth=${encodeURIComponent(store.token)}`, { method: 'PUT', body: JSON.stringify(value) });
 const clearMenuJob = (store) => fridgeWrite(store, 'menuJob', null).catch(() => null);
-const storeMenu = async (store, menu) => {
+// Every menu is kept, whole, with the cards it was written from: the live
+// one is overwritten each time, and on 2026-12-21 there was no way to see why
+// an earlier plan had asked for eggs. fridge/<key>/menus/<madeAt>.
+const keepMenu = (store, stored, given) => fridgeWrite(store, `menus/${stored.madeAt}`, {
+  ...stored,
+  given: {
+    asked: store.force ? 'asked for (Plan the shop or "Work the menu out again")' : 'the house changed',
+    cards: (given?.inventory || []).slice(0, 400).map((card) => `${card.title} x${card.quantity}${card.unit ? ` (a package is ${card.unit})` : ''}`),
+    keptIn: given?.stocked || [],
+    shoppingNotes: given?.shopping || [],
+    chosen: given?.chosen || []
+  }
+}).catch((error) => console.error('Could not keep the menu in the log', error?.message || error));
+const storeMenu = async (store, menu, given = null) => {
   const now = Date.now();
   const stamp = store.force ? now : (store.wanted || now);
   try {
@@ -881,6 +894,7 @@ const storeMenu = async (store, menu) => {
     const res = await fridgeWrite(store, 'menu', stored);
     if (!res.ok) throw new Error(`menu write answered ${res.status}`);
     if (store.force) await fridgeWrite(store, 'menuWanted', stamp);
+    await keepMenu(store, stored, given);
     await clearMenuJob(store);
     return now;
   } catch (error) {
@@ -902,7 +916,7 @@ const runJob = async ({ jobId }) => {
       : input.transcript !== undefined
         ? (input.inventory !== undefined ? await readPlan(input) : await readTranscript(input))
         : await readGroceries(input);
-    if (input.store && result?.kind === 'menu') result.stored = await storeMenu(input.store, result.menu);
+    if (input.store && result?.kind === 'menu') result.stored = await storeMenu(input.store, result.menu, input.pantry);
     await putJob(jobId, { status: 'done', result, finishedAt: Date.now() });
   } catch (error) {
     console.error(`Job ${jobId} failed`, error);

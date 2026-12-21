@@ -242,8 +242,32 @@ const whereFrom = (item, menu) => (item?.shop === 'creamery'
 export const shopPlanDue = (plan, menu) => Boolean(plan?.wanted && menu?.madeAt && Number(menu.madeAt) >= Number(plan.wanted) && plan.appliedFor !== menu.madeAt);
 
 /** The writes (paths under the hat) that put a planned menu's buy list on the list and close the plan. */
-export function shopPlanWrites (menu, { catalog = {}, shoppingList = {}, newId, now = Date.now() }) {
+export function shopPlanWrites (menu, { catalog = {}, shoppingList = {}, newId, now = Date.now(), by = 'plan' }) {
   const { writes, added, removed } = buyListWrites(menu, { catalog, shoppingList, newId });
+  // The change log (store/changeLog.js has the shape; repeated here because
+  // this file imports nothing): one entry per row the plan put on or took off.
+  const at = new Date(now).toISOString();
+  const names = Object.fromEntries(list(catalog).filter((entry) => entry?.id).map((entry) => [entry.id, entry.name]));
+  for (const [path, value] of Object.entries(writes)) if (path.startsWith('grocery-catalog/') && value?.id) names[value.id] = value.name;
+  const plan = `the plan from the menu of ${new Date(Number(menu?.madeAt) || now).toISOString()}`;
+  let n = 0;
+  for (const [path, value] of Object.entries({ ...writes })) {
+    const [node, id, field] = path.split('/');
+    if (node !== 'shopping-list' || field) continue;
+    const row = value || shoppingList?.[id];
+    if (!row) continue;
+    writes[`changes/${(now + n).toString(36)}-p${String(n).padStart(3, '0')}`] = {
+      at,
+      area: 'list',
+      by,
+      row: id,
+      food: String(names[row.groceryId] || row.groceryId || 'a food').slice(0, 80),
+      what: value ? 'added' : 'removed',
+      why: value ? String(row.fromMenu || plan).slice(0, 300) : `not on ${plan}`,
+      detail: value ? `${plan}${row.shop === 'creamery' ? '; creamery' : ''}${row.tryFor ? `; to try ${row.tryFor}` : ''}` : (row.fromMenu ? `it was on for: ${String(row.fromMenu).slice(0, 160)}` : '')
+    };
+    n += 1;
+  }
   return { writes: { ...writes, 'shopPlan/wanted': null, 'shopPlan/appliedFor': menu.madeAt, 'shopPlan/appliedAt': now }, added, removed };
 }
 

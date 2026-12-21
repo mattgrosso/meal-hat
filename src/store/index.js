@@ -7,6 +7,7 @@ import { requestPantry, requestStore } from '@/utils/fridge/pantry';
 import { storeRequest, storeWrites, chosenProduct, placeKey, placeStoreName, walkPlaces } from './harrisTeeter';
 import { shopPlanDue, shopPlanWrites } from './menu';
 import { talkRequest, applyTalk } from './listTalk';
+import { listChanges, changeWrites } from './changeLog.js';
 import { submitBugReport } from '@/utils/bugReports';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
@@ -279,7 +280,8 @@ export default createStore({
       if (context.state.databaseTopKey !== hat) throw new Error('The household changed while that was being worked out.');
       const { writes, done, reply, forTheApp } = applyTalk(result, request, { shoppingList, catalog, lessons, newId: uuidv4 });
       if (Object.keys(writes).length) {
-        await update(ref(db, hat), removeNaNAndUndefined(writes));
+        const entries = listChanges(shoppingList, writes, { catalog, by: 'talk', why: `he said: "${String(message).slice(0, 240)}"` });
+        await update(ref(db, hat), removeNaNAndUndefined({ ...writes, ...changeWrites(entries) }));
         await context.dispatch('loadListLessons');
       }
       // He asked for the app itself to change (Matt, 2026-12-20: "I wanna be
@@ -410,7 +412,7 @@ export default createStore({
       for (const [id, row] of Object.entries(context.state.shoppingList || {})) {
         if (row && row.purchased && toISODate(row.purchasedOn) !== today) updates[id] = null;
       }
-      if (Object.keys(updates).length) await context.dispatch('mergeDBValue', { path: 'shopping-list', value: updates });
+      if (Object.keys(updates).length) await context.dispatch('mergeDBValue', { path: 'shopping-list', value: updates, by: 'tidy', why: 'ticked on an earlier day; cleared when the list was opened' });
       return Object.keys(updates).length;
     },
 
@@ -487,6 +489,7 @@ export default createStore({
       for (const [key, row] of Object.entries(context.state.shoppingList || {})) {
         if (row && row.tryFor === name && !row.purchased) writes[`shopping-list/${key}`] = null;
       }
+      context.dispatch('logListWrites', { writes, why: `said "Not this one" to ${name}` });
       writes[`cooking/kitchen/turnedDown/${uuidv4()}`] = { name: String(name).slice(0, 80), date: new Date().toISOString().slice(0, 10) };
       await update(ref(db, hat), writes);
     },
@@ -938,13 +941,28 @@ export default createStore({
     },
 
     async updateDBValue (context, dbEntry) {
+      context.dispatch('logListWrites', { writes: { [dbEntry.path]: dbEntry.value }, before: dbEntry.before, by: dbEntry.by, why: dbEntry.why });
       return set(ref(db, `${context.state.databaseTopKey}/${dbEntry.path}`), removeNaNAndUndefined(dbEntry.value));
+    },
+    /**
+     * The change log (store/changeLog.js): what these writes do to the
+     * shopping list, kept at <hat>/changes. Compared with the list as this
+     * tab holds it; a failure to log never stops the change itself.
+     */
+    async logListWrites (context, { writes = {}, before = null, by = 'app', why = '' } = {}) {
+      try {
+        const hat = context.state.databaseTopKey;
+        if (!hat || !Object.keys(writes).some((path) => path.startsWith('shopping-list/'))) return;
+        const entries = listChanges(before || context.state.shoppingList || {}, writes, { catalog: context.state.groceryCatalog || {}, by: by || 'app', why: why || '' });
+        if (entries.length) await update(ref(db, hat), removeNaNAndUndefined(changeWrites(entries)));
+      } catch (error) { console.warn('The change log missed an entry:', error?.message || error); }
     },
     // Surgically merge a map of child keys into a node. Unlike updateDBValue's
     // set(), this only touches the keys present in dbEntry.value (a value of null
     // deletes that key) and leaves every sibling key untouched — use this for any
     // shared collection where a full overwrite could clobber concurrent edits.
     async mergeDBValue (context, dbEntry) {
+      if (dbEntry.path === 'shopping-list') context.dispatch('logListWrites', { writes: Object.fromEntries(Object.entries(dbEntry.value || {}).map(([key, value]) => [`shopping-list/${key}`, value])), by: dbEntry.by, why: dbEntry.why });
       return update(ref(db, `${context.state.databaseTopKey}/${dbEntry.path}`), removeNaNAndUndefined(dbEntry.value));
     },
     async updateUserDBValue (context, dbEntry) {

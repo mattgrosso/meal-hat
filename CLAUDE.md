@@ -1546,6 +1546,35 @@ Three reports from "Talk about the list", the day after the first shop.
   make room and still live; on a phone it stays a sheet with "On the list (N)"
   and the rows' names pinned at its top (tap for all of them).
 
+### A log of everything that changes, and why (2026-12-21, 2.31.0)
+
+Matt: "we should maintain a full log of everything that gets changed and why
+so that we can always troubleshoot." Before this, the live menu was
+overwritten each time and the list kept no history, so "why did Saturday's
+plan ask for eggs?" could not be answered.
+
+- **The list**: `<hat>/changes/<id>` (`store/changeLog.js`): every row added,
+  removed, ticked, unticked, recounted, moved or kept, with `by` (app, talk,
+  plan, wall, tidy) and `why` (the menu's reason, his words in a
+  conversation, "ticked on an earlier day"). Written by the store's
+  `updateDBValue` / `mergeDBValue` for any `shopping-list` path
+  (`logListWrites`), by the conversation and the plan in the same update as
+  the change (`shopPlanWrites` writes its own entries, so the notifications
+  Lambda logs too), and by the kitchen tablet (`groceries.js planAdd`).
+  ANY NEW WRITER of `shopping-list` must log: go through those two store
+  actions or add entries with `listChanges` + `changeWrites`.
+- **The house**: `fridge/<key>/history` already recorded every card change
+  from the app; the kitchen's "Finished", "We made something else" and "not
+  there" now write to it too (`kitchen/menu.js useUp`, `reportMissing`).
+- **Every menu is kept whole** at `fridge/<key>/menus/<madeAt>` with `given`:
+  the cards it was written from and their counts, the foods kept in, the
+  shopping notes, and whether it was asked for (`perishable-vision.js
+  keepMenu`). About 40 KB each, never pruned.
+- **`yarn trace <food>`** (`scripts/trace.mjs`; `--days N`, `--list` for the
+  list's whole log) merges all of it with the conversations and read-outs
+  into one timeline. Start there for any "why".
+- Nothing was kept before 2026-12-21.
+
 ### Sheets hold the page still (2026-12-20)
 
 Matt: scrolling in a food's sheet "scrolls the page behind it". Every sheet

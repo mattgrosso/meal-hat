@@ -89,6 +89,8 @@ test('telling it "we get eggs delivered" takes them off and teaches the list', a
   await expect(page.getByTestId('talk-list')).toContainText('Ketchup');
   await expect(page.getByTestId('talk-list')).not.toContainText('Eggs');
   await page.screenshot({ path: 'test-results/list-talk-2-sheet.png' });
+  // The change log has it, with his words as the reason (store/changeLog.js).
+  await expect.poll(async () => Object.values((await read(request, `${HAT}/changes`)) || {}).filter((c) => c.food === 'Eggs' && c.what === 'removed' && c.by === 'talk' && /delivery service/.test(c.why)).length).toBeGreaterThan(0);
 
   // What it sent: the list with why each row is there, and his words.
   expect(asked[0].pantry.kind).toBe('talk');
@@ -204,5 +206,6 @@ test('on a wide screen the conversation sits beside the list, which still works'
   // The list still takes a tap with the conversation open.
   await page.locator('.shop-item', { hasText: 'Rice' }).locator('.shop-item__tick').click();
   await expect.poll(async () => (await read(request, `${HAT}/shopping-list/b`))?.purchased).toBe(true);
+  await expect.poll(async () => Object.values((await read(request, `${HAT}/changes`)) || {}).filter((c) => c.food === 'Rice' && c.what === 'ticked' && c.by === 'app').length).toBeGreaterThan(0);
   await page.screenshot({ path: 'test-results/list-talk-3-beside.png' });
 });
