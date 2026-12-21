@@ -116,6 +116,14 @@ test('the creamery order is its own box, and a tick says where the food came fro
   await expect(box.locator('.shop-item__creamery-link').first()).toHaveAttribute('href', 'https://store.southmountaincreamery.com/p/shop/item/11/chicken-thighs-boneless');
   expect(await box.evaluate((el) => el.scrollWidth <= Math.ceil(el.getBoundingClientRect().width))).toBe(true);
 
+  // "compose a message to Carrie": the order goes to the share sheet as one text.
+  await page.evaluate(() => { navigator.share = async (data) => { window.__shared = data; }; });
+  await box.getByRole('button', { name: 'Send the order to Carrie' }).click();
+  const shared = await page.evaluate(() => window.__shared?.text || '');
+  expect(shared).toMatch(/^Creamery order, closes Monday, /);
+  expect(shared).toContain('- Chicken - Thighs - Boneless (2 lb)');
+  expect(shared).toContain('https://store.southmountaincreamery.com/p/shop/item/11/chicken-thighs-boneless');
+
   await box.getByRole('button', { name: /is in the creamery order/ }).click();
   await expect.poll(async () => (await read(request, `${HAT}/grocery-catalog/th/boughtAt`))?.shop).toBe('creamery');
 

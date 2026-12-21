@@ -68,3 +68,22 @@ export function movePatch (row, toCreamery, now = new Date()) {
   }
   return { shop: null, orderBy: null, arrives: null, creameryId: null };
 }
+
+/**
+ * The order as one message for Carrie, who places it (Matt, 2026-12-21: "can
+ * we instead just have the button compose a message to Carrie that she then
+ * can easily act on"). Each item: its name, how many, and its own page.
+ * `items` = [{ name, amount, url }].
+ */
+export function orderMessage ({ orderBy, items = [] } = {}) {
+  const lines = [orderBy ? `Creamery order, closes ${dayLabel(orderBy)}:` : 'Creamery order:', ''];
+  for (const item of items) {
+    if (!item?.name) continue;
+    lines.push(`- ${item.name}${item.amount ? ` (${item.amount})` : ''}`);
+    if (item.url) lines.push(`  ${item.url}`);
+  }
+  return lines.join('\n').trim();
+}
+
+/** A new text with the message filled in, for a phone that can't share. */
+export const smsLink = (text) => `sms:&body=${encodeURIComponent(text)}`;

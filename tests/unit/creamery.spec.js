@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl, creameryPhotoUrl } from '@/store/creamery.js';
+import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl, creameryPhotoUrl, orderMessage, smsLink } from '@/store/creamery.js';
 import { menuRequest, buyListWrites, storedMenu, shopPlanDue, shopPlanWrites } from '@/store/menu.js';
 import { dueNotices } from '../../aws-lambda/push/plan.mjs';
 import menuLambda from '../../aws-lambda/menu.js';
@@ -32,6 +32,27 @@ describe('the creamery order', () => {
     expect(movePatch({}, true, thursday)).toEqual({ shop: 'creamery', orderBy: '2026-12-21', arrives: '2026-12-24' });
     expect(movePatch({ shop: 'creamery' }, false)).toEqual({ shop: null, orderBy: null, arrives: null, creameryId: null });
     expect(creameryItemUrl('123', 'Chicken - Thighs')).toBe('https://store.southmountaincreamery.com/p/shop/item/123/chicken-thighs');
+  });
+});
+
+describe('the order as a message for Carrie', () => {
+  it('names the deadline, then each item with how many and its page', () => {
+    const text = orderMessage({
+      orderBy: '2026-12-21',
+      items: [
+        { name: 'Chicken Thighs', amount: '2 lb', url: 'https://store.southmountaincreamery.com/p/shop/item/11/chicken-thighs' },
+        { name: 'Salmon', amount: '', url: '' },
+        { name: '' }
+      ]
+    });
+    expect(text).toBe([
+      'Creamery order, closes Monday, December 21:',
+      '',
+      '- Chicken Thighs (2 lb)',
+      '  https://store.southmountaincreamery.com/p/shop/item/11/chicken-thighs',
+      '- Salmon'
+    ].join('\n'));
+    expect(smsLink('a & b')).toBe('sms:&body=a%20%26%20b');
   });
 });
 

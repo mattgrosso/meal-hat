@@ -1612,3 +1612,13 @@ sheet needs one of the two, and `overscroll-behavior: contain` on whatever
 scrolls inside it. Creamery rows and their sheet link to the item's own page
 at the creamery (`creameryItemUrl`; the item number alone opens the right
 page, checked live), or the store when the menu named no item.
+
+### Send the order to Carrie (2026-12-21, 2.33.0)
+
+Carrie places the creamery order. The box's button is "Send the order to
+Carrie" (it replaced "Open the creamery's store"): `creamery.js orderMessage`
+writes one text (the deadline, each item with its amount and its own page)
+and it goes to the phone's share sheet; with no share sheet a phone opens a
+new text (`smsLink`), a computer copies it. No number is stored (he picks
+Carrie in the sheet) and sending ticks nothing: a tick still means it is in
+the order. Checked in `tests/e2e/harris-teeter.spec.js`.

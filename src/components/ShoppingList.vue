@@ -111,7 +111,10 @@
             <a :href="creameryLink(ingredient)" target="_blank" rel="noopener" class="shop-item__creamery-link">Open at the creamery <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
           </li>
         </ul>
-        <a :href="creameryStore" target="_blank" rel="noopener" class="rv-pill shop-creamery__open">Open the creamery's store <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
+        <!-- Carrie places the order (Matt, 2026-12-21), so the box writes it
+             to her: the phone's share sheet, or a new text where there is none. -->
+        <button type="button" class="rv-pill shop-creamery__open shop-creamery__send" @click="sendCreameryOrder">Send the order to Carrie <i class="bi bi-send" aria-hidden="true"/></button>
+        <p v-if="creamerySent" class="shop-new__line shop-creamery__sent" role="status">{{ creamerySent }}</p>
       </section>
 
       <!-- The list, aisle by aisle. A tap on the circle and it's in the cart.
@@ -293,7 +296,7 @@ import { auth, db } from '@/firebase';
 import { creameryPhoto } from '@/utils/creameryPhoto';
 import { tickWrites, untickWrites, tripOpen, tripWaiting, tripFoods, tripCountText } from '@/store/shopTrip';
 import { handAddPlan, handAddTimer } from '@/store/fridge/handAdd';
-import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, CREAMERY_STORE } from '@/store/creamery';
+import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, orderMessage, smsLink, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
 const BUSY_REASON = 'shopping-list';
@@ -310,6 +313,8 @@ export default {
     return {
       // Products whose store photo failed to load (none on file): hidden.
       brokenPhotos: {},
+      // What happened to "Send the order to Carrie" on a computer (copied).
+      creamerySent: '',
       // The creamery's photo of the row in the sheet, once looked up.
       creameryPhotoSrc: null,
       // The creamery's photos for the rows on the list, by its item id.
@@ -522,9 +527,6 @@ export default {
     creameryIdsOnList () {
       return [...new Set(this.sortedShoppingList.filter((row) => isCreamery(row) && row.creameryId).map((row) => String(row.creameryId)))];
     },
-    creameryStore () {
-      return CREAMERY_STORE;
-    },
     editingIsCreamery () {
       return isCreamery(this.liveRow || this.editingRow);
     },
@@ -626,6 +628,34 @@ export default {
     // ignores the name after it), or the store when the menu named no item.
     creameryLink (row) {
       return row?.creameryId ? creameryItemUrl(row.creameryId, this.nameOf(row)) : CREAMERY_STORE;
+    },
+    creameryMessage () {
+      return orderMessage({
+        orderBy: this.creameryOrder.orderBy,
+        items: this.creameryRows.map((row) => ({ name: this.nameOf(row), amount: this.amountOf(row), url: this.creameryLink(row) }))
+      });
+    },
+    async sendCreameryOrder () {
+      const text = this.creameryMessage();
+      this.creamerySent = '';
+      if (navigator.share) {
+        try {
+          await navigator.share({ text });
+          return;
+        } catch (error) {
+          if (error?.name === 'AbortError') return; // they closed the sheet
+        }
+      }
+      if (/iPhone|iPad|Android/i.test(navigator.userAgent || '')) {
+        window.location.href = smsLink(text);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        this.creamerySent = 'Copied. Paste it into a message to Carrie.';
+      } catch {
+        this.creamerySent = 'Couldn\'t open a message here. Try it from your phone.';
+      }
     },
 
     // Plan the shop: a fresh menu, asked for here; its buy list goes on the
