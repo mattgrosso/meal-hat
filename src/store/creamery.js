@@ -28,8 +28,22 @@ export function creameryWeek (now = new Date()) {
   return { orderBy: iso(monday), arrives: iso(new Date(monday.getTime() + 3 * DAY_MS)) };
 }
 
-/** The order the creamery rows belong to: theirs, unless it has closed. */
-export function openOrder (rows = [], now = new Date()) {
+/**
+ * The real order (2026-12-21): the server reads the creamery's own page once
+ * a day and on a tap (aws-lambda/creameryOrder.js) and keeps it at
+ * fridge/<key>/creameryOrder = { readAt, deliveries: [{ date, label, closes,
+ * open, total, items: [{ id?, name, size, qty, price }] }], error }.
+ * The next delivery that can still be changed, or null.
+ */
+export function nextOpenDelivery (order, now = new Date()) {
+  const today = iso(now);
+  return (order?.deliveries || []).filter((d) => d && d.open && d.closes && d.closes >= today).sort((a, b) => a.date.localeCompare(b.date))[0] || null;
+}
+
+/** The order the creamery rows belong to: the real one when it's known, else theirs, unless it has closed. */
+export function openOrder (rows = [], now = new Date(), order = null) {
+  const real = nextOpenDelivery(order, now);
+  if (real) return { orderBy: real.closes, arrives: real.date, real: true };
   const today = iso(now);
   const stamped = rows.map((row) => row?.orderBy).filter((day) => day && day >= today).sort()[0];
   return stamped ? { orderBy: stamped, arrives: iso(new Date(new Date(`${stamped}T12:00:00`).getTime() + 3 * DAY_MS)) } : creameryWeek(now);
@@ -87,3 +101,98 @@ export function orderMessage ({ orderBy, items = [] } = {}) {
 
 /** A new text with the message filled in, for a phone that can't share. */
 export const smsLink = (text) => `sms:&body=${encodeURIComponent(text)}`;
+
+// ---------------------------------------------------------------------------
+// Adding the list's creamery rows to the real order (2026-12-21). Matt: "I
+// remove anything I don't want you to order and then click one button to add
+// all of the items to our cart in the correct quantities."
+
+const UNIT_WORDS = { lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb', oz: 'oz', ounce: 'oz', ounces: 'oz', count: 'count', ct: 'count', dozen: 'dozen', gallon: 'gallon', gallons: 'gallon', quart: 'quart', quarts: 'quart', pint: 'pint', pints: 'pint' };
+const measure = (text) => {
+  const m = String(text || '').toLowerCase().match(/(\d+(?:\.\d+)?|\.\d+)\s*([a-z]+)?/);
+  if (!m) return null;
+  return { n: Number(m[1]), unit: UNIT_WORDS[m[2]] || (m[2] ? null : '') };
+};
+
+/**
+ * How many of the creamery's packages a row means. "2 lb" of something sold
+ * by the 1 lb is 2; "1 lb" of something sold by the 1.5 lb is 1; a bare "2"
+ * is two packages; anything that can't be compared is 1. Never more than 6.
+ */
+export function packagesFor (amount, size) {
+  const want = measure(amount);
+  if (!want || !(want.n > 0)) return 1;
+  if (want.unit === '') return Math.max(1, Math.min(6, Math.round(want.n)));
+  const pack = measure(size);
+  if (!pack || !(pack.n > 0) || !want.unit || want.unit !== pack.unit) return 1;
+  return Math.max(1, Math.min(6, Math.ceil(want.n / pack.n - 0.01)));
+}
+
+/** How many of an item a delivery holds now (by the creamery's item id). */
+export const inOrderQty = (delivery, creameryId) => (creameryId ? (delivery?.items || []).filter((item) => String(item.id || '') === String(creameryId)).reduce((sum, item) => sum + (Number(item.qty) || 0), 0) : 0);
+
+/**
+ * What a tap would do. `rows` = [{ key, name, creameryId, amount, size }].
+ * → [{ key, name, id, want, have, add }]: `add` is how many more the order
+ * needs to reach what the row means. A row with no creamery item can't be added.
+ */
+export function orderPlan (rows = [], delivery = null) {
+  return rows.map((row) => {
+    const id = row.creameryId ? String(row.creameryId) : null;
+    const want = packagesFor(row.amount, row.size);
+    const have = inOrderQty(delivery, id);
+    return { key: row.key, name: row.name, id, want, have, add: id ? Math.max(0, want - have) : 0 };
+  });
+}
+
+/** [{ id, qty }] cut into turns of at most `max` units, splitting a big one. */
+export function turns (list = [], max = 6) {
+  const out = [[]];
+  let room = max;
+  for (const row of list) {
+    let left = row.qty;
+    while (left > 0) {
+      if (!room) { out.push([]); room = max; }
+      const take = Math.min(left, room);
+      out[out.length - 1].push({ id: row.id, qty: take });
+      left -= take;
+      room -= take;
+    }
+  }
+  return out.filter((turn) => turn.length);
+}
+
+/**
+ * What happened, in a sentence or two. `results` = the server's
+ * [{ id, mode, asked, done, why }] from every turn; `names` = id → name.
+ */
+export function changeSummary (results = [], names = {}) {
+  const byId = new Map();
+  for (const r of results) {
+    const key = `${r.mode}:${r.id}`;
+    const sum = byId.get(key) || { ...r, asked: 0, done: 0, why: '' };
+    sum.asked += r.asked; sum.done += r.done; sum.why = r.why || sum.why;
+    byId.set(key, sum);
+  }
+  const all = [...byId.values()];
+  const added = all.filter((r) => r.mode === 'add' && r.done > 0);
+  const removed = all.filter((r) => r.mode === 'remove' && r.done > 0);
+  const short = all.filter((r) => r.done < r.asked);
+  const label = (r) => `${r.done > 1 ? `${r.done} ` : ''}${names[r.id] || 'an item'}`;
+  const listed = (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+  const lines = [];
+  if (added.length) lines.push(`Added to the order: ${listed(added.map(label))}.`);
+  if (removed.length) lines.push(`Taken out: ${listed(removed.map(label))}.`);
+  for (const r of short) lines.push(`${r.mode === 'add' ? 'Couldn’t add' : 'Couldn’t take out'} ${names[r.id] || 'an item'}${r.done ? ` (got ${r.done} of ${r.asked})` : ''}: ${r.why || 'the creamery didn’t take it'}.`);
+  return lines.join(' ') || 'Nothing changed.';
+}
+
+/** "read 20 minutes ago" for the line under the box. */
+export function readAgo (readAt, now = Date.now()) {
+  const minutes = Math.round((now - Number(readAt || 0)) / 60000);
+  if (!readAt || minutes < 0) return '';
+  if (minutes < 2) return 'just now';
+  if (minutes < 60) return `${minutes} minutes ago`;
+  if (minutes < 36 * 60) return `${Math.round(minutes / 60)} hour${Math.round(minutes / 60) === 1 ? '' : 's'} ago`;
+  return `${Math.round(minutes / 1440)} days ago`;
+}

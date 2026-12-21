@@ -19,6 +19,10 @@ export const ideasPath = (key) => `${fridgeRoot(key)}/ideas`
 // Food the coming week's meals will use, published by the signed-in app so
 // Today's idea leaves it alone: see spokenFor.js.
 export const spokenForPath = (key) => `${fridgeRoot(key)}/spokenFor`
+// The household's real creamery order, read by the server (store/creamery.js),
+// and what has come in past deliveries.
+export const creameryOrderPath = (key) => `${fridgeRoot(key)}/creameryOrder`
+export const creameryDeliveredPath = (key) => `${fridgeRoot(key)}/creameryDelivered`
 
 // The pointer that lets a SIGNED-IN phone find its own fridge without being
 // handed the secret in a URL. Readable only by the hat's members, so the

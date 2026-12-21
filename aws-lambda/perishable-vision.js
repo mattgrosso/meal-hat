@@ -32,6 +32,7 @@ const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');
 // The shopping list's judgement, the fridge tidy and the package sizes (2026-11-30).
 const { pantryRequestError, readPantry } = require('./pantry.js');
 const { handleStore } = require('./kroger.js');
+const { handleCreamery } = require('./creameryRoute.js');
 
 const client = new Anthropic();
 const s3 = new S3Client({});
@@ -1025,6 +1026,11 @@ exports.handler = async (event) => {
     try { body = JSON.parse(event.body || '{}'); } catch { /* submitJob says so */ }
     if (body && body.store && typeof body.store === 'object') {
       return response(200, await handleStore(body.store));
+    }
+    // The household's creamery order (creameryRoute.js): read it, or add to
+    // and take out of it on a tap. Only the one linked fridge gets anywhere.
+    if (body && body.creamery && typeof body.creamery === 'object') {
+      return response(200, await handleCreamery(body.creamery, { key: auth.key, token: idToken }));
     }
 
     if (!withinRateLimit(auth.key)) {

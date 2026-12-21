@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl, creameryPhotoUrl, orderMessage, smsLink } from '@/store/creamery.js';
+import { creameryWeek, openOrder, boughtAt, movePatch, creameryItemUrl, creameryPhotoUrl, orderMessage, smsLink, nextOpenDelivery, packagesFor, orderPlan, turns, changeSummary, readAgo } from '@/store/creamery.js';
 import { menuRequest, buyListWrites, storedMenu, shopPlanDue, shopPlanWrites } from '@/store/menu.js';
 import { dueNotices } from '../../aws-lambda/push/plan.mjs';
 import menuLambda from '../../aws-lambda/menu.js';
 import creameryLambda from '../../aws-lambda/creamery.js';
+
+// 2026-12-21: the real order, read from the creamery's own page.
 
 // Matt, 2026-12-17: the planner should suggest things from the creamery, "but
 // we need to update our order by a certain date", "Carrie will eat meat from
@@ -146,5 +148,58 @@ describe('creameryPhotoUrl', () => {
     expect(creameryPhotoUrl(undefined)).toBe(null);
     expect(creameryPhotoUrl(['https://evil.example/x.jpg'])).toBe(null);
     expect(creameryPhotoUrl(['/a/../b.jpg'])).toBe(null);
+  });
+});
+
+describe('the real creamery order on the list', () => {
+  const order = {
+    readAt: 1,
+    deliveries: [
+      { date: '2026-12-22', closes: null, open: false, items: [{ id: '6644', name: 'Butter', qty: 2 }] },
+      { date: '2026-12-30', closes: '2026-12-26', open: true, total: 50.06, items: [{ id: '6715', name: 'Beef - Hamburger Patties', qty: 1 }, { id: '6753', name: 'Chicken - Breasts', qty: 1 }] },
+      { date: '2027-01-07', closes: '2027-01-04', open: true, items: [] }
+    ]
+  };
+
+  it('uses the real cutoff and delivery day, and moves on once an order has closed', () => {
+    expect(nextOpenDelivery(order, new Date(2026, 11, 21, 15)).date).toBe('2026-12-30');
+    expect(openOrder([], new Date(2026, 11, 21, 15), order)).toEqual({ orderBy: '2026-12-26', arrives: '2026-12-30', real: true });
+    expect(nextOpenDelivery(order, new Date(2026, 11, 27, 9)).date).toBe('2027-01-07');
+    // No sign-in at the creamery: the old Monday-to-Thursday guess.
+    expect(openOrder([], new Date(2026, 11, 21, 15), null)).toEqual(creameryWeek(new Date(2026, 11, 21, 15)));
+  });
+
+  it('turns what a row means into the creamery’s packages', () => {
+    expect(packagesFor('2 lb', '1 lb')).toBe(2);
+    expect(packagesFor('1 lb', '1.5 lb')).toBe(1);
+    expect(packagesFor('2.5 lbs', '1 lb')).toBe(3);
+    expect(packagesFor('3', '6 count')).toBe(3);
+    expect(packagesFor('', '1 lb')).toBe(1);
+    expect(packagesFor('2 bunches', '1 lb')).toBe(1);
+    expect(packagesFor('40 lb', '1 lb')).toBe(6);
+  });
+
+  it('plans a tap: only what the order still lacks, and nothing for a row with no creamery item', () => {
+    const plan = orderPlan([
+      { key: 'a', name: 'Chicken breasts', creameryId: '6753', amount: '2 lb', size: '1 lb' },
+      { key: 'b', name: 'Burger patties', creameryId: 6715, amount: '', size: '1.5 lb' },
+      { key: 'c', name: 'Bacon', creameryId: '6800', amount: '1 lb', size: '1 lb' },
+      { key: 'd', name: 'Something by hand', creameryId: null, amount: '2', size: '' }
+    ], order.deliveries[1]);
+    expect(plan.map((p) => [p.key, p.want, p.have, p.add])).toEqual([['a', 2, 1, 1], ['b', 1, 1, 0], ['c', 1, 0, 1], ['d', 2, 0, 0]]);
+  });
+
+  it('sends a long list in turns of six units', () => {
+    expect(turns([{ id: '1', qty: 4 }, { id: '2', qty: 5 }, { id: '3', qty: 1 }])).toEqual([[{ id: '1', qty: 4 }, { id: '2', qty: 2 }], [{ id: '2', qty: 3 }, { id: '3', qty: 1 }]]);
+    expect(turns([])).toEqual([]);
+  });
+
+  it('says what happened in plain words', () => {
+    const names = { 6753: 'Chicken breasts', 6800: 'Bacon', 6715: 'Burger patties' };
+    expect(changeSummary([{ id: '6753', mode: 'add', asked: 1, done: 1 }, { id: '6800', mode: 'add', asked: 2, done: 0, why: 'it isn’t offered for this delivery' }], names))
+      .toBe('Added to the order: Chicken breasts. Couldn’t add Bacon: it isn’t offered for this delivery.');
+    expect(changeSummary([{ id: '6715', mode: 'remove', asked: 1, done: 1 }], names)).toBe('Taken out: Burger patties.');
+    expect(changeSummary([])).toBe('Nothing changed.');
+    expect(readAgo(Date.now() - 20 * 60000)).toBe('20 minutes ago');
   });
 });

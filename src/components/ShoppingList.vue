@@ -95,11 +95,11 @@
            the farm delivery, under the order's deadline. A tick means it's in
            the order; the food then counts as the creamery's (Carrie eats its
            meat). -->
-      <section v-if="creameryRows.length" class="shop-creamery" aria-labelledby="creamery-title">
+      <section v-if="creameryRows.length || creameryNext" class="shop-creamery" aria-labelledby="creamery-title" data-testid="creamery-box">
         <p class="shop-new__eyebrow shop-creamery__eyebrow">South Mountain Creamery</p>
         <h2 id="creamery-title" class="shop-creamery__title">Order by {{ dayLabel(creameryOrder.orderBy) }}</h2>
-        <p class="shop-new__line">Arrives {{ dayLabel(creameryOrder.arrives) }}. Tick each one once it's in the order.</p>
-        <ul class="shop-items">
+        <p class="shop-new__line">Arrives {{ dayLabel(creameryOrder.arrives) }}.<template v-if="!creameryNext"> Tick each one once it's in the order.</template></p>
+        <ul v-if="creameryRows.length" class="shop-items">
           <li v-for="ingredient in creameryRows" :key="ingredient.id" class="shop-item shop-item--creamery">
             <button type="button" class="shop-item__photo" tabindex="-1" aria-hidden="true" @click="openGroceryEditor(ingredient)"><img v-if="rowPhoto(ingredient)" :key="rowPhoto(ingredient)" :src="rowPhoto(ingredient)" alt="" loading="lazy" @error="photoFailed(ingredient)"></button>
             <button type="button" class="shop-item__main" @click="openGroceryEditor(ingredient)">
@@ -107,13 +107,35 @@
               <span v-if="metaOf(ingredient).length" class="shop-meta"><span class="shop-meta__row"><span v-for="part in metaOf(ingredient)" :key="part.key" class="shop-meta__part" :class="`shop-meta__part--${part.key}`">{{ part.text }}</span></span></span>
               <span v-if="whyOf(ingredient)" class="shop-why">{{ whyOf(ingredient) }}</span>
             </button>
-            <button type="button" class="shop-item__tick" :aria-label="`${nameOf(ingredient)} is in the creamery order`" @click="markPurchased(ingredient)"><span/></button>
-            <a :href="creameryLink(ingredient)" target="_blank" rel="noopener" class="shop-item__creamery-link">Open at the creamery <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
+            <!-- The real order is known: the row says where it stands in it. -->
+            <template v-if="creameryNext">
+              <span class="shop-creamery__state" :class="{ 'shop-creamery__state--in': planOf(ingredient).have >= planOf(ingredient).want }" :data-testid="`creamery-state-${ingredient.id}`">{{ creameryStateOf(ingredient) }}</span>
+              <button v-if="planOf(ingredient).have > 0" type="button" class="shop-item__creamery-link shop-creamery__out" :disabled="creameryBusy" @click="takeOutOfOrder(ingredient)">Take it out of the order</button>
+              <a v-else :href="creameryLink(ingredient)" target="_blank" rel="noopener" class="shop-item__creamery-link">Open at the creamery <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
+            </template>
+            <template v-else>
+              <button type="button" class="shop-item__tick" :aria-label="`${nameOf(ingredient)} is in the creamery order`" @click="markPurchased(ingredient)"><span/></button>
+              <a :href="creameryLink(ingredient)" target="_blank" rel="noopener" class="shop-item__creamery-link">Open at the creamery <i class="bi bi-box-arrow-up-right" aria-hidden="true"/></a>
+            </template>
           </li>
         </ul>
-        <!-- Carrie places the order (Matt, 2026-12-21), so the box writes it
-             to her: the phone's share sheet, or a new text where there is none. -->
-        <button type="button" class="rv-pill shop-creamery__open shop-creamery__send" @click="sendCreameryOrder">Send the order to Carrie <i class="bi bi-send" aria-hidden="true"/></button>
+        <!-- One tap puts what the list wants into the real order (Matt,
+             2026-12-21: "I remove anything I don't want you to order and then
+             click one button"). Never by itself. -->
+        <template v-if="creameryNext">
+          <button v-if="creameryToAdd.length" type="button" class="rv-pill shop-creamery__add" :disabled="creameryBusy" data-testid="creamery-add" @click="addToOrder">{{ creameryBusy ? 'Adding to the order…' : creameryAddLabel }}</button>
+          <p v-if="creameryNote" class="shop-new__line shop-creamery__sent" role="status" data-testid="creamery-note">{{ creameryNote }}</p>
+          <p class="shop-new__line shop-creamery__now" data-testid="creamery-now"><strong>In the order now{{ creameryNext.total ? ` ($${creameryNext.total.toFixed(2)})` : '' }}:</strong> {{ creameryNowText }}</p>
+          <p v-if="creameryArriving" class="shop-new__line shop-creamery__now"><strong>{{ creameryArriving.head }}</strong> {{ creameryArriving.text }}</p>
+          <p class="shop-new__line shop-creamery__read">
+            <template v-if="creameryReadError">Couldn't read the creamery's order ({{ creameryReadError }}). Showing it as of {{ creameryReadAgo || 'earlier' }}.</template>
+            <template v-else>Read from the creamery {{ creameryReadAgo }}.</template>
+            <button type="button" class="shop-creamery__again" :disabled="creameryBusy" @click="checkCreamery">Check again</button>
+          </p>
+        </template>
+        <!-- Carrie places the order (Matt, 2026-12-21), so the box can still
+             write it to her: the phone's share sheet, or a new text. -->
+        <button v-if="creameryRows.length" type="button" class="rv-pill shop-creamery__open shop-creamery__send" @click="sendCreameryOrder">Send the order to Carrie <i class="bi bi-send" aria-hidden="true"/></button>
         <p v-if="creamerySent" class="shop-new__line shop-creamery__sent" role="status">{{ creamerySent }}</p>
       </section>
 
@@ -293,10 +315,10 @@ import { inNewBox, jobIsLive } from '@/store/menu';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { get, onValue, ref, update } from 'firebase/database';
 import { auth, db } from '@/firebase';
-import { creameryPhoto } from '@/utils/creameryPhoto';
+import { creameryPhoto, creameryItem } from '@/utils/creameryPhoto';
 import { tickWrites, untickWrites, tripOpen, tripWaiting, tripFoods, tripCountText } from '@/store/shopTrip';
 import { handAddPlan, handAddTimer } from '@/store/fridge/handAdd';
-import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, orderMessage, smsLink, CREAMERY_STORE } from '@/store/creamery';
+import { isCreamery, openOrder, nextOpenDelivery, orderPlan, changeSummary, readAgo, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, orderMessage, smsLink, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
 const BUSY_REASON = 'shopping-list';
@@ -319,6 +341,13 @@ export default {
       creameryPhotoSrc: null,
       // The creamery's photos for the rows on the list, by its item id.
       creameryPhotos: {},
+      // The creamery's package size for the rows on the list, by its item id.
+      creamerySizes: {},
+      // Adding to or taking out of the real order is under way; what came of it.
+      creameryBusy: false,
+      creameryNote: '',
+      // Ticks over so "read 20 minutes ago" keeps up.
+      creameryClock: Date.now(),
       // The "Talk about the list" sheet is open.
       talking: false,
       // The map of the store is open.
@@ -371,6 +400,7 @@ export default {
     }
   },
   async mounted () {
+    this.creameryTick = setInterval(() => { this.creameryClock = Date.now(); }, 60000);
     this.openList();
     this.watchShopPlan();
     this.watchTrip();
@@ -390,6 +420,7 @@ export default {
     // Remove the listeners added in mounted / setupReloadProtection so they don't
     // accumulate on every visit to this page.
     clearInterval(this.shopPlanPoll);
+    clearInterval(this.creameryTick);
     this.gone = true;
     if (this.stopTrip) this.stopTrip();
     document.removeEventListener('click', this.handleDocumentClick);
@@ -431,6 +462,7 @@ export default {
           if (id in this.creameryPhotos) continue;
           this.creameryPhotos[id] = null;
           creameryPhoto(id).then((url) => { this.creameryPhotos[id] = url; });
+          creameryItem(id).then((item) => { if (item?.size) this.creamerySizes[id] = item.size; });
         }
       }
     },
@@ -513,7 +545,7 @@ export default {
       if (this.planningShop) return 'About four minutes. You can leave; the list fills in by itself.';
       const at = Number(this.shopPlan?.appliedAt);
       const when = at ? new Date(at).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' }) : '';
-      const creamery = `Creamery order closes ${dayLabel(creameryWeek().orderBy).split(',')[0]}.`;
+      const creamery = `Creamery order closes ${this.creameryNext ? dayLabel(this.creameryOrder.orderBy) : dayLabel(creameryWeek().orderBy).split(',')[0]}.`;
       return when ? `Last planned ${when}. ${creamery}` : `Plans the next week's buying from what's in the house. ${creamery}`;
     },
 
@@ -522,7 +554,42 @@ export default {
       return this.sortedShoppingList.filter((row) => isCreamery(row) && !inNewBox(row));
     },
     creameryOrder () {
-      return openOrder(this.sortedShoppingList.filter(isCreamery));
+      return openOrder(this.sortedShoppingList.filter(isCreamery), new Date(), this.$store.state.fridge?.creameryOrder);
+    },
+    // The real next delivery that can still be changed, once the server has
+    // read the creamery's own page (null for a household with no sign-in there).
+    creameryNext () {
+      return nextOpenDelivery(this.$store.state.fridge?.creameryOrder);
+    },
+    // Each creamery row against that delivery: how many it means, how many are in.
+    creameryPlan () {
+      return orderPlan(this.creameryRows.map((row) => ({ key: row.id, name: this.nameOf(row), creameryId: row.creameryId, amount: this.amountOf(row), size: this.creamerySizes[String(row.creameryId)] || '' })), this.creameryNext);
+    },
+    creameryToAdd () {
+      return this.creameryPlan.filter((p) => p.add > 0);
+    },
+    creameryAddLabel () {
+      const units = this.creameryToAdd.reduce((sum, p) => sum + p.add, 0);
+      const things = this.creameryToAdd.length;
+      return things === 1 ? `Add ${units > 1 ? `${units} ` : ''}${this.creameryToAdd[0].name} to our order` : `Add these ${things} to our order`;
+    },
+    creameryNowText () {
+      const items = this.creameryNext?.items || [];
+      return items.length ? items.map((item) => `${item.qty > 1 ? `${item.qty} ` : ''}${item.name}`).join(', ') : 'nothing yet.';
+    },
+    // A delivery on its way that can no longer be changed.
+    creameryArriving () {
+      const today = new Date(this.creameryClock);
+      const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const coming = (this.$store.state.fridge?.creameryOrder?.deliveries || []).find((d) => !d.open && d.date >= iso && d.items.length);
+      if (!coming) return null;
+      return { head: coming.date === iso ? 'Arriving today:' : `Arriving ${dayLabel(coming.date)}:`, text: coming.items.map((item) => `${item.qty > 1 ? `${item.qty} ` : ''}${item.name}`).join(', ') };
+    },
+    creameryReadAgo () {
+      return readAgo(this.$store.state.fridge?.creameryOrder?.readAt, this.creameryClock);
+    },
+    creameryReadError () {
+      return this.$store.state.fridge?.creameryOrder?.error?.message || '';
     },
     creameryIdsOnList () {
       return [...new Set(this.sortedShoppingList.filter((row) => isCreamery(row) && row.creameryId).map((row) => String(row.creameryId)))];
@@ -628,6 +695,47 @@ export default {
     // ignores the name after it), or the store when the menu named no item.
     creameryLink (row) {
       return row?.creameryId ? creameryItemUrl(row.creameryId, this.nameOf(row)) : CREAMERY_STORE;
+    },
+    planOf (row) {
+      return this.creameryPlan.find((p) => p.key === row.id) || { want: 1, have: 0, add: 0, id: null };
+    },
+    creameryStateOf (row) {
+      const plan = this.planOf(row);
+      if (!plan.id) return 'Not matched to a creamery item';
+      if (plan.have >= plan.want) return plan.have > 1 ? `${plan.have} in the order` : 'In the order';
+      const size = this.creamerySizes[plan.id];
+      const more = plan.have ? `${plan.add} more` : `${plan.add}`;
+      return `Will add ${more}${size ? ` (${size} each)` : ''}`;
+    },
+    creameryNames () {
+      return Object.fromEntries(this.creameryPlan.filter((p) => p.id).map((p) => [p.id, p.name]));
+    },
+    async addToOrder () {
+      if (this.creameryBusy || !this.creameryNext) return;
+      this.creameryBusy = true;
+      this.creameryNote = '';
+      const names = this.creameryNames();
+      const add = this.creameryToAdd.map((p) => ({ id: p.id, qty: p.add }));
+      const { results, error } = await this.$store.dispatch('changeCreameryOrder', { date: this.creameryNext.date, add, names, why: '“Add these to our order” on the shopping list' });
+      this.creameryNote = [results.length ? changeSummary(results, names) : '', error].filter(Boolean).join(' ');
+      this.creameryBusy = false;
+    },
+    async takeOutOfOrder (row) {
+      const plan = this.planOf(row);
+      if (this.creameryBusy || !this.creameryNext || !plan.id || !plan.have) return;
+      this.creameryBusy = true;
+      this.creameryNote = '';
+      const names = this.creameryNames();
+      const { results, error } = await this.$store.dispatch('changeCreameryOrder', { date: this.creameryNext.date, remove: [{ id: plan.id, qty: Math.min(plan.have, plan.want) }], names, why: '“Take it out of the order” on the shopping list' });
+      this.creameryNote = [results.length ? changeSummary(results, names) : '', error].filter(Boolean).join(' ');
+      this.creameryBusy = false;
+    },
+    async checkCreamery () {
+      if (this.creameryBusy) return;
+      this.creameryBusy = true;
+      try { await this.$store.dispatch('readCreameryOrder'); } catch { /* the line under the box says how old it is */ }
+      this.creameryClock = Date.now();
+      this.creameryBusy = false;
     },
     creameryMessage () {
       return orderMessage({
@@ -1389,6 +1497,14 @@ export default {
 .shop-creamery .shop-item__tick span { border-color: #2e6b3f; }
 .shop-item--creamery { flex-wrap: wrap; row-gap: 0; }
 .shop-item__creamery-link { flex: 0 0 auto; width: calc(100% - 52px - 0.6rem); display: inline-flex; align-items: center; gap: 0.35rem; min-height: 40px; margin: -0.3rem 0 0.2rem calc(52px + 0.6rem); color: #2e6b3f; font-size: 0.88rem; font-weight: 700; text-decoration: none; }
+.shop-creamery__state { flex: 0 0 auto; width: calc(100% - 52px - 0.6rem); margin: -0.2rem 0 0 calc(52px + 0.6rem); font-size: 0.85rem; font-weight: 700; color: #7a5a12; }
+.shop-creamery__state--in { color: #2e6b3f; }
+.shop-creamery__out { border: none; background: none; padding: 0; text-align: left; font: inherit; font-size: 0.85rem; text-decoration: underline; color: #1f4d2c; min-height: 44px; cursor: pointer; }
+.shop-creamery__add { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: 0.7rem; background: #2e6b3f; border-color: #2e6b3f; color: #fff; font-weight: 800; }
+.shop-creamery__add:disabled { opacity: 0.7; }
+.shop-creamery__now { margin-top: 0.6rem; }
+.shop-creamery__read { margin-top: 0.4rem; font-size: 0.8rem; opacity: 0.8; }
+.shop-creamery__again { border: none; background: none; padding: 0 0 0 0.4rem; font: inherit; text-decoration: underline; color: inherit; min-height: 32px; cursor: pointer; }
 .shop-creamery__open { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.6rem; min-height: 44px; text-decoration: none; }
 .shop-where { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin: 0 0 0.8rem; }
 .shop-where__choices { display: flex; gap: 0.4rem; }

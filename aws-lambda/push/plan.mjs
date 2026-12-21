@@ -86,7 +86,7 @@ const clip = (text, max) => (String(text).length <= max ? String(text) : `${Stri
  * ({ cookDay, shopTold, checkToldFor }); `lastCheckAt` is when the kitchen
  * was last read out (ms), `listCount` how many rows wait on the shopping list.
  */
-export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, shopPlan = null, trip = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
+export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, creameryCloses = null, shopPlan = null, trip = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
   const { day, minute } = localTime(now);
   const next = { ...state };
   const out = [];
@@ -187,7 +187,10 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
   // update our order by a certain date"). Said once that morning. Planning
   // the shop is by hand now, so when it hasn't been done this week the
   // notice asks for it; when it has, it says what to add. Rides on "shop".
-  const monday = new Date(`${day}T12:00:00Z`).getUTCDay() === 1;
+  // Since 2026-12-21 the real order is read (creameryOrder.js): `creameryCloses`
+  // is the days the open orders close, and a holiday week's Saturday cutoff is
+  // told on the Saturday. Without it (not linked, or not read yet): Mondays.
+  const monday = Array.isArray(creameryCloses) ? creameryCloses.includes(day) : new Date(`${day}T12:00:00Z`).getUTCDay() === 1;
   const plannedLately = Number(shopPlan?.appliedAt) > 0 && now.getTime() - Number(shopPlan.appliedAt) < 6 * DAY;
   if (daytime && monday && state.creameryToldFor !== day && (creameryCount > 0 || !plannedLately)) {
     next.creameryToldFor = day;
@@ -228,4 +231,17 @@ export function recipients (push = {}, kind) {
   return Object.entries(push || {})
     .filter(([uid, person]) => uid !== 'state' && person?.wants?.[kind] && person.subscriptions && Object.keys(person.subscriptions).length)
     .map(([uid, person]) => ({ uid, subscriptions: person.subscriptions }));
+}
+
+/**
+ * Is the day's one read of the creamery's order due? Once a day, from six in
+ * the morning the household's time; never soon after a refused sign-in.
+ * `record` is fridge/<key>/creameryOrder.
+ */
+export function creameryReadDue (record, now = new Date()) {
+  const { day, minute } = localTime(now);
+  if (minute < 6 * 60) return false;
+  if (record?.error?.refused && now.getTime() - record.error.at < 3 * DAY) return false;
+  const last = Math.max(Number(record?.readAt) || 0, Number(record?.error?.at) || 0);
+  return !last || localTime(new Date(last)).day !== day;
 }

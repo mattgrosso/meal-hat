@@ -54,6 +54,30 @@ function creameryItems (hits = []) {
     .slice(0, 220);
 }
 
+// Every item the creamery sells, by name → its id (milk and butter too, which
+// the menu's list above leaves out). The order page names its items but only
+// numbers the ones in the delivery it has up; this numbers the rest. Asked of
+// the catalog search, not the store, once a day per warm server.
+let idsCached = null;
+let idsAt = 0;
+async function creameryIdsByName ({ fetchImpl = fetch, now = Date.now() } = {}) {
+  if (idsCached && now - idsAt < DAY_MS) return idsCached;
+  const response = await fetchImpl(`https://${APP_ID}-dsn.algolia.net/1/indexes/${INDEX}/query`, {
+    method: 'POST',
+    headers: { 'X-Algolia-Application-Id': APP_ID, 'X-Algolia-API-Key': SEARCH_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: '', hitsPerPage: 1000, attributesToRetrieve: ['ID', 'Name'] })
+  });
+  if (!response.ok) throw new Error(`creamery catalog ${response.status}`);
+  const map = {};
+  for (const hit of (await response.json()).hits || []) {
+    const name = String(hit.Name || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (name && hit.ID) map[name] = String(hit.ID);
+  }
+  idsCached = map;
+  idsAt = now;
+  return map;
+}
+
 const iso = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 
 /**
@@ -69,15 +93,32 @@ function creameryWeek (today) {
 
 const weekday = (isoDay) => new Date(`${isoDay}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
-/** The prompt's section on the creamery. */
-function creamerySection (items, today) {
+const isDay = (value) => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value);
+const lines = (value, max = 40) => (Array.isArray(value) ? value : []).filter((l) => typeof l === 'string' && l.length > 0 && l.length <= 300).slice(0, max);
+
+/**
+ * The household's real order as the app sent it (read from the creamery's own
+ * page, 2026-12-21), checked: → { orderBy, arrives, inOrder: [lines],
+ * arriving: { date, items } | null }, or null when there is none to trust.
+ */
+function realOrder (sent, today) {
+  if (!sent || !isDay(sent.orderBy) || !isDay(sent.arrives) || sent.orderBy < today || sent.arrives < sent.orderBy) return null;
+  const arriving = sent.arriving && isDay(sent.arriving.date) && sent.arriving.date >= today ? { date: sent.arriving.date, items: lines(sent.arriving.items) } : null;
+  return { orderBy: sent.orderBy, arrives: sent.arrives, inOrder: lines(sent.inOrder), arriving: arriving && arriving.items.length ? arriving : null };
+}
+
+/** The prompt's section on the creamery. `real` (realOrder) replaces the Monday-to-Thursday guess. */
+function creamerySection (items, today, real = null) {
   if (!items?.length) return '';
-  const { orderBy, arrives } = creameryWeek(today);
+  const { orderBy, arrives } = real || creameryWeek(today);
+  const already = real && real.inOrder.length ? `\nALREADY IN THAT ORDER (do not put these in "buy" again unless a dinner needs more than is there; plan dinners knowing they are coming):\n${real.inOrder.map((l) => `- ${l}`).join('\n')}\n` : '';
+  const coming = real && real.arriving ? `\nARRIVING ${weekday(real.arriving.date)} (ordered, can no longer be changed, not in the house yet):\n${real.arriving.items.map((l) => `- ${l}`).join('\n')}\n` : '';
   return `
 SOUTH MOUNTAIN CREAMERY (their farm delivery)
-A local farm that delivers to the house once a week. The next order closes ${weekday(orderBy)} and arrives ${weekday(arrives)}. Meat and fish from here is the only meat Carrie eats; the cards above say "from the creamery" where that is what they are. What it sells now (name, size, price):
+A local farm that delivers to the house once a week. The next order closes ${weekday(orderBy)} and arrives ${weekday(arrives)}. Meat and fish from here is the only meat Carrie eats; the cards above say "from the creamery" where that is what they are.${already}${coming}
+What it sells now (name, size, price):
 ${items.map((i) => `- ${i.name} (${i.size || 'each'}, $${i.price.toFixed(2)})`).join('\n')}
 `;
 }
 
-module.exports = { creameryCatalog, creameryItems, creameryWeek, creamerySection, KINDS };
+module.exports = { creameryCatalog, creameryItems, creameryIdsByName, creameryWeek, creamerySection, realOrder, KINDS };

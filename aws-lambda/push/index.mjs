@@ -14,7 +14,10 @@
 import crypto from 'node:crypto';
 import webpush from 'web-push';
 import apns from './apnsSend.cjs';
-import { dueNotices, recipients, prepTimeOf } from './plan.mjs';
+import { dueNotices, recipients, prepTimeOf, creameryReadDue } from './plan.mjs';
+import creameryRoute from '../creameryRoute.js';
+import creameryOrder from '../creameryOrder.js';
+import creameryCatalog from '../creamery.js';
 import { mirrorMenuFeed, sameMirrorFeed, shopPlanDue, shopPlanWrites } from '../../src/store/menu.js';
 
 const DATABASE_URL = 'https://meal-hat-default-rtdb.firebaseio.com';
@@ -98,6 +101,26 @@ async function finishShopPlan (hat) {
   return { ...plan, wanted: null, appliedFor: menu.madeAt, appliedAt: writes['shopPlan/appliedAt'] };
 }
 
+// The linked household's creamery order, read once a day (creameryOrder.js;
+// four small requests). Env: CREAMERY_EMAIL, CREAMERY_PASSWORD, CREAMERY_FRIDGE.
+// → the record now at fridge/<key>/creameryOrder, or null for any other fridge.
+async function creameryDaily (fridgeKey, now) {
+  if (!creameryRoute.linked(fridgeKey)) return null;
+  const record = await db(`fridge/${fridgeKey}/creameryOrder`);
+  if (!creameryReadDue(record, now)) return record;
+  let next;
+  const byName = await creameryCatalog.creameryIdsByName({ now: now.getTime() }).catch(() => ({}));
+  try { next = creameryRoute.goodRecord(await creameryOrder.readOrders({ ...creameryRoute.creds(), now: now.getTime(), byName })); } catch (error) {
+    next = creameryRoute.badRecord(record, error, now.getTime());
+    console.error('creamery order read failed:', error.message);
+  }
+  await db(`fridge/${fridgeKey}/creameryOrder`, { method: 'PUT', body: next });
+  const closed = creameryOrder.closedWrites(next.deliveries);
+  if (Object.keys(closed).length) await db(`fridge/${fridgeKey}`, { method: 'PATCH', body: closed });
+  if (!next.error) console.log(`creamery order read: ${next.deliveries.length} deliveries`);
+  return next;
+}
+
 async function sweepHat (hat, now) {
   await publishMirror(hat, now).catch((error) => console.error(`mirror feed for ${hat} failed:`, error.message));
   const push = await db(`${hat}/push`);
@@ -111,11 +134,13 @@ async function sweepHat (hat, now) {
     await db(`${hat}/push/${uid}/hello`, { method: 'DELETE' }).catch(() => {});
   }
   const shopPlan = await finishShopPlan(hat).catch((error) => { console.error(`shop plan for ${hat} failed:`, error.message); return null; });
-  const anyone = ['cook', 'shop', 'check', 'prep'].some((kind) => recipients(push, kind).length);
-  if (!anyone) return sent;
-
   const fridgeKey = await db(`${hat}/fridgeKey`);
   if (!fridgeKey) return sent;
+  const creamery = await creameryDaily(fridgeKey, now).catch((error) => { console.error(`creamery read for ${hat} failed:`, error.message); return null; });
+  const anyone = ['cook', 'shop', 'check', 'prep'].some((kind) => recipients(push, kind).length);
+  if (!anyone) return sent;
+  // The days the open orders close, once the real order has been read.
+  const creameryCloses = creamery?.deliveries?.length ? creamery.deliveries.map((d) => d.closes).filter(Boolean) : null;
   const [menu, timers, log, lastRun, list, trip] = await Promise.all([
     db(`fridge/${fridgeKey}/menu`), db(`fridge/${fridgeKey}/timers`),
     db(`${hat}/cooking/kitchen/log`, { query: 'orderBy="$key"&limitToLast=10' }),
@@ -125,9 +150,12 @@ async function sweepHat (hat, now) {
   ]);
   const lastCheckAt = Date.parse(Object.values(lastRun || {})[0]?.at || '') || 0;
   const listCount = Object.values(list || {}).filter((row) => row && !row.purchased).length;
-  const creameryCount = Object.values(list || {}).filter((row) => row && !row.purchased && row.shop === 'creamery').length;
+  // Creamery rows still to go into the order: with the real order read, a
+  // row whose item is already in an open delivery no longer counts.
+  const inOpenOrders = new Set((creamery?.deliveries || []).filter((d) => d.open).flatMap((d) => d.items.map((item) => String(item.id || ''))).filter(Boolean));
+  const creameryCount = Object.values(list || {}).filter((row) => row && !row.purchased && row.shop === 'creamery' && !inOpenOrders.has(String(row.creameryId || '-'))).length;
   const prepTimes = Object.fromEntries(recipients(push, 'prep').map(({ uid }) => [uid, prepTimeOf(push[uid])]));
-  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, shopPlan, trip, state: push.state || {}, prepTimes, now });
+  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, creameryCloses, shopPlan, trip, state: push.state || {}, prepTimes, now });
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
   for (const notice of notices) {

@@ -55,7 +55,7 @@ const norm = (name) => String(name || '').trim().toLowerCase();
  * hat; `recipes` the weeknight recipes (for their minutes); `log`, `tried`,
  * `passes` and `missing` are the kitchen's own records (<hat>/cooking/kitchen).
  */
-export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = {}, log = {}, tried = {}, passes = {}, missing = {}, lessons = {}, chosen = [], turnedDown = {}, now = new Date() } = {}) {
+export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = {}, log = {}, tried = {}, passes = {}, missing = {}, lessons = {}, chosen = [], turnedDown = {}, creameryOrder = null, now = new Date() } = {}) {
   const today = iso(now);
   const byName = new Map(list(catalog).filter((entry) => entry?.name).map((entry) => [norm(entry.name), entry]));
   const inventory = Object.entries(timers || {})
@@ -131,7 +131,15 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
   const refusedNames = new Set(list(turnedDown).map((t) => String(t?.name || '').toLowerCase()));
   const already = list(chosen).filter((t) => t && t.name && !refusedNames.has(String(t.name).toLowerCase())).slice(0, 4)
     .map((t) => line(`${t.name}${t.line ? `: ${t.line}` : ''}${(t.buy || []).length ? ` (needs ${(t.buy || []).map((b) => b.name).join(', ')})` : ''}`));
-  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(amounts.length ? { amounts } : {}), ...(shopping.length ? { shopping } : {}), ...(stocked.length ? { stocked } : {}), ...(already.length ? { chosen: already } : {}), today } };
+  // The creamery's real order, when the server has read it (store/creamery.js):
+  // the real cutoff and delivery day, what is already in the next order (so
+  // the plan doesn't ask for it again) and what is about to arrive.
+  const deliveries = list(creameryOrder?.deliveries).filter((d) => d && d.date >= today);
+  const openOne = deliveries.filter((d) => d.open && d.closes && d.closes >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const coming = deliveries.filter((d) => !d.open && list(d.items).length).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const named = (d) => list(d?.items).map((item) => line(`${item.qty > 1 ? `${item.qty} x ` : ''}${item.name}${item.size ? ` (${item.size})` : ''}`)).slice(0, 40);
+  const creamery = openOne ? { orderBy: openOne.closes, arrives: openOne.date, inOrder: named(openOne), ...(coming ? { arriving: { date: coming.date, items: named(coming) } } : {}) } : null;
+  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(creamery ? { creameryOrder: creamery } : {}), ...(amounts.length ? { amounts } : {}), ...(shopping.length ? { shopping } : {}), ...(stocked.length ? { stocked } : {}), ...(already.length ? { chosen: already } : {}), today } };
 }
 
 /** Can this dinner be made from the cards as they stand? Also what it lacks. A card within 15% of the amount counts: "about half a bag" is not a measurement. */

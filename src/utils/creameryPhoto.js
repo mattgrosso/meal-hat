@@ -11,19 +11,26 @@ const SEARCH_KEY = '2210760d93f8d38758c41cb563586f27';
 const INDEX = 'prod_SMCLive_Middletown';
 const found = new Map();
 
-export function creameryPhoto (id, fetchImpl = fetch) {
+/** The creamery's own record of an item: { name, size, price, photo }, or null. One lookup per item per page load. */
+export function creameryItem (id, fetchImpl = fetch) {
   const key = String(id || '');
   if (!/^\d{1,10}$/.test(key)) return Promise.resolve(null);
   if (!found.has(key)) {
     found.set(key, fetchImpl(`https://${APP_ID}-dsn.algolia.net/1/indexes/${INDEX}/query`, {
       method: 'POST',
       headers: { 'X-Algolia-Application-Id': APP_ID, 'X-Algolia-API-Key': SEARCH_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: '', filters: `objectID:${key}`, hitsPerPage: 1, attributesToRetrieve: ['ImgPaths'] })
+      body: JSON.stringify({ query: '', filters: `objectID:${key}`, hitsPerPage: 1, attributesToRetrieve: ['ImgPaths', 'Name', 'Measurement', 'Price'] })
     })
       .then((response) => (response.ok ? response.json() : null))
-      .then((data) => creameryPhotoUrl(data?.hits?.[0]?.ImgPaths))
+      .then((data) => {
+        const hit = data?.hits?.[0];
+        if (!hit) return null;
+        return { name: String(hit.Name || '').replace(/\s+/g, ' ').trim(), size: String(hit.Measurement || '').replace(/\.00\b/, '').trim(), price: Number(hit.Price) || 0, photo: creameryPhotoUrl(hit.ImgPaths) };
+      })
       .catch(() => null)
-      .then((url) => { if (!url) found.delete(key); return url; }));
+      .then((item) => { if (!item) found.delete(key); return item; }));
   }
   return found.get(key);
 }
+
+export const creameryPhoto = (id, fetchImpl = fetch) => creameryItem(id, fetchImpl).then((item) => item?.photo || null);

@@ -3,11 +3,12 @@ import { onValue, ref, set, get, update, push, query, orderByKey, limitToLast } 
 import { GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut } from "firebase/auth";
 import { isNativeShell, nativeGoogleSignIn } from '@/utils/houseShell.js';
 import { db, auth, authReady, firebaseConfig } from '@/firebase';
-import { requestPantry, requestStore } from '@/utils/fridge/pantry';
+import { requestPantry, requestStore, requestCreamery } from '@/utils/fridge/pantry';
 import { storeRequest, storeWrites, chosenProduct, placeKey, placeStoreName, walkPlaces } from './harrisTeeter';
 import { shopPlanDue, shopPlanWrites } from './menu';
 import { talkRequest, applyTalk } from './listTalk';
 import { listChanges, changeWrites } from './changeLog.js';
+import { turns } from './creamery.js';
 import { submitBugReport } from '@/utils/bugReports';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
@@ -439,6 +440,49 @@ export default createStore({
       if (context.state.databaseTopKey !== hat) return;
       const writes = storeWrites(result, request, context.state.groceryCatalog || {});
       if (Object.keys(writes).length) await update(ref(db, `${hat}/grocery-catalog`), removeNaNAndUndefined(writes));
+    },
+    // ---- the creamery's real order (aws-lambda/creameryRoute.js) ----
+    /** Ask the server to read the order now (it won't more than every ten minutes). → { linked, order } */
+    async readCreameryOrder (context) {
+      const key = context.state.fridge?.fridgeKey;
+      if (!key) return { linked: false };
+      const user = await authReady.then(() => auth.currentUser);
+      const idToken = user ? await user.getIdToken() : '';
+      return requestCreamery({ read: true }, { householdKey: key, idToken });
+    },
+    /**
+     * Add to and take out of one delivery, on a tap. Sent in turns of six
+     * units (a request has thirty seconds). → { results, error }; the order
+     * itself comes back through the fridge's listener.
+     * `why` is for the change log: what he tapped.
+     */
+    async changeCreameryOrder (context, { date, add = [], remove = [], names = {}, why = '' }) {
+      const key = context.state.fridge?.fridgeKey;
+      if (!key) return { results: [], error: 'Not connected to a fridge.' };
+      const user = await authReady.then(() => auth.currentUser);
+      const idToken = user ? await user.getIdToken() : '';
+      const results = [];
+      let error = '';
+      const send = async (change) => {
+        const answer = await requestCreamery({ change: { date, ...change } }, { householdKey: key, idToken });
+        if (answer.linked === false) { error = 'This household has no creamery sign-in.'; return false; }
+        if (answer.busy) { error = 'The creamery order is already being changed. Try again in a minute.'; return false; }
+        if (answer.error) { error = answer.error; return false; }
+        results.push(...(answer.results || []));
+        return true;
+      };
+      try {
+        for (const turn of turns(remove)) if (!(await send({ remove: turn }))) break;
+        if (!error) for (const turn of turns(add)) if (!(await send({ add: turn }))) break;
+      } catch (failure) { error = failure.message || 'Could not reach the creamery.'; }
+      // Kept in the change log, like every other change to what is being bought.
+      const hat = context.state.databaseTopKey;
+      const done = results.filter((r) => r.done > 0);
+      if (hat && done.length) {
+        const entries = done.map((r) => ({ at: new Date().toISOString(), area: 'creamery', what: r.mode === 'add' ? 'added to the order' : 'taken out of the order', food: names[r.id] || `creamery item ${r.id}`, by: 'app', why: why || 'a tap on the shopping list', detail: `${r.done} for the ${date} delivery; now ${r.qty} in the order` }));
+        update(ref(db, hat), removeNaNAndUndefined(changeWrites(entries))).catch(() => {});
+      }
+      return { results, error };
     },
     /** Products at the store for a search, for picking the right one by hand. */
     async searchStore (context, term) {

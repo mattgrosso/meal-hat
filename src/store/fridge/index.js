@@ -12,7 +12,7 @@ import { db, ensureSession } from '@/firebase'
 import { sortTimers, formatDaySpan } from './timers'
 import { foldObservation } from './shelfLife'
 import { sortHistory, HISTORY_LIMIT } from './history'
-import { timersPath, templatesPath, historyPath, templateKey } from './paths'
+import { timersPath, templatesPath, historyPath, templateKey, creameryOrderPath, creameryDeliveredPath } from './paths'
 import { topUpPlan } from './inHouse'
 
 // Every real fridge has templates — the migration wrote them and every
@@ -43,6 +43,10 @@ export default {
     timers: {},
     templates: {},
     history: {},
+    // The household's real creamery order, read by the server, and what has
+    // come in past deliveries (store/creamery.js). Null: not linked, or not read yet.
+    creameryOrder: null,
+    creameryDelivered: {},
     loading: false,
     subscribedTo: null,
 
@@ -90,6 +94,8 @@ export default {
     SET_TIMERS (state, timers) { state.timers = timers || {} },
     SET_TEMPLATES (state, templates) { state.templates = templates || {} },
     SET_HISTORY (state, history) { state.history = history || {} },
+    SET_CREAMERY_ORDER (state, order) { state.creameryOrder = order || null },
+    SET_CREAMERY_DELIVERED (state, delivered) { state.creameryDelivered = delivered || {} },
     SET_SUBSCRIBED_TO (state, key) { state.subscribedTo = key || null },
     CLEAR (state) {
       state.timers = {}
@@ -170,6 +176,11 @@ export default {
       }, (error) => {
         console.error('Failed to load fridge history:', error)
       }))
+
+      // The creamery's order, for the household that has one. Small, and its
+      // absence is the ordinary case.
+      listeners.push(onValue(ref(db, creameryOrderPath(key)), (snapshot) => commit('SET_CREAMERY_ORDER', snapshot.val()), () => {}))
+      listeners.push(onValue(query(ref(db, creameryDeliveredPath(key)), limitToLast(6)), (snapshot) => commit('SET_CREAMERY_DELIVERED', snapshot.val()), () => {}))
     },
 
     // Detach everything `subscribe` attached and forget the fridge.

@@ -28,7 +28,7 @@
 // those amounts (src/store/menu.js), so it stays true as dinners are cooked
 // without asking again.
 
-const { creameryCatalog, creamerySection, creameryWeek } = require('./creamery.js');
+const { creameryCatalog, creamerySection, creameryWeek, realOrder } = require('./creamery.js');
 
 const MODEL = 'claude-opus-5-5';
 const MAX_CARDS = 400;
@@ -328,15 +328,17 @@ const readMenu = async (pantry, { readStructured }) => {
   let creamery = [];
   try { creamery = await creameryCatalog(); } catch (error) { console.log('menu: creamery catalog unavailable -', error.message); }
   const today = pantry.today || new Date().toISOString().slice(0, 10);
+  // The real order, when the app has it (it replaces the Monday guess).
+  const real = realOrder(pantry.creameryOrder, today);
   const parsed = await readStructured({
     model: MODEL,
     max_tokens: MENU_MAX_TOKENS,
     thinking: { type: 'adaptive' },
     output_config: { format: { type: 'json_schema', schema: MENU_SCHEMA } },
-    messages: [{ role: 'user', content: [{ type: 'text', text: buildMenuPrompt({ ...pantry, creamery: creamerySection(creamery, today) }) }] }]
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildMenuPrompt({ ...pantry, creamery: creamerySection(creamery, today, real) }) }] }]
   }, 'The menu was too long to write in one go.');
   const { menu, dropped } = checkMenu(parsed, pantry.inventory, creamery);
-  if (creamery.length) menu.creamery = creameryWeek(today);
+  if (creamery.length) menu.creamery = real ? { orderBy: real.orderBy, arrives: real.arrives } : creameryWeek(today);
   if (dropped.length) console.log('menu: dropped', dropped.length, '-', dropped.join(' | '));
   if (!menu.dinners.length && !menu.buy.length) {
     const error = new Error(NO_MENU);

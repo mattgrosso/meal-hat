@@ -33,7 +33,8 @@ export async function ensureMenu ({ hat, fridgeKey, idToken, meals, catalog, sta
     const kitchen = (await read(`${hat}/cooking/kitchen`).catch(() => null)) || {}
     const recipes = (await read(`${hat}/cooking/dinners`).catch(() => null)) || {}
     const lessons = (await read(`${hat}/list-lessons`).catch(() => null)) || {}
-    const request = menuRequest({ timers, catalog, meals, recipes, log: kitchen.log, tried: kitchen.tried, passes: kitchen.passes, missing: kitchen.missing, lessons, chosen: menu?.tryNext, turnedDown: kitchen.turnedDown })
+    const creameryOrder = await read(`fridge/${fridgeKey}/creameryOrder`).catch(() => null)
+    const request = menuRequest({ timers, catalog, meals, recipes, log: kitchen.log, tried: kitchen.tried, passes: kitchen.passes, missing: kitchen.missing, lessons, chosen: menu?.tryNext, turnedDown: kitchen.turnedDown, creameryOrder })
     // The server stores the finished menu itself (aws-lambda/perishable-vision.js
     // storeMenu), so a phone that is locked or reloaded while it waits (about
     // four minutes) loses nothing. Matt, 2026-12-17: "The work it out again

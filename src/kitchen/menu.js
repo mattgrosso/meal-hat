@@ -99,7 +99,8 @@ export async function ensureMenu ({ hat, fridgeKey, menu, wanted, job, data }) {
   try {
     const kitchen = await dbGet(`${hat}/cooking/kitchen`).catch(() => null);
     const lessons = await dbGet(`${hat}/list-lessons`).catch(() => null);
-    const request = menuRequest({ timers: data.timers, catalog: data.catalog, meals: data.meals, recipes: data.recipes || {}, log: kitchen?.log, tried: kitchen?.tried, passes: kitchen?.passes, missing: kitchen?.missing, lessons: lessons || {}, chosen: menu?.tryNext, turnedDown: kitchen?.turnedDown });
+    const creameryOrder = await dbGet(`fridge/${fridgeKey}/creameryOrder`).catch(() => null);
+    const request = menuRequest({ timers: data.timers, catalog: data.catalog, meals: data.meals, recipes: data.recipes || {}, log: kitchen?.log, tried: kitchen?.tried, passes: kitchen?.passes, missing: kitchen?.missing, lessons: lessons || {}, chosen: menu?.tryNext, turnedDown: kitchen?.turnedDown, creameryOrder });
     // The server stores the finished menu itself (perishable-vision.js storeMenu).
     const started = await fetch(SCAN_URL, { method: 'POST', headers, body: JSON.stringify({ pantry: { ...request.pantry, store: { wanted, force: false } } }) });
     const { jobId, error } = await started.json().catch(() => ({}));
