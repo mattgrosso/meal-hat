@@ -251,7 +251,7 @@ export default {
         : topUpPlan(timer, state.timers)
       // Food came in (a receipt, mostly): the menu is behind. Flagged here,
       // for each item; whoever rewrites it waits for the flag to settle.
-      if (source === 'scan' || source === 'receipt') dispatch('wantMenu')
+      if (source === 'scan' || source === 'receipt' || source === 'trip') dispatch('wantMenu')
       if (!plan) return dispatch('addTimer', { ...timer, source })
       try {
         await update(ref(db, `${timersPath(state.fridgeKey)}/${plan.id}`), {

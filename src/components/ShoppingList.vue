@@ -25,6 +25,20 @@
 
       <p class="shop-status rv-muted"><strong class="shop-status__count">{{ sortedShoppingList.length }} to buy</strong></p>
 
+      <!-- The shop is over and no receipt came in (store/shopTrip.js; the
+           notifications Lambda asks the same thing). A receipt is still the
+           way food comes in; this is for one that was lost or forgotten. -->
+      <section v-if="tripShown" class="shop-trip" data-testid="shop-trip" aria-labelledby="shop-trip-title">
+        <h2 id="shop-trip-title" class="shop-trip__title">Did you get a receipt?</h2>
+        <p class="shop-trip__line">You ticked {{ tripCount }} {{ tripWhen }}, and no receipt has been scanned since.</p>
+        <p class="shop-trip__foods">{{ tripNames }}</p>
+        <div class="shop-trip__go">
+          <button type="button" class="btn btn-primary" :disabled="tripBusy" data-testid="shop-trip-add" @click="tripAdd">{{ tripBusy ? 'Adding…' : 'Add them to the house' }}</button>
+          <button type="button" class="rv-pill" :disabled="tripBusy" data-testid="shop-trip-later" @click="tripLater">No, I'll scan it</button>
+        </div>
+      </section>
+      <p v-if="tripDone" class="shop-trip__done" role="status">{{ tripDone }}</p>
+
       <!-- Planning the shop is asked for, never automatic (store/menu.js
            shopPlanDue; Matt, 2026-12-17: "I'll see that the runway is
            getting short and I'll load the list and tell it to generate").
@@ -274,9 +288,11 @@ import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { sectionOf, spotOf, placeKey, placeStoreName, groupOf, walkPlaces, walkOrder, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
 import { inNewBox, jobIsLive } from '@/store/menu';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
-import { get, ref } from 'firebase/database';
+import { get, onValue, ref, update } from 'firebase/database';
 import { auth, db } from '@/firebase';
 import { creameryPhoto } from '@/utils/creameryPhoto';
+import { tickWrites, untickWrites, tripOpen, tripWaiting, tripFoods, tripCountText } from '@/store/shopTrip';
+import { handAddPlan, handAddTimer } from '@/store/fridge/handAdd';
 import { isCreamery, openOrder, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, CREAMERY_STORE } from '@/store/creamery';
 
 // The reason string this screen registers with the auto-update machinery.
@@ -340,12 +356,19 @@ export default {
       shopPlan: null,
       planningShop: false,
       shopPlanProblem: '',
-      shopPlanDone: ''
+      shopPlanDone: '',
+
+      // The shop ticked off, until a receipt covers it (<hat>/shopTrip).
+      trip: null,
+      tripBusy: false,
+      tripDone: '',
+      tripNow: Date.now()
     }
   },
   async mounted () {
     this.openList();
     this.watchShopPlan();
+    this.watchTrip();
 
     // Close suggestions when clicking outside
     this.handleDocumentClick = (e) => {
@@ -362,6 +385,8 @@ export default {
     // Remove the listeners added in mounted / setupReloadProtection so they don't
     // accumulate on every visit to this page.
     clearInterval(this.shopPlanPoll);
+    this.gone = true;
+    if (this.stopTrip) this.stopTrip();
     document.removeEventListener('click', this.handleDocumentClick);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     if (this.handleServiceWorkerMessage && 'serviceWorker' in navigator) {
@@ -422,6 +447,22 @@ export default {
     }
   },
   computed: {
+    // Asked once the shop looks over (three quiet hours), or straight away
+    // when the notice brought him here (?trip=1).
+    tripShown () {
+      if (!tripOpen(this.trip)) return false;
+      return Boolean(this.$route.query.trip) || tripWaiting(this.trip, this.tripNow);
+    },
+    tripCount () { return tripCountText(this.trip); },
+    tripWhen () {
+      const at = new Date(Number(this.trip?.lastTickAt) || Date.now());
+      const today = at.toDateString() === new Date(this.tripNow).toDateString();
+      return today ? 'today' : `on ${at.toLocaleDateString('en-US', { weekday: 'long' })}`;
+    },
+    tripNames () {
+      const names = tripFoods(this.trip).map((food) => food.name);
+      return names.length > 8 ? `${names.slice(0, 8).join(', ')} and ${names.length - 8} more` : names.join(', ');
+    },
     // Is this screen holding state a reload would lose? Watched above.
     shoppingListBusy () {
       return Boolean(this.userInteracting || this.editingGrocery);
@@ -612,6 +653,63 @@ export default {
       } finally {
         clearBusy('shop-plan');
       }
+    },
+    // The trip: kept live, so a receipt scanned on another phone hides the box.
+    async watchTrip () {
+      for (let waited = 0; waited < 8000 && !this.$store.state.databaseTopKey; waited += 250) await new Promise((resolve) => setTimeout(resolve, 250));
+      const hat = this.$store.state.databaseTopKey;
+      if (!hat || this.gone) return;
+      this.stopTrip = onValue(ref(db, `${hat}/shopTrip`), (snapshot) => { this.trip = snapshot.val(); this.tripNow = Date.now(); }, () => {});
+    },
+    // A tick joins the trip (an untick leaves it), read fresh so two phones
+    // ticking the same shop build one trip.
+    async noteTick (item, purchased) {
+      const hat = this.$store.state.databaseTopKey;
+      if (!hat || !item?.id) return;
+      try {
+        const tripRef = ref(db, `${hat}/shopTrip`);
+        const trip = (await get(tripRef)).val();
+        const name = (this.$store.state.groceryCatalog || {})[item.groceryId]?.name || item.groceryItem?.name || '';
+        const writes = purchased ? tickWrites(trip, item, name) : untickWrites(trip, item.id);
+        if (writes) await update(tripRef, writes);
+      } catch (error) {
+        console.warn('Could not note the tick on the trip:', error?.message);
+      }
+    },
+    // "Add them to the house": each ticked food tops up its card or starts
+    // one, as "Add something" does, and the menu is flagged as behind.
+    async tripAdd () {
+      const hat = this.$store.state.databaseTopKey;
+      const key = this.$store.state.fridgeKeyForHat;
+      if (!hat || !key || this.tripBusy) return;
+      this.tripBusy = true;
+      markBusy('shop-trip');
+      try {
+        await this.$store.dispatch('fridge/subscribe', { key });
+        const [timers, templates] = await Promise.all([get(ref(db, `fridge/${key}/timers`)), get(ref(db, `fridge/${key}/templates`))]);
+        this.$store.commit('fridge/SET_TIMERS', timers.val());
+        this.$store.commit('fridge/SET_TEMPLATES', templates.val());
+        const foods = tripFoods(this.trip);
+        for (const food of foods) {
+          const plan = handAddPlan({ title: food.name, count: food.count }, { timers: this.$store.state.fridge.timers, templates: this.$store.state.fridge.templates, catalog: this.$store.state.groceryCatalog || {} });
+          const timer = handAddTimer(plan);
+          if (timer) await this.$store.dispatch('fridge/addOrTopUpTimer', { ...timer, source: 'trip' });
+        }
+        await update(ref(db, `${hat}/shopTrip`), { done: 'added', doneAt: Date.now() });
+        this.tripDone = `${foods.length} thing${foods.length === 1 ? '' : 's'} added to the house. Tonight's dinners will catch up in a few minutes.`;
+      } catch (error) {
+        console.error('Could not add the shop to the house:', error);
+        this.tripDone = "Couldn't add them just now. Check the connection and try again.";
+      } finally {
+        this.tripBusy = false;
+        clearBusy('shop-trip');
+      }
+    },
+    async tripLater () {
+      const hat = this.$store.state.databaseTopKey;
+      if (!hat) return;
+      await update(ref(db, `${hat}/shopTrip`), { done: 'declined', doneAt: Date.now() }).catch((error) => console.warn('Could not close the trip:', error?.message));
+      this.tripDone = 'Scan it from The house when you have it.';
     },
     async readShopPlan () {
       const hat = this.$store.state.databaseTopKey;
@@ -1106,6 +1204,8 @@ export default {
         value: updated
       });
 
+      this.noteTick(item, purchased);
+
       // Where and when it was bought, on the food itself.
       if (purchased) {
         const entry = (this.$store.state.groceryCatalog || {})[item.groceryId];
@@ -1202,6 +1302,12 @@ export default {
 .shop-rework--busy .bi { animation: shop-spin 0.8s linear infinite; }
 @keyframes shop-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .shop-rework--busy .bi { animation: none; } }
+.shop-trip { margin: 0.2rem 0 0.8rem; padding: 0.9rem 1rem; border: 2px solid #274c77; border-radius: 12px; background: #f2f6fb; }
+.shop-trip__title { margin: 0 0 0.3rem; font-size: 1.1rem; font-weight: 700; color: #274c77; }
+.shop-trip__line { margin: 0 0 0.3rem; }
+.shop-trip__foods { margin: 0 0 0.7rem; color: #4a5560; font-size: 0.88rem; }
+.shop-trip__go { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.shop-trip__done { margin: 0 0 0.6rem; color: #1f4d2c; font-weight: 600; font-size: 0.9rem; }
 .shop-plan { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.2rem 0 0.6rem; }
 .shop-plan__go { width: 100%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; background: #274c77; border-color: #274c77; color: #fff; font-weight: 800; }
 .shop-plan__go.shop-rework--busy { background: #eef2f7; color: #274c77; }

@@ -36,6 +36,8 @@ const ACTION_VERBS = {
 const SOURCE_LABELS = {
   hand: 'by hand',
   scan: 'from a receipt',
+  // "Add them to the house": the ticked shop, when no receipt came (store/shopTrip.js).
+  trip: 'from the shopping list',
   fridge: 'from a read-out',
   edit: 'by hand',
   meal: 'from cooking',

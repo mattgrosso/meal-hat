@@ -25,7 +25,8 @@ anything, no guided tours, no prices on the list.
   until something takes it off: a dinner cooked, "It's gone", a read-out, "We
   made something else". Cards still carry a guessed `expiryDate`; nothing
   reads it (`store/menu.js cardIsHere`). Food comes in by "Read out the
-  kitchen" (TalkFlow), a receipt (ScanFlow) or "Add something".
+  kitchen" (TalkFlow), a receipt (ScanFlow) or "Add something", and, when
+  no receipt came, the ticked shop ("Did you get a receipt?", below).
 - **The menu** (`aws-lambda/menu.js`, `src/store/menu.js`) is written from the
   cards, their own dinners as taste, recent dinners, lessons and the foods they
   keep in (`stocked`: catalog foods flagged `staple`). It rewrites itself after
@@ -1574,6 +1575,31 @@ plan ask for eggs?" could not be answered.
   list's whole log) merges all of it with the conversations and read-outs
   into one timeline. Start there for any "why".
 - Nothing was kept before 2026-12-21.
+
+### "Did you get a receipt?" (2026-12-21, 2.32.0)
+
+Matt: a notice "a few hours after I've stopped checking items off the list
+that asks me if I did in fact get the receipt if it hasn't seen the receipt
+yet ... but if I scan the receipt, then it doesn't bother." A receipt stays
+the way food comes in; this is the backstop for a lost one.
+
+- `store/shopTrip.js` (pure, import-free: the push Lambda bundles it).
+  `<hat>/shopTrip = { firstTickAt, lastTickAt, items: { rowId: { groceryId,
+  name, count } }, receiptAt, done, doneAt }`, kept apart from the list
+  because ticked rows clear the next day. A tick on Shopping joins it
+  (`tickWrites`; a new trip after 12 quiet hours, a settled one, or a
+  receipt), an untick leaves it. Creamery rows never join. A tick within 12
+  hours after a receipt is taken as covered by it.
+- Reading a receipt (`Fridge.vue confirmScan`) writes `receiptAt`.
+- `tripWaiting`: open, three quiet hours since the last tick, under three
+  days old, no receipt since the first tick. The sweep (`plan.mjs`, rides on
+  "shop", daytime only, once per trip via `state.receiptAskedFor`) says "Did
+  you get a receipt? You ticked N things." to `/shopping-list?trip=1`.
+  Shopping shows the same box whenever it is waiting, notices on or not.
+- "Add them to the house" runs each food through `handAddPlan` and
+  `addOrTopUpTimer` with `source: 'trip'` (history: "from the shopping
+  list"; flags the menu, like a receipt). "No, I'll scan it" closes it.
+- Tests: `tests/unit/shopTrip.spec.js`, `tests/e2e/shop-trip.spec.js`.
 
 ### Sheets hold the page still (2026-12-20)
 

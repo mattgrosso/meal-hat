@@ -116,17 +116,18 @@ async function sweepHat (hat, now) {
 
   const fridgeKey = await db(`${hat}/fridgeKey`);
   if (!fridgeKey) return sent;
-  const [menu, timers, log, lastRun, list] = await Promise.all([
+  const [menu, timers, log, lastRun, list, trip] = await Promise.all([
     db(`fridge/${fridgeKey}/menu`), db(`fridge/${fridgeKey}/timers`),
     db(`${hat}/cooking/kitchen/log`, { query: 'orderBy="$key"&limitToLast=10' }),
     db(`${hat}/talk-runs`, { query: 'orderBy="$key"&limitToLast=1' }),
-    db(`${hat}/shopping-list`)
+    db(`${hat}/shopping-list`),
+    db(`${hat}/shopTrip`)
   ]);
   const lastCheckAt = Date.parse(Object.values(lastRun || {})[0]?.at || '') || 0;
   const listCount = Object.values(list || {}).filter((row) => row && !row.purchased).length;
   const creameryCount = Object.values(list || {}).filter((row) => row && !row.purchased && row.shop === 'creamery').length;
   const prepTimes = Object.fromEntries(recipients(push, 'prep').map(({ uid }) => [uid, prepTimeOf(push[uid])]));
-  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, shopPlan, state: push.state || {}, prepTimes, now });
+  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, shopPlan, trip, state: push.state || {}, prepTimes, now });
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
   for (const notice of notices) {

@@ -5,7 +5,7 @@
 // to shop and her to cook", and "a prompt to tell me to do a read through of
 // the food in the house."
 //
-// Three notices, each a thing a person turns on for themselves:
+// The notices, each a thing a person turns on for themselves:
 //   cook   once a day, late afternoon: what the house can make tonight
 //   shop   when the dinners in the house run down to two: news, not state,
 //          so it is said once and not again until the house has been
@@ -21,7 +21,12 @@
 //          twice a week, never two days running, and not the same dinner
 //          twice in ten days. On the iOS app it carries "Remind me in 30
 //          min" and "Add to calendar" (data.category / data.calendar).
+//   receipt  rides on "shop": three quiet hours after the last tick, if no
+//          receipt has been read since the first one, "Did you get a
+//          receipt?" once per shop (store/shopTrip.js). Tapping it opens
+//          Shopping on "Add them to the house" / "No, I'll scan it".
 import { menuNow } from '../../src/store/menu.js';
+import { tripWaiting, tripCountText } from '../../src/store/shopTrip.js';
 
 export const ZONE = 'America/New_York';
 export const COOK_AT = 16 * 60 + 30; // 4:30 pm
@@ -81,7 +86,7 @@ const clip = (text, max) => (String(text).length <= max ? String(text) : `${Stri
  * ({ cookDay, shopTold, checkToldFor }); `lastCheckAt` is when the kitchen
  * was last read out (ms), `listCount` how many rows wait on the shopping list.
  */
-export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, shopPlan = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
+export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, shopPlan = null, trip = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
   const { day, minute } = localTime(now);
   const next = { ...state };
   const out = [];
@@ -190,6 +195,13 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
       ? `${creameryCount} thing${creameryCount === 1 ? '' : 's'} on the list to add to the South Mountain order.`
       : 'Plan the shop to see what to get from the creamery this week.';
     out.push({ kind: 'shop', title: 'Creamery order closes today', body, path: '/shopping-list', badge: 1 });
+  }
+
+  // receipt: the shop is over and no receipt came in (store/shopTrip.js).
+  // Daytime only; one that falls in the night waits for the morning.
+  if (daytime && tripWaiting(trip, now.getTime()) && state.receiptAskedFor !== trip.firstTickAt) {
+    next.receiptAskedFor = trip.firstTickAt;
+    out.push({ kind: 'shop', title: 'Did you get a receipt?', body: `You ticked ${tripCountText(trip)}. Scan the receipt, or tap to put them in the house.`, path: '/shopping-list?trip=1', badge: 1 });
   }
 
   // check: once per lapse.

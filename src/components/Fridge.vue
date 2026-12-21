@@ -64,6 +64,8 @@ import TalkFlow from './fridge/TalkFlow.vue';
 import PhoneView from './fridge/PhoneView.vue';
 import HistorySheet from './fridge/HistorySheet.vue';
 import Header from '@/components/Header.vue';
+import { ref, update } from 'firebase/database';
+import { db } from '@/firebase';
 
 export default {
   name: 'Fridge',
@@ -157,6 +159,9 @@ export default {
         await this.$store.dispatch('fridge/saveTemplate', { ...template, source: 'scan' });
       }
       this.noteAdded(`${timers.length} thing${timers.length === 1 ? '' : 's'} from the receipt`);
+      // The receipt covers the shop: no "Did you get a receipt?" (store/shopTrip.js).
+      const hat = this.$store.state.databaseTopKey;
+      if (hat) update(ref(db, `${hat}/shopTrip`), { receiptAt: Date.now() }).catch((error) => console.warn('Could not note the receipt:', error?.message));
     }
   }
 };
