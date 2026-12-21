@@ -27,7 +27,7 @@ import TabBar from '@/components/TabBar.vue';
 import { isNativeShell, onNativeForeground } from '@/utils/houseShell.js';
 import { flushStashedBugReports } from '@/utils/bugReports.js';
 import { clearBadge } from '@/utils/push.js';
-import { startStallWatch } from '@/utils/stallWatch.js';
+import { stallWatchWhileSignedIn } from '@/utils/stallWatch.js';
 import {
   entryBundleFromHtml,
   entryBundleFromScripts,
@@ -101,7 +101,7 @@ export default {
     }
   },
   async mounted () {
-    this.stopStallWatch = startStallWatch(this.$store, this.$router);
+    this.stopStallWatch = stallWatchWhileSignedIn(this.$store, this.$router);
     // Drain anything filed while offline. Fire-and-forget: a failure here just
     // leaves the stash for the next launch, and must never block startup.
     flushStashedBugReports().catch(() => {});

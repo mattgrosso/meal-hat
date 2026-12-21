@@ -35,8 +35,11 @@ export function startStallWatch (store, router) {
     if (now - gap < visibleSince) return; // the gap began before it came forward
     if (reported >= 3) return; // a few per page load is plenty
     reported += 1;
-    console.error(`Page stalled ${(gap / 1000).toFixed(1)}s`, {
-      route: router.currentRoute.value.path,
+    const route = router.currentRoute.value.path;
+    // The screen goes in the words too: Sentry titles an event by its text,
+    // and the details object alone arrived as "[object Object]".
+    console.error(`Page stalled ${(gap / 1000).toFixed(1)}s on ${route}`, {
+      route,
       sinceVisibleMs: Math.round(now - visibleSince),
       recent: recent.slice()
     });
@@ -47,4 +50,18 @@ export function startStallWatch (store, router) {
     document.removeEventListener('visibilitychange', onVisibility);
     offActions(); offMutations(); offRoute();
   };
+}
+
+// Only while someone is signed in (2026-12-21). The freeze it hunts is in the
+// household's signed-in app; a signed-out page is the sign-in screen, and the
+// one report from there came from a robot on a throttled Linux Chrome loading
+// the new address, where a two-second pause means nothing.
+export function stallWatchWhileSignedIn (store, router) {
+  let stop = null;
+  const follow = (signedIn) => {
+    if (signedIn && !stop) stop = startStallWatch(store, router);
+    else if (!signedIn && stop) { stop(); stop = null; }
+  };
+  const offWatch = store.watch((state) => Boolean(state.userEmail), follow, { immediate: true });
+  return () => { offWatch(); follow(false); };
 }

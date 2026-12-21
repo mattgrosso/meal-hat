@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { startStallWatch } from '../../src/utils/stallWatch.js';
+import { startStallWatch, stallWatchWhileSignedIn } from '../../src/utils/stallWatch.js';
 
 const fakeStore = () => ({ subscribeAction: () => () => {}, subscribe: () => () => {} });
 const fakeRouter = () => ({ afterEach: () => () => {}, currentRoute: { value: { path: '/likes' } } });
@@ -26,7 +26,7 @@ describe('stallWatch', () => {
     expect(error).not.toHaveBeenCalled();
     now += 6000; vi.advanceTimersByTime(250);
     expect(error).toHaveBeenCalledTimes(1);
-    expect(error.mock.calls[0][0]).toBe('Page stalled 6.0s');
+    expect(error.mock.calls[0][0]).toBe('Page stalled 6.0s on /likes');
     expect(error.mock.calls[0][1].route).toBe('/likes');
     stop();
   });
@@ -41,6 +41,34 @@ describe('stallWatch', () => {
     cameForward(); // it just came forward
     vi.advanceTimersByTime(250);
     expect(error).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('never starts on a signed-out page, and starts once someone signs in', () => {
+    vi.useFakeTimers();
+    let now = 10000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const state = { userEmail: '' };
+    let watcher = null;
+    const store = {
+      ...fakeStore(),
+      watch: (getter, cb, opts) => {
+        watcher = () => cb(getter(state));
+        if (opts && opts.immediate) watcher();
+        return () => { watcher = null; };
+      }
+    };
+    const stop = stallWatchWhileSignedIn(store, fakeRouter());
+    now += 6000; vi.advanceTimersByTime(250);
+    expect(error).not.toHaveBeenCalled();
+    state.userEmail = 'someone@example.com'; watcher();
+    now += 250; vi.advanceTimersByTime(250);
+    now += 6000; vi.advanceTimersByTime(250);
+    expect(error).toHaveBeenCalledTimes(1);
+    state.userEmail = ''; watcher();
+    now += 6000; vi.advanceTimersByTime(250);
+    expect(error).toHaveBeenCalledTimes(1);
     stop();
   });
 });
