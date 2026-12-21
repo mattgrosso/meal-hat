@@ -216,5 +216,8 @@ export function applyTalk (result, request, { shoppingList = {}, catalog = {}, l
     }
   }
 
-  return { writes, done: [...new Set(done)], reply: clip(result?.reply, 1200) }
+  // A request to change the app itself: not ours to apply. The store files it
+  // where the bug button's reports go (talkAboutList).
+  const forTheApp = clip(result?.forTheApp, 800)
+  return { writes, done: [...new Set(done)], reply: clip(result?.reply, 1200), forTheApp }
 }

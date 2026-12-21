@@ -7,6 +7,7 @@ import { requestPantry, requestStore } from '@/utils/fridge/pantry';
 import { storeRequest, storeWrites, chosenProduct } from './harrisTeeter';
 import { shopPlanDue, shopPlanWrites } from './menu';
 import { talkRequest, applyTalk } from './listTalk';
+import { submitBugReport } from '@/utils/bugReports';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
 import { compareByDate, isUpcoming, toISODate, isoDaysAgo } from './schedule';
@@ -289,10 +290,22 @@ export default createStore({
       const idToken = user ? await user.getIdToken() : '';
       const result = await requestPantry(request.pantry, { householdKey: key, idToken });
       if (context.state.databaseTopKey !== hat) throw new Error('The household changed while that was being worked out.');
-      const { writes, done, reply } = applyTalk(result, request, { shoppingList, catalog, lessons, newId: uuidv4 });
+      const { writes, done, reply, forTheApp } = applyTalk(result, request, { shoppingList, catalog, lessons, newId: uuidv4 });
       if (Object.keys(writes).length) {
         await update(ref(db, hat), removeNaNAndUndefined(writes));
         await context.dispatch('loadListLessons');
+      }
+      // He asked for the app itself to change (Matt, 2026-12-20: "I wanna be
+      // able to suggest fixes"): it goes where the bug button's reports go,
+      // with his own words, and the worker on his Mac plans it.
+      if (forTheApp) {
+        try {
+          const sent = await submitBugReport(this, `From "Talk about the list": ${forTheApp}\n\nWhat he said: "${String(message).slice(0, 1500)}"`, router.currentRoute.value);
+          done.push(sent?.queued ? 'Saved your request for the app; it will send when you are back online' : 'Passed your request for the app on; it will show in Workbench');
+        } catch (error) {
+          console.error('Could not pass the request on:', error);
+          done.push('Could not pass your request for the app on. Use the bug button for that one');
+        }
       }
       // Kept, like the talk-throughs, so a wrong turn can be looked at later.
       push(ref(db, `${hat}/list-talks`), removeNaNAndUndefined({ at: new Date().toISOString(), message, reply, done, writes: Object.keys(writes) })).catch(() => {});

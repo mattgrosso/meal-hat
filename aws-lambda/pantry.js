@@ -30,6 +30,7 @@
 // request checks. The job plumbing is in perishable-vision.js.
 
 const { menuRequestError, readMenu } = require('./menu.js');
+const { ABOUT_THE_APP } = require('./about.js');
 
 const MODEL = 'claude-opus-5-5';
 const MAX_ROWS = 300;
@@ -324,9 +325,10 @@ const TALK_SCHEMA = {
         additionalProperties: false
       }
     },
-    forget: { type: 'array', items: { type: 'string' }, description: 'Ids of lessons from WHAT YOU ALREADY KNOW that they have now said are wrong or no longer true. Empty if none.' }
+    forget: { type: 'array', items: { type: 'string' }, description: 'Ids of lessons from WHAT YOU ALREADY KNOW that they have now said are wrong or no longer true. Empty if none.' },
+    forTheApp: { type: 'string', description: 'Only when they asked for the APP ITSELF to work differently (a screen, a button, the order of things, a bug, something missing): that request in one or two plain sentences, with enough of what they said that someone who was not here could act on it. Empty when they only talked about the list or their shopping.' }
   },
-  required: ['reply', 'changes', 'lessons', 'forget'],
+  required: ['reply', 'changes', 'lessons', 'forget', 'forTheApp'],
   additionalProperties: false
 };
 
@@ -360,6 +362,10 @@ HOW TO ANSWER
 - A lesson is only for what holds from now on. Do not repeat a lesson you already know; if they correct one, put its id in "forget" and give the corrected lesson.
 - Match foods by meaning, not spelling: "eggs" is the row "Eggs"; "the cheese for the tacos" is whichever cheese row is for a meal.
 - If what they said is unclear, change nothing and ask one short question in "reply".
+- A question about how the app works ("why did the list not change when I scanned the receipt?", "where do I say we are out of something?") is answered from ABOUT THIS APP below, briefly and only from what it says. If it does not say, say you are not sure.
+- You cannot change how the app works. When they ask for that, or describe something the app got wrong that is not just this list, put the request in "forTheApp" and tell them in "reply" that you have passed it on to be built and that it will show up in Workbench (the person you are talking to is usually Matt himself). Still do whatever part of it is a change to this list or a lesson. A lesson is about their shopping; a request for the app is about the app. "Stop putting eggs on the list" is a lesson. "The ask-about items should be at the top" is for the app.
+
+${ABOUT_THE_APP}
 - Talk like a helpful person in a shop, briefly. No lists or markdown in "reply".`;
 
 const readTalk = async (pantry, { readStructured }) => {
@@ -369,7 +375,7 @@ const readTalk = async (pantry, { readStructured }) => {
     output_config: { format: { type: 'json_schema', schema: TALK_SCHEMA } },
     messages: [{ role: 'user', content: [{ type: 'text', text: buildTalkPrompt(pantry) }] }]
   }, 'That was too much to work through in one go.');
-  return { kind: 'talk', reply: String(parsed?.reply || ''), changes: parsed?.changes ?? [], lessons: parsed?.lessons ?? [], forget: parsed?.forget ?? [] };
+  return { kind: 'talk', reply: String(parsed?.reply || ''), changes: parsed?.changes ?? [], lessons: parsed?.lessons ?? [], forget: parsed?.forget ?? [], forTheApp: String(parsed?.forTheApp || '').slice(0, 800) };
 };
 
 // --- "we made something else tonight" (2026-12-20) ------------------------------

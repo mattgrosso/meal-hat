@@ -50,6 +50,15 @@ describe('talking about the list', () => {
     expect(Object.values(menuWrites).filter((w) => w && w.groceryId === 'eggs')).toHaveLength(0);
   });
 
+  it('hands a request to change the app back for filing, and applies nothing for it', () => {
+    const request = talkRequest({ shoppingList, catalog, message: 'the ask-about items should be at the top', now });
+    const result = { reply: 'Passed on.', changes: [], lessons: [], forget: [], forTheApp: 'Put the things to ask about at the top of the shopping list.' };
+    const out = applyTalk(result, request, { shoppingList, catalog, lessons: {}, newId, now });
+    expect(out.writes).toEqual({});
+    expect(out.forTheApp).toBe('Put the things to ask about at the top of the shopping list.');
+    expect(applyTalk({ reply: 'ok', changes: [], lessons: [], forget: [] }, request, { shoppingList, catalog, lessons: {}, newId, now }).forTheApp).toBe('');
+  });
+
   it('a one-off removal of a row the app added keeps it off for a week, not for good', () => {
     const request = talkRequest({ shoppingList, catalog, message: "we don't need feta this week", now });
     const { writes } = applyTalk({ reply: 'Done', changes: [{ op: 'remove', row: 'r1', food: '', quantity: 0 }], lessons: [], forget: [] }, request, { shoppingList, catalog, lessons: {}, newId, now });

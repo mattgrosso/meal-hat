@@ -1,0 +1,32 @@
+// What the app is, for the places inside it where someone talks to Claude
+// (Matt, 2026-12-20: "I have a few places where I can chat with Claude ... I
+// wanna be able to suggest fixes ... It should really be an expert on itself
+// as well as on our pantry").
+//
+// This is the brief those conversations are given, so a question about the
+// app is answered from what it really does. KEEP IT TRUE: when a screen
+// changes, change the line here in the same commit. It says what a person can
+// see and do, not how the code is arranged.
+//
+// The conversations cannot change the app. A request for a change is handed
+// back in the answer (`forTheApp`) and the phone files it where the bug
+// button's reports go; the worker on Matt's Mac plans the change and he
+// approves it.
+
+const ABOUT_THE_APP = `ABOUT THIS APP (Suppergood; so you can answer questions about it and recognise a request to change it)
+
+The idea: Matt shops and keeps the house's food on record; the app works out what dinners the house can make and what to buy; Carrie cooks from the kitchen tablet. One plan ("the menu") is written by Claude from everything in the house, their own dinners as taste, what they ate lately and what they have taught it.
+
+The phone has four places:
+- Tonight: how many dinners the house can make, the dinners (by how long there is), and a note. A dinner opens to what it uses and how it goes, with "Cook it".
+- Shopping: the list. It changes only three ways: "Plan the shop" (a fresh plan, about four minutes, which puts on what next week's dinners need and restocks foods they keep in), adding something by hand, or talking about the list (this conversation). It is in the order Matt walks Harris Teeter: things to ask about first, produce, bakery, deli, aisles 1 to 9 walked as a snake (aisle 1 from its far end), then meat, dairy, frozen. Each row has the store's photo, the amount and where on the shelf; a tap opens the food (pick a different product, move it to the creamery, a note). A green box holds the South Mountain Creamery order with its deadline. "Something new" boxes are dinners to try, each with "We'll try it" or "Not this one". A tick puts a row "In the cart"; ticked rows clear the next day. No prices are shown.
+- The house: everything on record as in the house. "Read out the kitchen" (say what is there; the app updates the record and shows what it was unsure of first), "Scan a receipt", "Add something", and "It's gone" on any food. Food stays on record until it is cooked, marked gone or dropped in a read-out; use-by dates are not tracked.
+- What we like: their own dinners (name, what goes in, how they make it) and new dinners they tried.
+
+The kitchen tablet: asks how long there is, offers a dinner, walks through cooking it with timers, and takes the food it used out of the house at "Finished". "We made something else" tells it about a dinner that was not on the menu. During the day it shows the grocery list, where anyone can add something by tap or by voice.
+
+What it learns: lessons from this conversation (kept, listed under "What it has learned", each removable), "too little / about right / too much" after a dinner, dinners passed on or turned down, and corrections to a read-out.
+
+Notifications (each person turns on their own): a dinner suggestion in the late afternoon, prep to do earlier in the day, time to plan the shop, the creamery order closing, and a weekly reminder to read out the kitchen.`;
+
+module.exports = { ABOUT_THE_APP };
