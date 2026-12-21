@@ -225,3 +225,77 @@ test('a food’s sheet shows a photo of it', async ({ page, request }) => {
     .toHaveAttribute('src', 'https://cdn.southmountaincreamery.com/Home/Images/Items/_formatted/chickenthigh_Desktop_20240807120805.jpg', { timeout: 10000 });
   expect(asked).toContain('objectID:6749');
 });
+
+// A map of the store (src/store/storeMap.js, StoreMap.vue; Matt, 2026-12-20:
+// "I don't know where cooler 51 is, so it'd be great if there was a map ... I
+// can touch on the map where they are, and then you'll know how to map our
+// trajectory through the store"). The list's rows are numbered dots; a food
+// the store can't place is marked with a tap; once he says the drawing is his
+// store, the list follows the map's walk.
+test('the map shows the list in the store, takes a tapped spot, and then orders the list', async ({ page, request }) => {
+  await page.setViewportSize({ width: 382, height: 760 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+  await put(request, `${HAT}/storeMap`, null);
+  await put(request, `${HAT}/shopPlan`, null);
+  await put(request, `${HAT}/grocery-catalog`, {
+    eggs: { id: 'eggs', name: 'Eggs', ht: product('1', 'Large Eggs', '12 ct', { number: 63, label: 'Dairy', side: 'B', bay: 1 }, 2.69, 0, ['Dairy']) },
+    cm: { id: 'cm', name: 'Coconut milk', ht: product('2', 'Coconut Milk', '13.5 fl oz', { number: 1, label: '', side: 'L', bay: 12 }, 2.19, 0, ['International']) },
+    pasta: { id: 'pasta', name: 'Pasta', ht: product('7', 'Rotini', '1 lb', { number: 2, label: '', side: 'R', bay: 3 }, 1.5, 0, ['Pasta']) },
+    ban: { id: 'ban', name: 'Banana', ht: product('3', 'Bananas', '1 lb', null, 0.59, 0, ['Produce']) },
+    peas: { id: 'peas', name: 'Frozen peas', ht: product('8', 'Peas', '12 oz', { number: 51, label: 'Frozen', side: 'R', bay: 9 }, 2, 0, ['Frozen']) },
+    shoots: { id: 'shoots', name: 'Pea shoots', ht: { missing: true, at: now } }
+  });
+  await put(request, `${HAT}/shopping-list`, Object.fromEntries(['eggs', 'cm', 'pasta', 'ban', 'peas', 'shoots'].map((g) => [g, { id: g, groceryId: g, quantity: 1, source: 'manual', purchased: false }])));
+  await put(request, `${HAT}/fridgeKey`, JSON.stringify(FRIDGE));
+  await page.route('**/scan**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) }));
+
+  await navigateDirectly(page, '/shopping-list');
+  await expect(page.locator('.shop-item__name', { hasText: 'Eggs' })).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Map of the store' }).click();
+  const map = page.locator('.smap');
+  // Five of the six are placed by the store's own data; pea shoots are not.
+  await expect(map.locator('.smap__dot')).toHaveCount(5);
+  await expect(map.locator('.smap__unplaced li')).toHaveCount(1);
+  await expect(map).toContainText('This layout is a guess');
+  await expect(map.locator('[data-block="case-51"]')).toHaveCount(1);
+  await expect(map.locator('[data-block="aisle-9"]')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/map-1-guess.png', fullPage: true });
+
+  // A tap on a dot says what it is.
+  await map.locator('[data-dot="cm"]').click({ force: true });
+  await expect(map.locator('.smap__card')).toContainText('Coconut milk');
+  await expect(map.locator('.smap__card')).toContainText('Aisle 1');
+
+  // He found the pea shoots: mark them on the map.
+  await map.getByRole('button', { name: 'Show where Pea shoots is' }).click();
+  await expect(map).toContainText('Tap the map where Pea shoots is');
+  const box = await map.locator('.smap__svg').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.75);
+  await expect.poll(async () => (await read(request, `${HAT}/grocery-catalog/shoots/spot`)) || null, { timeout: 8000 }).toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
+  await expect(map.locator('.smap__dot')).toHaveCount(6);
+  await expect(map.locator('.smap__unplaced')).toHaveCount(0);
+
+  // Arrange it: drag the door, turn the aisles and back, then say it is his store.
+  await map.getByRole('button', { name: 'Arrange it to match the store' }).click();
+  await expect(map.locator('.smap__dot')).toHaveCount(0);
+  const lane = await map.locator('[data-block="aisle-5"] rect').boundingBox();
+  await page.mouse.click(lane.x + lane.width / 2, lane.y + lane.height / 2);
+  await expect(map.getByRole('button', { name: 'Turn the aisles' })).toBeVisible();
+  await map.getByRole('button', { name: 'Bay 1 at the other end' }).click();
+  await page.screenshot({ path: 'test-results/map-2-arranging.png', fullPage: true });
+  await map.getByRole('button', { name: 'This is my store' }).click();
+  await expect.poll(async () => (await read(request, `${HAT}/storeMap`))?.arranged, { timeout: 8000 }).toBe(true);
+  expect((await read(request, `${HAT}/storeMap`)).aisles.bayOneNear).toBe(true);
+  await expect(map.locator('.smap__dot')).toHaveCount(6);
+
+  // The list now follows the map: blocks by name, aisle 1 before aisle 2.
+  const labels = await page.locator('.shop-group__label').allTextContents();
+  expect(labels).toContain('Frozen 51');
+  expect(labels).toContain('Dairy 63');
+  expect(labels.indexOf('Aisle 1')).toBeLessThan(labels.indexOf('Aisle 2'));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'the page must not scroll sideways').toBe(false);
+  await page.screenshot({ path: 'test-results/map-3-arranged.png', fullPage: true });
+  await put(request, `${HAT}/storeMap`, null);
+});

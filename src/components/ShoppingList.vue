@@ -43,6 +43,12 @@
       </button>
       <ListTalk v-if="talking" @close="talking = false"/>
 
+      <!-- The store, drawn, with the list on it (StoreMap.vue). -->
+      <button type="button" class="rv-pill shop-talk shop-map" :aria-expanded="showMap" @click="showMap = !showMap">
+        <i class="bi bi-map" aria-hidden="true"/> {{ showMap ? 'Hide the map' : 'Map of the store' }}
+      </button>
+      <StoreMap v-if="showMap" :rows="walkedRows" @open="openGroceryEditor"/>
+
       <!-- Something new: the menu's dinners to try, each with what it needs
            (store/menu.js buyListWrites, tryNext). Buy it, and the dinner turns
            up on the menu; "Not this one" takes it off and tells the menu. -->
@@ -96,7 +102,7 @@
       <!-- The list, aisle by aisle. A tap on the circle and it's in the cart.
            The circle is on the RIGHT (Matt, 2026-12-17: "I'm right-handed, it'll
            be easier to reach them with my thumb when I'm at the store"). -->
-      <section v-for="group in aisleGroups" :key="group.label" class="shop-group">
+      <section v-for="(group, groupIndex) in aisleGroups" :key="`${groupIndex}-${group.label}`" class="shop-group">
         <h2 class="rv-label shop-group__label">{{ group.label }}</h2>
         <ul class="shop-items">
           <li v-for="ingredient in group.items" :key="ingredient.id" class="shop-item">
@@ -230,6 +236,8 @@ import Header from '@/components/Header.vue';
 // dialog. This one is the app's own hand-rolled component.
 import AppModal from '@/components/Modal.vue';
 import ListTalk from '@/components/ListTalk.vue';
+import StoreMap from '@/components/StoreMap.vue';
+import { storeShape, withDefaults, drawnBlocks, placeOf, walk, blockLabel } from '@/store/storeMap';
 import { normalizeName } from '@/store/ingredients';
 import { todayISO } from '@/store/schedule';
 import { openRowForGrocery } from '@/store/purchases';
@@ -250,7 +258,8 @@ export default {
   components: {
     Header,
     AppModal,
-    ListTalk
+    ListTalk,
+    StoreMap
   },
   data () {
     return {
@@ -262,6 +271,8 @@ export default {
       creameryPhotos: {},
       // The "Talk about the list" sheet is open.
       talking: false,
+      // The map of the store is open.
+      showMap: false,
       // Quick add functionality
       quickAddInput: '',
       showSuggestions: false,
@@ -462,7 +473,33 @@ export default {
     // produce, the numbered aisles, then the cold cases and frozen. Inside a
     // section, by case number and then bay in the direction that aisle is
     // walked, so you work along the shelf.
+    // The rows walked round Harris Teeter: not the creamery's, not the dinners
+    // still waiting for a yes.
+    walkedRows () {
+      return this.sortedShoppingList.filter((item) => !inNewBox(item) && !isCreamery(item));
+    },
+    // Once he has arranged the map to match the building, the list is in the
+    // MAP's order: from the door, block by block, each aisle from the end he
+    // reaches first (store/storeMap.js walk). What nothing places leads.
+    mapGroups () {
+      const saved = this.$store.state.storeMap;
+      if (!saved?.arranged) return null;
+      const catalog = this.$store.state.groceryCatalog || {};
+      const shape = storeShape(catalog);
+      const map = withDefaults(saved, shape);
+      const blocks = drawnBlocks(map, shape);
+      const steps = walk(this.walkedRows.map((row) => ({ id: row.id, row, place: placeOf(catalog[row.groceryId], map, shape, blocks) })), map, shape, blocks);
+      const groups = [];
+      for (const step of steps) {
+        const label = step.block ? blockLabel(step.block) : sectionOf(catalog[step.row.groceryId]?.ht).label;
+        const last = groups[groups.length - 1];
+        if (last && last.label === label) last.items.push(step.row);
+        else groups.push({ label, items: [step.row] });
+      }
+      return groups;
+    },
     aisleGroups () {
+      if (this.mapGroups) return this.mapGroups;
       const catalog = this.$store.state.groceryCatalog || {};
       const groups = new Map();
       // Along each aisle the way it's walked (the snake: harrisTeeter.js walkOrder).

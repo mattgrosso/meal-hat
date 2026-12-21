@@ -88,6 +88,9 @@ export default createStore({
     groceryCatalog: {}, // Single source for all grocery items: id → { id, name, defaultUnits, defaultAisle, defaultLocation }
     // When this tab last worked the list out (ms), for the list's own header.
     shoppingListPlannedAt: null,
+    // The store as he has arranged it (store/storeMap.js): <hat>/storeMap, or
+    // null while it is still the first guess.
+    storeMap: null,
     // What he has taught the list in conversation (store/listTalk.js):
     // <hat>/list-lessons, id -> { id, text, effect, foods, at }.
     listLessons: {},
@@ -213,6 +216,9 @@ export default createStore({
     setShoppingListPlannedAt (state, at) {
       state.shoppingListPlannedAt = at;
     },
+    setStoreMap (state, map) {
+      state.storeMap = map || null;
+    },
     setShoppingList (state, shoppingList) {
       state.shoppingList = shoppingList || {};
     },
@@ -316,6 +322,29 @@ export default createStore({
      * food on it with none yet, and today's price, sale and stock for the
      * rest when they're stale. Quiet on failure: the list works without it.
      */
+    /** The store's map, as last arranged (components/StoreMap.vue). */
+    async loadStoreMap (context) {
+      const hat = context.state.databaseTopKey;
+      if (!hat) return null;
+      const map = (await get(ref(db, `${hat}/storeMap`))).val();
+      if (context.state.databaseTopKey === hat) context.commit('setStoreMap', map);
+      return map;
+    },
+    async saveStoreMap (context, map) {
+      const hat = context.state.databaseTopKey;
+      if (!hat) throw new Error('The household is not loaded yet.');
+      await set(ref(db, `${hat}/storeMap`), removeNaNAndUndefined(map));
+      context.commit('setStoreMap', map);
+    },
+    /** Where he found a food, tapped on the map; null forgets it. */
+    async saveFoodSpot (context, { groceryId, spot }) {
+      const hat = context.state.databaseTopKey;
+      if (!hat || !groceryId) return;
+      await set(ref(db, `${hat}/grocery-catalog/${groceryId}/spot`), spot ? { x: Number(spot.x), y: Number(spot.y), at: Date.now() } : null);
+      const entry = context.state.groceryCatalog?.[groceryId];
+      if (entry) { if (spot) entry.spot = { x: Number(spot.x), y: Number(spot.y) }; else delete entry.spot; }
+    },
+
     /**
      * Opening the list: it is read afresh, and a row ticked on an earlier day
      * leaves it ("In the cart" is this trip's, not a history). This is the one piece of tidying the list still
@@ -330,6 +359,7 @@ export default createStore({
       const [catalog, list] = await Promise.all([get(ref(db, `${hat}/grocery-catalog`)), get(ref(db, `${hat}/shopping-list`))]);
       context.commit('setGroceryCatalog', catalog.val() || {});
       context.commit('setShoppingList', list.val() || {});
+      context.dispatch('loadStoreMap').catch(() => {});
       const today = toISODate(new Date());
       const updates = {};
       for (const [id, row] of Object.entries(context.state.shoppingList || {})) {
