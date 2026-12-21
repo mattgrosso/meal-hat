@@ -84,6 +84,10 @@ test('telling it "we get eggs delivered" takes them off and teaches the list', a
   await expect(page.locator('.talk__bubble', { hasText: 'delivery service' }).last()).toBeVisible({ timeout: 20000 });
   await expect(page.locator('.talk__done')).toContainText('Took Eggs off');
   await expect(page.locator('.talk__done')).toContainText('Will remember');
+  // On a phone the list's rows ride at the top of the conversation and follow the change.
+  await expect(page.getByTestId('talk-list')).toContainText('On the list (1)');
+  await expect(page.getByTestId('talk-list')).toContainText('Ketchup');
+  await expect(page.getByTestId('talk-list')).not.toContainText('Eggs');
   await page.screenshot({ path: 'test-results/list-talk-2-sheet.png' });
 
   // What it sent: the list with why each row is there, and his words.
@@ -171,4 +175,34 @@ test('"We\'ll try it" moves a new dinner\'s food into the aisles', async ({ page
   await expect(aisle.locator('.shop-item', { hasText: 'Coconut milk' })).toContainText('for Coconut Chickpea Curry');
   await expect.poll(async () => (await read(request, `${HAT}/shopping-list/a/tryConfirmed`))).toBe(true);
   await page.screenshot({ path: 'test-results/try-it-2.png' });
+});
+
+// Matt, 2026-12-21: "It would be really nice if I could see the list and this
+// chat at the same time ... On a large screen it should go side by side."
+test('on a wide screen the conversation sits beside the list, which still works', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+  await put(request, `${HAT}/grocery-catalog`, { ketchup: { id: 'ketchup', name: 'Ketchup', defaultAisle: 4 }, rice: { id: 'rice', name: 'Rice', defaultAisle: 5 } });
+  await put(request, `${HAT}/shopping-list`, {
+    a: { id: 'a', groceryId: 'ketchup', quantity: 1, aisle: 4, source: 'manual', purchased: false },
+    b: { id: 'b', groceryId: 'rice', quantity: 1, aisle: 5, source: 'manual', purchased: false }
+  });
+  await put(request, `${HAT}/shopPlan`, null);
+  await page.route('**/scan**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) }));
+  await navigateDirectly(page, '/shopping-list');
+  await expect(page.locator('.shop-item__name', { hasText: 'Rice' })).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: /Talk about the list/ }).click();
+  await expect(page.locator('.talk')).toBeVisible();
+  const panel = await page.locator('.talk').boundingBox();
+  const row = await page.locator('.shop-item', { hasText: 'Rice' }).boundingBox();
+  // Beside, not over: the row ends before the panel starts.
+  expect(row.x + row.width).toBeLessThanOrEqual(panel.x + 1);
+  expect(panel.x + panel.width).toBeGreaterThan(1270);
+  await expect(page.getByTestId('talk-list')).toHaveCount(0);
+  // The list still takes a tap with the conversation open.
+  await page.locator('.shop-item', { hasText: 'Rice' }).locator('.shop-item__tick').click();
+  await expect.poll(async () => (await read(request, `${HAT}/shopping-list/b`))?.purchased).toBe(true);
+  await page.screenshot({ path: 'test-results/list-talk-3-beside.png' });
 });

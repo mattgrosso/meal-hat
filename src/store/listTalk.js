@@ -30,6 +30,7 @@
 //
 // All pure.
 import { toISODate, todayISO } from './schedule.js'
+import { foodKey } from './fridge/foodName.js'
 
 const list = (value) => Array.isArray(value)
   ? value.filter((entry) => entry != null)
@@ -72,6 +73,35 @@ export function foodNamed (catalog = {}, name) {
 /** Where a row came from, in the words the reader is given. */
 const sourceOf = (row) => (row.source === 'meal' ? 'meal' : row.source === 'stock' || row.runningLow ? 'stock' : row.menuStamp ? 'menu' : 'manual')
 
+// Where a hand-added row came from, as far as anything recorded it. Before
+// 2026-12-21 nothing was kept, and "added by hand" was all the conversation
+// could say (Matt: "I really doubt someone did").
+const WHERE_ADDED = { wall: 'on the kitchen tablet', talk: 'in a conversation like this one', app: 'in the app' }
+export function howAdded (row) {
+  if (row.fromMenu) return clip(row.fromMenu, 140)
+  if (row.menuStamp || row.source === 'meal' || row.source === 'stock') return ''
+  const day = row.addedAt ? toISODate(new Date(row.addedAt)) : ''
+  if (!day && !row.addedOn) return 'nothing recorded about who put it on or when'
+  return ['put on', WHERE_ADDED[row.addedOn] || '', day ? `on ${day}` : ''].filter(Boolean).join(' ')
+}
+
+/**
+ * What the house holds of a food, for the row's reason: every card whose name
+ * shares the food's words ("Eggs" also shows "Egg Salad"; the conversation
+ * can tell them apart, and seeing too much is the cheap mistake here).
+ */
+export function inTheHouse (name, timers = {}) {
+  const words = foodKey(name).split(' ').filter(Boolean)
+  if (!words.length) return ''
+  const cards = list(timers).filter((card) => {
+    if (!card?.title) return false
+    const have = new Set(foodKey(card.title).split(' '))
+    return words.every((word) => have.has(word))
+  }).slice(0, 4)
+  if (!cards.length) return 'no card for it in the house'
+  return `the house has ${cards.map((card) => `${clip(card.title, 30)} x${Number(card.quantity) > 0 ? Number(card.quantity) : 1}`).join(', ')}`
+}
+
 /** The open rows, as the conversation sees them (short ids r0, r1...). */
 export function talkRows (shoppingList = {}, catalog = {}, judgement = null) {
   return Object.entries(shoppingList || {})
@@ -85,7 +115,7 @@ export function talkRows (shoppingList = {}, catalog = {}, judgement = null) {
  * food names, what it already knows, and the conversation. `rowKeys` maps the
  * short ids back to the stored rows.
  */
-export function talkRequest ({ shoppingList = {}, catalog = {}, judgement = null, lessons = {}, history = [], message = '', now = new Date() } = {}) {
+export function talkRequest ({ shoppingList = {}, catalog = {}, judgement = null, lessons = {}, history = [], message = '', timers = null, now = new Date() } = {}) {
   const rows = talkRows(shoppingList, catalog, judgement)
   const judged = judgement?.rows || {}
   return {
@@ -96,7 +126,7 @@ export function talkRequest ({ shoppingList = {}, catalog = {}, judgement = null
       today: todayISO(now),
       rows: rows.map((row, i) => {
         const entry = catalog[row.groceryId]
-        const why = clip(judged[row.key]?.why, 200)
+        const why = clip([judged[row.key]?.why, howAdded(row), timers ? inTheHouse(entry.name, timers) : ''].filter(Boolean).join('; '), 300)
         return {
           id: `r${i}`,
           name: clip(entry.name, 80),
@@ -169,7 +199,7 @@ export function applyTalk (result, request, { shoppingList = {}, catalog = {}, l
         writes[`shopping-list/${open[0]}/quantity`] = qty
       } else {
         const id = newId()
-        writes[`shopping-list/${id}`] = { id, groceryId: entry.id, quantity: qty, units: entry.defaultUnits || '', aisle: entry.defaultAisle || 0, location: entry.defaultLocation || null, source: 'manual', purchased: false }
+        writes[`shopping-list/${id}`] = { id, groceryId: entry.id, quantity: qty, units: entry.defaultUnits || '', aisle: entry.defaultAisle || 0, location: entry.defaultLocation || null, source: 'manual', purchased: false, addedAt: Date.now(), addedOn: 'talk' }
       }
       if (entry.skippedUntil || entry.notShopped) writes[`grocery-catalog/${entry.id}/skippedUntil`] = null
       done.push(`Added ${entry.name}`)

@@ -107,7 +107,6 @@ export const isPlan = (result) => result?.kind === 'plan' && Array.isArray(resul
 export const buildPlanReview = (result, timers, templates, now, { packageSizes = new Map(), catalogNames = [] } = {}) => {
   const tracked = list(timers).filter((timer) => timer && timer.id && timer.title)
   const cardById = new Map(tracked.map((timer) => [timer.id, timer]))
-  const trackedByName = new Map(tracked.map((timer) => [normalizeFoodName(timer.title), timer]))
 
   // One verdict per card: the first the reader gave. Ids it made up are ignored.
   const verdicts = new Map()
@@ -130,15 +129,26 @@ export const buildPlanReview = (result, timers, templates, now, { packageSizes =
   // reader is told not to do this; when it does, the card must not double.
   const extraSightings = new Map()
   const added = []
+  // The reader saw every card and still called this food new, so its NAME is
+  // taken as given. The older word matching must not rename it: on 2026-12-20
+  // "Shredded cheddar" (a full bag he had just read out) was matched to the
+  // "Sliced Cheddar" card, "Shredded mozzarella" to "Mozzarella" and black
+  // "Pepper" to "Peppers", each counted as a sighting of that card and never
+  // added, and the menu then sent him to buy cheddar. Only the very same
+  // name (case and a plural s aside) is a sighting of an existing card.
+  const plain = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')
+  const cardByPlainName = new Map(tracked.map((timer) => [plain(timer.title), timer]))
   list(result?.added).forEach((item) => {
-    const row = buildTalkItem({ ...item, knownFoodMatch: '', counted: 'packages' }, templates, now, packageSizes, catalogNames)
-    if (!row.name) return
-    const existing = trackedByName.get(normalizeFoodName(row.name))
+    const built = buildTalkItem({ ...item, knownFoodMatch: '', counted: 'packages' }, templates, now, packageSizes, catalogNames)
+    const given = text(item?.name, 80)
+    if (!given) return
+    const row = { ...built, name: list(catalogNames).find((name) => plain(name) === plain(given)) || given, readAs: '' }
+    const existing = cardByPlainName.get(plain(row.name))
     if (existing) {
       if (!extraSightings.has(existing.id)) extraSightings.set(existing.id, { ...item, quantity: Number(item.quantity) || 0 })
       return
     }
-    const twin = added.find((other) => normalizeFoodName(other.name) === normalizeFoodName(row.name))
+    const twin = added.find((other) => plain(other.name) === plain(row.name))
     if (twin) {
       twin.quantity = asCount((twin.quantity ?? 1) + (Number(item.quantity) > 0 ? Number(item.quantity) : 1))
       return

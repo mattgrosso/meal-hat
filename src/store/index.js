@@ -270,7 +270,9 @@ export default createStore({
       // The list as it is in the database right now, not as this tab last saw it.
       const shoppingList = (await get(ref(db, `${hat}/shopping-list`))).val() || {};
       const catalog = context.state.groceryCatalog || {};
-      const request = talkRequest({ shoppingList, catalog, lessons, history, message });
+      // The house as it stands, so "why eggs?" can be answered from what is on record.
+      const timers = (await get(ref(db, `fridge/${key}/timers`)).catch(() => null))?.val() || {};
+      const request = talkRequest({ shoppingList, catalog, lessons, history, message, timers });
       const user = await authReady.then(() => auth.currentUser);
       const idToken = user ? await user.getIdToken() : '';
       const result = await requestPantry(request.pantry, { householdKey: key, idToken });

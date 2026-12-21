@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { shopsFor, foodNamed, talkRequest, applyTalk, lessonLines, SKIP_DAYS } from '@/store/listTalk.js';
+import { shopsFor, foodNamed, talkRequest, applyTalk, lessonLines, SKIP_DAYS, howAdded, inTheHouse } from '@/store/listTalk.js';
 import { buyListWrites } from '@/store/menu.js';
+
+// 2026-12-21, Matt: "I'm really surprised you think we need eggs. I counted
+// two cartons" and, of a hand-added cheddar, "I really doubt someone did."
 
 const now = new Date('2026-12-17T15:00:00');
 const catalog = {
@@ -162,5 +165,19 @@ describe('Something new on the list', async () => {
     const prompt = buildMenuPrompt({ ...pantry, inventory: pantry.inventory });
     expect(prompt).toContain('SOMETHING NEW YOU ALREADY CHOSE');
     expect(prompt).toContain('hate cilantro');
+  });
+});
+describe('what the list conversation is told about a row', () => {
+  it('says where and when a hand-added row came from, or that nothing was recorded', () => {
+    expect(howAdded({ source: 'manual' })).toBe('nothing recorded about who put it on or when');
+    expect(howAdded({ source: 'manual', addedOn: 'wall', addedAt: new Date(2026, 11, 21, 9).getTime() })).toBe('put on on the kitchen tablet on 2026-12-21');
+    expect(howAdded({ source: 'manual', menuStamp: 5, fromMenu: '1 lb: brings back hamburgers' })).toBe('1 lb: brings back hamburgers');
+  });
+  it('says what the house holds of the food', () => {
+    const timers = { a: { title: 'Eggs', quantity: 1.67 }, b: { title: 'Egg Salad' }, c: { title: 'Milk' } };
+    expect(inTheHouse('Eggs', timers)).toBe('the house has Eggs x1.67, Egg Salad x1');
+    expect(inTheHouse('Cheddar Cheese', timers)).toBe('no card for it in the house');
+    const request = talkRequest({ shoppingList: { r: { groceryId: 'e', quantity: 1, source: 'manual', menuStamp: 9, fromMenu: '1 dozen: shakshuka' } }, catalog: { e: { id: 'e', name: 'Eggs' } }, message: 'why eggs?', timers });
+    expect(request.pantry.rows[0].why).toBe('1 dozen: shakshuka; the house has Eggs x1.67, Egg Salad x1');
   });
 });

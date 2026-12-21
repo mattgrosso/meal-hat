@@ -1,13 +1,26 @@
 <template>
-  <!-- Talking about the list (store/listTalk.js has the why). A sheet over the
-       list: the conversation, a box to type or dictate into (the keyboard's
-       own mic), and what the list has learned so far. -->
-  <div class="talk-backdrop" @click.self="close">
-    <section class="talk" role="dialog" aria-modal="true" aria-label="Talk about the list">
+  <!-- Talking about the list (store/listTalk.js has the why): the
+       conversation, a box to type or dictate into (the keyboard's own mic),
+       and what the list has learned so far.
+       Matt, 2026-12-21: "It would be really nice if I could see the list and
+       this chat at the same time ... On a large screen it should go side by
+       side and on my phone we'll need a different solution." So on a wide
+       screen it is a panel down the right with the list still live beside it;
+       on a phone it is a sheet with the list's rows pinned at its top. -->
+  <div class="talk-backdrop" :class="{ 'talk-backdrop--side': wide }" @click.self="close">
+    <section class="talk" role="dialog" :aria-modal="wide ? 'false' : 'true'" aria-label="Talk about the list">
       <header class="talk__head">
         <h2 class="talk__title">Talk about the list</h2>
         <button type="button" class="talk__close" aria-label="Close" @click="close"><i class="bi bi-x-lg" aria-hidden="true"/></button>
       </header>
+
+      <!-- The list itself, always in view on a phone: a couple of lines of
+           names, or all of them on a tap. It follows the list as it changes. -->
+      <button v-if="!wide" type="button" class="talk__list" :class="{ 'talk__list--open': listOpen }" data-testid="talk-list" :aria-expanded="listOpen" @click="listOpen = !listOpen">
+        <strong>On the list ({{ names.length }})</strong>
+        <span v-if="names.length">{{ names.join(' · ') }}</span>
+        <span v-else>Nothing on it.</span>
+      </button>
 
       <div ref="scroller" class="talk__body">
         <p v-if="!turns.length" class="talk__hint">
@@ -55,7 +68,7 @@
 </template>
 
 <script>
-import { lockWhileMounted } from '@/utils/scrollLock';
+import { lockScroll, unlockScroll } from '@/utils/scrollLock';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 
 // The conversation survives a reload of the page (not of the app's whole
@@ -64,14 +77,20 @@ const KEPT = 'mealhat.listTalk';
 const BUSY = 'list-talk';
 
 export default {
-  mixins: [lockWhileMounted],
   emits: ['close'],
   data () {
     let turns = [];
     try { turns = JSON.parse(sessionStorage.getItem(KEPT) || '[]'); } catch { /* fine */ }
-    return { turns: Array.isArray(turns) ? turns : [], draft: '', busy: false, error: '' };
+    // Wide enough for the list and the conversation side by side.
+    const wide = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 900px)').matches;
+    return { turns: Array.isArray(turns) ? turns : [], draft: '', busy: false, error: '', wide: Boolean(wide), listOpen: false };
   },
   computed: {
+    // What is on the list now, by name, in the list's own order.
+    names () {
+      const catalog = this.$store.state.groceryCatalog || {};
+      return (this.$store.getters.unpurchasedShoppingItems || []).map((row) => catalog[row.groceryId]?.name).filter(Boolean);
+    },
     lessons () {
       return Object.values(this.$store.state.listLessons || {}).filter((l) => l && l.text).sort((a, b) => String(b.at).localeCompare(String(a.at)));
     }
@@ -79,10 +98,16 @@ export default {
   mounted () {
     // An update must not reload the app out from under a conversation.
     markBusy(BUSY);
+    // Side by side, the list stays live and scrolls: the page makes room for
+    // the panel. As a sheet, the page behind is held still like any sheet's.
+    if (this.wide) document.body.classList.add('list-talk-beside');
+    else lockScroll(BUSY);
     this.$store.dispatch('loadListLessons').catch(() => {});
     this.$nextTick(() => { this.scrollDown(); this.$refs.box?.focus(); });
   },
   beforeUnmount () {
+    document.body.classList.remove('list-talk-beside');
+    unlockScroll(BUSY);
     clearBusy(BUSY);
   },
   methods: {
@@ -133,6 +158,15 @@ export default {
   background: #fff; color: #1d2733; border-radius: 1.25rem 1.25rem 0 0;
   padding-bottom: env(safe-area-inset-bottom, 0);
 }
+.talk__list { flex: 0 0 auto; display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #eef0f2; background: #f6f8fb; color: #1d2733; padding: 0.5rem 1rem; font: inherit; font-size: 0.9rem; line-height: 1.35; max-height: 3.9rem; overflow: hidden; }
+.talk__list strong { color: #274c77; margin-right: 0.4rem; }
+.talk__list--open { max-height: 40%; overflow-y: auto; overscroll-behavior: contain; }
+
+/* Side by side (wide screens): a panel down the right, nothing dimmed, the
+   list beside it still scrolls and takes taps. */
+.talk-backdrop--side { background: transparent; pointer-events: none; justify-content: flex-end; align-items: stretch; }
+.talk-backdrop--side .talk { pointer-events: auto; width: 420px; max-width: 420px; height: 100dvh; border-radius: 0; border-left: 1px solid #dfe4ea; box-shadow: -8px 0 24px rgba(16, 24, 32, 0.08); }
+
 .talk__head { display: flex; align-items: center; justify-content: space-between; padding: 0.9rem 1rem 0.5rem; border-bottom: 1px solid #eef0f2; }
 .talk__title { margin: 0; font-size: 1.15rem; font-weight: 800; color: #274c77; }
 .talk__close { width: 44px; height: 44px; border: 0; background: transparent; color: #4a5560; font-size: 1.1rem; }
@@ -159,4 +193,10 @@ export default {
 .talk__input:focus { outline: none; border-color: #274c77; }
 .talk__send { flex: 0 0 auto; width: 48px; height: 48px; border: 0; border-radius: 50%; background: #274c77; color: #fff; font-size: 1.2rem; }
 .talk__send:disabled { opacity: 0.45; }
+</style>
+
+<style>
+/* The page makes room for the conversation when it sits beside the list. */
+body.list-talk-beside { padding-right: 420px; }
+body.list-talk-beside .tabbar { right: 420px; }
 </style>

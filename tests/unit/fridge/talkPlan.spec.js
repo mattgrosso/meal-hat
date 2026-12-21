@@ -130,6 +130,30 @@ describe('what it will not take on trust', () => {
     expect(review.confirmed.find((row) => row.id === 'milk')).toMatchObject({ quantity: 2, heard: 'two gallons of milk' })
   })
 
+  // 2026-12-20: he read out a full bag of shredded cheddar; the reader called
+  // it new; the old word matching turned it into the "Sliced Cheddar" card
+  // and it was never added. The menu then told him to buy cheddar.
+  it('a new food keeps the name the reader gave it, however close an existing card or template sounds', () => {
+    const house = [
+      { id: 'sliced', title: 'Sliced Cheddar', expiryDate: '2026-12-30T00:00:00.000Z' },
+      { id: 'mozz', title: 'Mozzarella', expiryDate: '2026-12-30T00:00:00.000Z' },
+      { id: 'peppers', title: 'Peppers', expiryDate: '2026-12-30T00:00:00.000Z' }
+    ]
+    const templates = [{ title: 'Sliced Cheddar', defaultDays: 21 }, { title: 'Mozzarella', defaultDays: 21 }]
+    const review = buildPlanReview({
+      kind: 'plan',
+      cards: [{ id: 'sliced', verdict: 'here', quantity: 0.1, why: '' }, { id: 'mozz', verdict: 'untouched', why: '' }, { id: 'peppers', verdict: 'gone', why: '' }],
+      added: [
+        { heard: '32 ounces of shredded cheddar cheese', name: 'Shredded cheddar', quantity: 1, perishable: true, estimatedShelfLifeDays: 21, why: '' },
+        { heard: '32 ounces of shredded mozzarella', name: 'Shredded mozzarella', quantity: 1, perishable: true, estimatedShelfLifeDays: 21, why: '' },
+        { heard: 'and pepper', name: 'Pepper', quantity: 1, perishable: false, estimatedShelfLifeDays: 730, why: '' }
+      ]
+    }, house, templates, now, { catalogNames: ['Shredded cheddar', 'Cheddar Cheese', 'Mozzarella'] })
+    expect(review.newItems.map((row) => row.name)).toEqual(['Shredded cheddar', 'Shredded mozzarella', 'Pepper'])
+    expect(review.confirmed.find((row) => row.id === 'sliced').quantity).toBe(0.1)
+    expect(review.notHeard.map((row) => row.id)).toEqual(['peppers'])
+  })
+
   it('ids the reader made up are ignored, and the first verdict for a card wins', () => {
     const review = buildPlanReview(plan([card('ghost', 'gone'), card('milk', 'here'), card('milk', 'gone')]), timers, [], now)
     expect(review.notHeard).toEqual([])

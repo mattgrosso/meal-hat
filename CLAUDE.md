@@ -1518,6 +1518,34 @@ of old-model leftovers followed, and most of it was deleted the same day.
   touch-up; a block moved by hand stays until that place is described again
   (the newer of `storeMap.at` and the place's `at` wins).
 
+### After the second look at the list (2026-12-21, 2.30.0)
+
+Three reports from "Talk about the list", the day after the first shop.
+
+- **A read-out's new foods keep the reader's names** (`talkPlan.js
+  buildPlanReview`). The old word matching (`foodName.js foodKey` drops
+  "shredded" and "sliced"; `findTemplate`) was still renaming them: he read out
+  "32 ounces of shredded cheddar", the reader called it a new food, the app
+  turned it into the "Sliced Cheddar" card and added nothing (also "Shredded
+  mozzarella" -> "Mozzarella", black "Pepper" -> "Peppers"). The menu then put
+  cheddar on the list twice. Now only the very same name is a sighting of an
+  existing card. `yarn talk-runs` "LOST BY MEAL HAT" did not show these: it
+  compares by the same loose key.
+- **The old regulars' rows were still in the list.** `staples.js` kept every
+  regular as a permanent row, hidden in a "cupboard" group. Deleting that code
+  (2.21) left the rows, which then showed as ordinary rows the conversation
+  called "added by hand" (Cheddar Cheese, Veggie Dogs, Shells). Removed.
+- **Rows record where they came from**: `addedAt` and `addedOn`
+  (`app` | `talk` | `wall`). The conversation is told that
+  (`listTalk.js howAdded`), or "nothing recorded" for an older row, and what
+  the house holds of each row's food (`inTheHouse`, from the cards), so "why
+  eggs?" can be answered from the record. The menu's prompt says a card's
+  count is packages and to check the card before listing a food.
+- **The conversation and the list together** (`ListTalk.vue`): from 900px
+  wide it is a 420px panel on the right, nothing dimmed, the page padded to
+  make room and still live; on a phone it stays a sheet with "On the list (N)"
+  and the rows' names pinned at its top (tap for all of them).
+
 ### Sheets hold the page still (2026-12-20)
 
 Matt: scrolling in a food's sheet "scrolls the page behind it". Every sheet

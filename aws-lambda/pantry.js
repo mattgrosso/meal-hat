@@ -271,7 +271,7 @@ ${message}
 
 HOW TO ANSWER
 
-- If they ask why something is on the list, answer from the row's reason. Do not invent reasons.
+- If they ask why something is on the list, answer from the row's reason. Do not invent reasons. A row's reason may end with what the house has of that food ("the house has Eggs x1.67", counts are packages) or say there is no card for it: use that. When they say they have plenty of something and the house's record agrees, say so and take it off; when the record has no card for it, say the house's record is missing it and that reading it out or adding it under The house will fix the menu too. A hand-added row says where and when it was put on if that was recorded; if nothing was recorded, say so plainly rather than guessing who added it.
 - Change the list only as far as they asked or plainly meant. "We get eggs delivered" means eggs come off the list now AND a lesson that eggs never go on it ("never", with the food). "We don't need milk this week" is a removal and no lesson.
 - A lesson is only for what holds from now on. Do not repeat a lesson you already know; if they correct one, put its id in "forget" and give the corrected lesson.
 - Match foods by meaning, not spelling: "eggs" is the row "Eggs"; "the cheese for the tacos" is whichever cheese row is for a meal.

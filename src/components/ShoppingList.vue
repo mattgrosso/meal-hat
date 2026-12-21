@@ -819,7 +819,11 @@ export default {
           aisle: item.aisle || item.defaultAisle || 0,
           location: item.location || (catalogEntry && catalogEntry.defaultLocation) || null,
           source: 'manual',
-          purchased: false
+          purchased: false,
+          // Who put it on and when: "added by hand" alone could not answer
+          // "who added cheddar?" (2026-12-21).
+          addedAt: Date.now(),
+          addedOn: 'app'
         };
 
         // Update local state immediately
