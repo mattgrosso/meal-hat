@@ -1,5 +1,5 @@
 import { createStore } from 'vuex';
-import { onValue, ref, set, get, update, push, query, orderByChild, orderByKey, limitToLast, startAt } from "firebase/database";
+import { onValue, ref, set, get, update, push, query, orderByKey, limitToLast } from "firebase/database";
 import { GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut } from "firebase/auth";
 import { isNativeShell, nativeGoogleSignIn } from '@/utils/houseShell.js';
 import { db, auth, authReady, firebaseConfig } from '@/firebase';
@@ -10,22 +10,9 @@ import { talkRequest, applyTalk } from './listTalk';
 import { submitBugReport } from '@/utils/bugReports';
 import { v4 as uuidv4 } from 'uuid';
 import router from '@/router';
-import { compareByDate, isUpcoming, toISODate, isoDaysAgo } from './schedule';
+import { toISODate } from './schedule';
 import fridge from './fridge';
 import { checkHatAccess, hatToFallBackTo } from './hatAccess';
-
-// How far back drawnMeals is loaded.
-//
-// The schedule shows the last 7 days and the calendar only needs enough history
-// to mark days that already have a meal, so this is generous rather than
-// necessary. What matters is that it is BOUNDED: the node was previously
-// subscribed whole, so every page load pulled every meal ever drawn and the cost
-// grew with the calendar rather than with the hat.
-const DRAWN_MEALS_WINDOW_DAYS = 400;
-
-// Bumped when the shape of stored data changes in a way the client must repair.
-// Kept per-hat, since hats are shared and migrate independently.
-const DRAWN_MEALS_SCHEMA = 'iso';
 
 // Hats this session has already confirmed it belongs to (topKey -> promise).
 //
@@ -78,11 +65,8 @@ export default createStore({
     userEmail: null,
     databaseTopKey: null,
     mostRecentDatabase: null,
-    showTutorial: null,
     watchingShoppingListStale: null, // the hat whose flag is being watched
     meals: null,
-    drawnMealsWithHistory: null,
-    drawnMeals: null,
 
     // UNIFIED DATA MODEL
     groceryCatalog: {}, // Single source for all grocery items: id → { id, name, defaultUnits, defaultAisle, defaultLocation }
@@ -194,17 +178,8 @@ export default createStore({
     setUpdateAvailable (state, value) {
       state.updateAvailable = value;
     },
-    setShowTutorial (state, value) {
-      state.showTutorial = value;
-    },
     setMeals (state, meals) {
       state.meals = meals;
-    },
-    setDrawnMealsWithHistory (state, drawnMealsWithHistory) {
-      state.drawnMealsWithHistory = drawnMealsWithHistory;
-    },
-    setDrawnMeals (state, drawnMeals) {
-      state.drawnMeals = drawnMeals;
     },
     // NEW UNIFIED DATA MUTATIONS
     setListLessons (state, lessons) {
@@ -256,8 +231,6 @@ export default createStore({
     },
     clearState (state) {
       state.meals = null;
-      state.drawnMealsWithHistory = null;
-      state.drawnMeals = null;
       state.groceryCatalog = {};
       state.shoppingList = {};
       state.mealHatsList = null;
@@ -317,11 +290,6 @@ export default createStore({
       push(ref(db, `${hat}/list-talks`), removeNaNAndUndefined({ at: new Date().toISOString(), message, reply, done, writes: Object.keys(writes) })).catch(() => {});
       return { reply, done };
     },
-    /**
-     * The list asks Harris Teeter (store/harrisTeeter.js): a product for any
-     * food on it with none yet, and today's price, sale and stock for the
-     * rest when they're stale. Quiet on failure: the list works without it.
-     */
     /** The store's map, as last arranged (components/StoreMap.vue). */
     async loadStoreMap (context) {
       const hat = context.state.databaseTopKey;
@@ -369,6 +337,10 @@ export default createStore({
       return Object.keys(updates).length;
     },
 
+    /**
+     * The list asks Harris Teeter (store/harrisTeeter.js): a product for any
+     * food on it with none yet, and where things are today for the rest.
+     */
     async checkStore (context, { force = false } = {}) {
       const hat = context.state.databaseTopKey;
       // The fridge key arrives by listener; on a cold open it can trail the list.
@@ -593,10 +565,7 @@ export default createStore({
       context.commit('setUserEmail', null);
       context.commit('setDatabaseTopKey', null);
       context.commit('setMostRecentDatabase', null);
-      context.commit('setShowTutorial', null);
       context.commit('setMeals', null);
-      context.commit('setDrawnMealsWithHistory', null);
-      context.commit('setDrawnMeals', null);
 
       context.commit('setGroceryCatalog', {});
       context.commit('setShoppingList', {});
@@ -717,7 +686,6 @@ export default createStore({
         const uid = auth.currentUser?.uid;
 
         await set(ref(db, context.state.databaseTopKey), {
-          drawnMeals: {},
           "meal-hats-list": [context.state.databaseTopKey],
           meals: {},
           "most-recent-database": context.state.databaseTopKey,
@@ -796,52 +764,6 @@ export default createStore({
         });
       }
 
-      // If there are no drawnMealsWithHistory and drawnMeals in the state, fetch them from the database.
-      if (!context.state.drawnMealsWithHistory && !context.state.drawnMeals) {
-        // Bounded to a window rather than the whole node. This used to subscribe
-        // to every meal ever drawn — growth measured in calendar time, not in
-        // how much the hat is used — and then throw nearly all of it away: the
-        // schedule renders 7 days, the calendar just marks days that are taken.
-        //
-        // Only safe once assignedDate is ISO everywhere in this hat, because the
-        // query orders by the stored string. If the migration hasn't run (or
-        // failed), fall back to the unfiltered read.
-        //
-        // NOT awaited: the migration check is its own round trip, and every
-        // subscription below (meals, catalog, shopping list...) used to queue
-        // behind it. They are independent of it, so they now attach at once.
-        const subscribeDrawnMeals = async () => {
-          const migrated = await context.dispatch('migrateDrawnMealDates');
-          const drawnMealsRef = ref(db, `${topKey}/drawnMeals`);
-          const source = migrated
-            ? query(drawnMealsRef, orderByChild('assignedDate'), startAt(isoDaysAgo(DRAWN_MEALS_WINDOW_DAYS)))
-            : drawnMealsRef;
-
-          listenToHat(source, (snapshot) => {
-            const data = snapshot.val();
-
-            let sortedByDate = [];
-            let futureDates = [];
-
-            // If data exists and it's an object, convert it to an array and sort it by date.
-            if (data && typeof data === 'object') {
-              sortedByDate = Object.values(data).sort(compareByDate);
-
-              // Only meals still to come. This used to subtract raw timestamps and
-              // compare against -86400000, which meant "within the last 24 hours"
-              // rather than "today or later" — so whether yesterday's dinner still
-              // counted depended on what time of day you looked.
-              futureDates = sortedByDate.filter((meal) => isUpcoming(meal.assignedDate));
-            }
-
-            // Commit the fetched drawnMealsWithHistory and drawnMeals to the state.
-            context.commit('setDrawnMealsWithHistory', sortedByDate);
-            context.commit('setDrawnMeals', futureDates);
-          });
-        };
-        subscribeDrawnMeals();
-      }
-
       // If there's no mealHatsList in the state, fetch it from the database.
       if (!context.state.mealHatsList && context.getters.primaryDatabaseTopKey) {
         listenToHat(ref(db, `${context.getters.primaryDatabaseTopKey}/meal-hats-list`), (snapshot) => {
@@ -859,20 +781,6 @@ export default createStore({
 
           // Commit the fetched mealHatsList to the state.
           context.commit('setMostRecentDatabase', data);
-        });
-      }
-
-      // If there's no showTutorial in the state, fetch it from the database.
-      if (context.state.showTutorial === null) {
-        listenToHat(ref(db, `${context.state.databaseTopKey}/show-tutorial`), (snapshot) => {
-          const data = snapshot.val();
-
-          // Commit the fetched showTutorial to the state.
-          if (data === null) {
-            context.commit('setShowTutorial', true);
-          } else {
-            context.commit('setShowTutorial', data);
-          }
         });
       }
 
@@ -966,21 +874,6 @@ export default createStore({
       const userDatabaseTopKey = context.getters.primaryDatabaseTopKey;
       return set(ref(db, `${userDatabaseTopKey}/${dbEntry.path}`), removeNaNAndUndefined(dbEntry.value));
     },
-    /**
-     * Put meals on dates — the whole draw, in ONE atomic write.
-     *
-     * `assignments` is [{ meal, isoDate }].
-     *
-     * Previously each caller looped and issued two set() calls per day: one to
-     * append the drawnMeals record, one to rewrite the meal with its new
-     * drawnDates. A fortnight's draw was 28 separate round-trips, and any
-     * failure partway through left half a schedule with nothing to say so.
-     *
-     * Firebase update() with slash-separated keys applies every path or none,
-     * so a draw now lands completely or not at all. It also only touches the
-     * keys named here — sibling meals and anyone else's concurrent edits are
-     * left alone, which set() on a parent node could not promise.
-     */
 
     // ------------------------------------------------------------------
     // Magic Mirror feed. See src/assets/javascript/mirrorFeed.js for why this
@@ -1006,67 +899,6 @@ export default createStore({
 
       return key;
     },
-
-    async migrateDrawnMealDates (context) {
-      const topKey = context.state.databaseTopKey;
-      if (!topKey) return false;
-
-      try {
-        const marker = await get(ref(db, `${topKey}/schema/drawnMealsDateFormat`));
-        if (marker.val() === DRAWN_MEALS_SCHEMA) return true;
-
-        const snapshot = await get(ref(db, `${topKey}/drawnMeals`));
-        const rows = snapshot.val() || {};
-
-        const updates = {};
-        let unparseable = 0;
-
-        Object.entries(rows).forEach(([key, row]) => {
-          if (!row || typeof row !== 'object') return;
-
-          const iso = toISODate(row.assignedDate);
-          if (!iso) {
-            unparseable++;
-            return;
-          }
-          if (iso !== row.assignedDate) {
-            updates[`drawnMeals/${key}/assignedDate`] = iso;
-          }
-        });
-
-        updates['schema/drawnMealsDateFormat'] = DRAWN_MEALS_SCHEMA;
-
-        await update(ref(db, topKey), updates);
-
-        console.log(
-          `Migrated ${Object.keys(updates).length - 1} drawn meal dates to ISO` +
-          (unparseable ? ` (${unparseable} left alone — unreadable date)` : '')
-        );
-
-        return true;
-      } catch (error) {
-        // Fall back to loading the node whole. Slower, but correct — better than
-        // a range query returning a partial schedule.
-        console.error('Could not migrate drawn meal dates; loading unfiltered:', error);
-        return false;
-      }
-    },
-
-    /**
-     * Move or remove existing schedule rows, and their meals' drawn history,
-     * in ONE atomic write.
-     *
-     * `rows` is whole rows to write (see swapScheduleRows: a one-off's name and
-     * a lesson night's marker and ingredients must survive a move), or
-     * [{ id, value: null }] to delete. `meals` is the already-updated meal
-     * records.
-     *
-     * Reordering the schedule used to be four independent set() calls and
-     * deleting a meal two, with no ordering guarantee between them. An
-     * interruption could leave the schedule showing one arrangement while the
-     * meals' drawnDates recorded another — and since drawnDates drives
-     * minDaysBetween, that quietly changes what can be drawn next time.
-     */
 
     // Does a hat with this name already exist?
     //

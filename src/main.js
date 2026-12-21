@@ -9,10 +9,6 @@ import "./assets/scss/bootstrap.scss";
 import "./assets/scss/revamp.css"; // the revamp's screens (Tonight, a dinner, What we like)
 import "./assets/scss/shell.css"; // only inside the iOS shell on Matt's Duo (every rule behind html.native-shell)
 import "bootstrap";
-// v-calendar is NOT registered globally any more. It was app.use()'d here, so
-// its component set and stylesheet loaded on every visit, while only Draw Meals
-// and Show Meals ever render a date picker. Those two pull it in themselves, as
-// an async component.
 import './registerServiceWorker'
 import { trackUsage } from './utils/usage.js'
 import { markNativeShell, watchShellColumn } from './utils/houseShell.js';

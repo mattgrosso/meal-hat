@@ -7,11 +7,6 @@
 // is in perishable-vision.js beside the photo reader, and the other three are
 // here, each a `pantry` request of one kind:
 //
-//   list   the shopping list's "do we already have this?". Was: an exact
-//          name match between a list row and a fridge card, then package
-//          arithmetic through `packageSize`. Now the week's meals, the rows
-//          and the whole fridge are read together and each row gets a
-//          verdict, how much to buy and a reason.
 //   tidy   the fridge's own housekeeping: two cards for one food, and cards
 //          whose name is not the catalog's name for that food (which is what
 //          the meals and the list know it by).
@@ -49,13 +44,6 @@ const pantryRequestError = (pantry) => {
   if (!pantry || typeof pantry !== 'object') return bad('pantry must be an object');
   // The menu (menu.js): every dinner the house can make, and what to buy.
   if (pantry.kind === 'menu') return menuRequestError(pantry);
-  if (pantry.kind === 'list') {
-    if (!isList(pantry.rows, MAX_ROWS) || !pantry.rows.every((r) => r && short(r.id, 80) && short(r.name, 80))) return bad('rows must be a short list of { id, name }');
-    if (!cardsOk(pantry.inventory || [])) return bad('inventory must be a short list of cards');
-    if (!isList(pantry.meals || [], MAX_MEALS)) return bad('meals must be a short list');
-    if (!notesOk(pantry.notes)) return bad('notes must be a short list of short lines');
-    return null;
-  }
   if (pantry.kind === 'talk') {
     if (!isList(pantry.rows, MAX_ROWS) || !pantry.rows.every((r) => r && short(r.id, 80) && short(r.name, 80))) return bad('rows must be a short list of { id, name }');
     if (!isList(pantry.foods || [], MAX_FOODS) || !(pantry.foods || []).every((f) => short(f, 80))) return bad('foods must be a short list of names');
@@ -87,87 +75,6 @@ const cardLine = (c) => {
   if (c.pantry) bits.push('pantry');
   if (c.seen) bits.push(`seen in the house on ${c.seen}; no date on file`);
   return `[${c.id}] ${c.title} (${bits.join('; ')})`;
-};
-
-// --- the shopping list ---------------------------------------------------------
-
-const LIST_SCHEMA = {
-  type: 'object',
-  properties: {
-    rows: {
-      type: 'array',
-      description: 'One entry for EVERY row of the list, in the order given.',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: 'The row id, exactly as given.' },
-          verdict: {
-            type: 'string',
-            enum: ['have', 'short', 'need'],
-            description: '"have": the house already holds enough for what this row is for; nothing to buy. "short": the house holds some, not enough. "need": the house holds none that can be counted on.'
-          },
-          buy: { type: 'number', description: 'Whole packages to buy, as the shop sells it. 0 for "have". At least 1 otherwise.' },
-          buyUnit: { type: 'string', description: 'The word for one of those packages, singular: "can", "bag", "block", "bottle", "loaf", "package". Empty for "have".' },
-          cardIds: { type: 'array', items: { type: 'string' }, description: 'The ids of the fridge cards that are this food. Empty if none.' },
-          why: { type: 'string', description: 'One short plain sentence to the shopper giving the sum: what the meals need, what is in the house. "Tacos need one can of refried beans; you have half a can." Required for "have" and "short"; for "need", empty unless something is worth saying (the card is past its date, a near miss you did not count).' }
-        },
-        required: ['id', 'verdict', 'buy', 'buyUnit', 'cardIds', 'why'],
-        additionalProperties: false
-      }
-    }
-  },
-  required: ['rows'],
-  additionalProperties: false
-};
-
-const rowLine = (r) => {
-  const amount = `${r.quantity ?? ''} ${r.units || ''}`.trim();
-  const bits = [amount ? `asks for ${amount}` : 'no amount given'];
-  if (Number(r.packageSize) > 0) bits.push(`one package is ${r.packageSize} ${r.units || 'of that'}`);
-  bits.push(r.source === 'meal' ? 'for the meals below' : r.source === 'stock' ? 'a regular they keep in' : 'added by hand');
-  return `[${r.id}] ${r.name} (${bits.join('; ')})`;
-};
-
-const mealLine = (m) => `${m.date} ${m.name}: ${(m.ingredients || []).map((i) => `${i.quantity ?? ''} ${i.units || ''} ${i.name}`.replace(/\s+/g, ' ').trim()).join(', ') || '(no ingredients listed)'}`;
-
-const notesSection = (notes) => (notes && notes.length ? `\nWHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules; follow them):\n${notes.map((n) => `- ${n}`).join('\n')}\n` : '');
-
-const buildListPrompt = ({ rows, meals, inventory, today, notes }) => `A household plans its dinners a week or two ahead and keeps a record of the food in the house. You have the shopping list as it stands, the meals it was built from, and the record of what is in the house. For every row of the list, work out whether they need to buy it.
-
-Today is ${today || 'not given'}.
-
-THE LIST, one row per line as [id] food (details):
-${rows.map(rowLine).join('\n')}
-
-THE MEALS COMING UP, with what each uses (amounts are in the recipe's own units, which are loose: "1 can", "2 cups", sometimes a bare number):
-${(meals || []).map(mealLine).join('\n') || '(none scheduled)'}
-
-WHAT IS IN THE HOUSE, one card per food as [id] name (details). Counts are in packages and may be fractions: 0.5 is half a package.
-${(inventory || []).map(cardLine).join('\n') || '(nothing on record)'}
-${notesSection(notes)}
-HOW TO JUDGE A ROW
-
-- Find the food in the house yourself. Names will not match exactly: the list says "Mozzarella", a card says "Mozzarella Pearls" (a different food) and another says "Mozzarella" (the same). "Cheddar Cheese" on the list and "Sliced Cheddar" in the house are different forms; think about whether the meal could use it, and if you count it, say so. Two cards can be the same food; add them up.
-- Work in the food's real amounts. A meal that needs 3 cups of shredded mozzarella against one 2-cup bag is short by a bag. A meal that needs one can against half a can is short by one can. Use the package size when the row gives one; when it does not, use what you know about how the food is sold.
-- Add up every meal that uses the food. The row's own amount is that total.
-- A card past its date does not count. A card within its date counts in full. Pantry cards count.
-- A card marked "seen in the house" was looked at on that day and found to be there, but has no real date on file. Judge it by what the food is and when it was seen: a can, a jar, a frozen bag, crackers, a block of hard cheese seen this week are fine for weeks; fresh produce, opened dips and leftovers seen a week ago are not to be counted on.
-- Food that will have gone off before the meal that needs it does not count for that meal. Say so.
-- A row added by hand is something they asked for outright. Say "have" only if the house plainly holds plenty of exactly that; otherwise "need".
-- A regular they keep in: "have" if the house holds a comfortable amount, otherwise "need".
-- "buy" is whole packages. Never less than the meals are short by.
-- When you cannot tell, the row stays on the list: "need". A meal short of an ingredient is the failure to avoid; one extra item is not.
-
-Give every row a verdict.`;
-
-const readList = async (pantry, { readStructured }) => {
-  const parsed = await readStructured({
-    model: MODEL,
-    thinking: { type: 'adaptive' },
-    output_config: { format: { type: 'json_schema', schema: LIST_SCHEMA } },
-    messages: [{ role: 'user', content: [{ type: 'text', text: buildListPrompt(pantry) }] }]
-  }, 'That list was too long to work through in one go.');
-  return { kind: 'list', rows: parsed.rows ?? [] };
 };
 
 // --- tidying the fridge --------------------------------------------------------
@@ -457,7 +364,6 @@ const readPantry = async ({ pantry }, tools) => {
   if (pantry.kind === 'cooked') return readCooked(pantry, tools);
   if (pantry.kind === 'menu') return readMenu(pantry, tools);
   if (pantry.kind === 'talk') return readTalk(pantry, tools);
-  if (pantry.kind === 'list') return readList(pantry, tools);
   if (pantry.kind === 'tidy') return readTidy(pantry, tools);
   return readSizes(pantry, tools);
 };
@@ -467,11 +373,9 @@ module.exports = {
   readCooked,
   pantryRequestError,
   readPantry,
-  buildListPrompt,
   buildTidyPrompt,
   buildSizesPrompt,
   buildTalkPrompt,
-  LIST_SCHEMA,
   TALK_SCHEMA,
   TIDY_SCHEMA,
   SIZES_SCHEMA

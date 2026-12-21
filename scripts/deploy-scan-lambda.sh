@@ -10,7 +10,7 @@ AWS="$HOME/aws-cli/aws"
 FN=perishable-vision
 ARGS="--profile personal --region us-east-1"
 for f in aws-lambda/*.js; do node --check "$f"; done
-node -e "require('./aws-lambda/pantry.js'); require('./aws-lambda/idea.js'); require('./aws-lambda/menu.js')"
+node -e "require('./aws-lambda/pantry.js'); require('./aws-lambda/menu.js')"
 WORK=$(mktemp -d)
 curl -s "$($AWS lambda get-function --function-name $FN $ARGS --query Code.Location --output text)" -o "$WORK/live.zip"
 mkdir "$WORK/x" && (cd "$WORK/x" && unzip -q ../live.zip)

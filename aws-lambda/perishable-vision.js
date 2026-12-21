@@ -29,9 +29,6 @@ const Anthropic = require('@anthropic-ai/sdk');
 const crypto = require('crypto');
 const { S3Client, GetObjectCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
 const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');
-// Today's idea: a third kind of job beside the photo and the talk-through.
-// What it is and why is at the top of idea.js.
-const { MAX_TRIES_PER_DAY, ideaDay, ideaRequestError, readIdea } = require('./idea.js');
 // The shopping list's judgement, the fridge tidy and the package sizes (2026-11-30).
 const { pantryRequestError, readPantry } = require('./pantry.js');
 const { handleStore } = require('./kroger.js');
@@ -816,12 +813,9 @@ const readPlan = async ({ transcript, inventory, catalog, lessons, skips, today 
   };
 };
 
-const validationError = ({ image, mediaType, knownFoods, transcript, lessons, cards, idea, inventory, catalog, skips, pantry }) => {
+const validationError = ({ image, mediaType, knownFoods, transcript, lessons, cards, inventory, catalog, skips, pantry }) => {
   // A pantry judgement carries its own kind and nothing else.
   if (pantry !== undefined) return pantryRequestError(pantry);
-
-  // An idea request carries the tally and nothing else.
-  if (idea !== undefined) return ideaRequestError(idea);
 
   // A transcript submission carries no image, and vice versa. Which one it is
   // decides everything downstream, so it is settled once, here.
@@ -905,8 +899,6 @@ const runJob = async ({ jobId }) => {
     // once in validationError and re-read the same way here.
     const result = input.pantry !== undefined
       ? await readPantry(input, { readStructured })
-      : input.idea !== undefined
-      ? await readIdea(input, { readStructured })
       : input.transcript !== undefined
         ? (input.inventory !== undefined ? await readPlan(input) : await readTranscript(input))
         : await readGroceries(input);
@@ -921,8 +913,6 @@ const runJob = async ({ jobId }) => {
         ? error.message
         : (input?.pantry !== undefined
             ? 'Could not work that out just now.'
-            : input?.idea !== undefined
-            ? 'Could not come up with one just now.'
             : input?.transcript !== undefined
               ? 'Could not make sense of that. Try again.'
               : 'Could not read that photo. Try again.'),
@@ -943,38 +933,7 @@ const submitJob = async (event, auth, idToken = '') => {
   const problem = validationError(payload);
   if (problem) return response(problem.status, { error: problem.error });
 
-  // ONE IDEA A DAY PER FRIDGE, and this is where that is kept.
-  //
-  // Nobody presses a button for an idea: the wall asks by itself when the day
-  // has none, and so does any phone that opens the fridge. So the limit cannot
-  // live in the app. A marker for (fridge, day) holds the job that is writing
-  // today's; a second asker the same day is handed that same job, and only a
-  // FAILED one is tried again, MAX_TRIES_PER_DAY times in all. A wall stuck in
-  // a loop therefore costs three reads a day at the very worst. The marker
-  // lives under jobs/ (the only prefix this role may touch) and its name is a
-  // hash, so the fridge key is not written into an object name; the bucket's
-  // one-day expiry clears it, a day after it stopped mattering.
-  let ideaMarker = null;
-  if (payload.idea !== undefined) {
-    const day = ideaDay();
-    const markerId = `idea-${crypto.createHash('sha256').update(auth.key).digest('hex').slice(0, 40)}-${day}`;
-    const marker = await getJob(markerId);
-    if (marker?.jobId) {
-      const earlier = await getJob(marker.jobId);
-      if (earlier && earlier.status !== 'failed') {
-        return response(202, { jobId: marker.jobId, status: 'pending', day });
-      }
-      if ((marker.tries || 0) >= MAX_TRIES_PER_DAY) {
-        return response(429, { error: 'No idea today. There will be one tomorrow.', day });
-      }
-    }
-    ideaMarker = { id: markerId, tries: (marker?.tries || 0) + 1 };
-  }
-
   const jobId = crypto.randomUUID();
-  // The marker before anything is spent, so two askers a moment apart are
-  // more likely to share one job than to start two.
-  if (ideaMarker) await putJob(ideaMarker.id, { jobId, tries: ideaMarker.tries, startedAt: Date.now() });
   // Photo first, then the marker: a pending job whose input is missing would
   // be a job that can only ever fail.
   // A menu that asks to be STORED (2026-12-17): the job writes it into the

@@ -4,21 +4,59 @@ Guidance for working in this repo.
 
 ## What it is
 
-**Meal Hat** is a Vue 3 PWA for meal planning + grocery shopping. You fill a
-"hat" with meals you like; the app randomly **draws** meals onto dates so you
-never have to decide what's for dinner, and it builds a shopping list from the
-drawn meals' ingredients.
+**Suppergood** (suppergood.com; it was Meal Hat until 2026-12-16, and the repo,
+the Firebase project, the bucket and mealhat.com keep the old names). Matt shops
+and keeps the house's food on record; one Claude request ("the menu") works out
+every dinner the house can make and what to buy; Carrie cooks from the kitchen
+tablet. The household is the only user.
 
-**Live:** https://mealhat.com
+**Read "How it works now" next, then "The revamp" and what follows it.**
+Everything between is the older app's notes, kept only where the code they
+describe still runs (membership, rules, the service worker, the read-out and
+receipt readers, the scan endpoint, styling, deploy). The old model is gone and
+must not come back: no draw, no schedule, no "hat" in words a person reads (say
+household), no regulars or rule-built shopping rows, no use-by dates deciding
+anything, no guided tours, no prices on the list.
+
+## How it works now
+
+- **The house** is a set of cards, one per food, at `fridge/<key>/timers` (the
+  node name is old; a card is a food with a count). A card is in the house
+  until something takes it off: a dinner cooked, "It's gone", a read-out, "We
+  made something else". Cards still carry a guessed `expiryDate`; nothing
+  reads it (`store/menu.js cardIsHere`). Food comes in by "Read out the
+  kitchen" (TalkFlow), a receipt (ScanFlow) or "Add something".
+- **The menu** (`aws-lambda/menu.js`, `src/store/menu.js`) is written from the
+  cards, their own dinners as taste, recent dinners, lessons and the foods they
+  keep in (`stocked`: catalog foods flagged `staple`). It rewrites itself after
+  the house changes; Tonight and the kitchen read it.
+- **The shopping list** (`<hat>/shopping-list`) changes only by "Plan the shop"
+  (`shopPlan`, `buyListWrites`), a hand add, or "Talk about the list". Opening
+  it reads it afresh and clears rows ticked on an earlier day (`clearOldTicks`);
+  nothing else is decided on open. It walks Harris Teeter
+  (`store/harrisTeeter.js`), or the map's own walk once he has arranged the map
+  (`store/storeMap.js`).
+- **The kitchen** (`src/kitchen`, `/kitchen`, the wall tablet) offers and
+  guides a dinner, takes its food out at "Finished", and records an off-menu
+  dinner with "We made something else".
+- **Talking to Claude inside the app** ("Talk about the list", the cook
+  screen's "Ask") carries a brief of the app (`aws-lambda/about.js`, and the
+  kitchen's copy in `~/code/enjoy-cooking/aws-lambda/enjoy-cooking-api.js`):
+  KEEP BOTH TRUE when a screen changes. Neither can change the app; a request
+  for that is filed as a bug report.
+- Dry runs against the live house, writing nothing: `npx vite-node
+  scripts/menu-try.mjs`, `scripts/cooked-try.mjs "..."`,
+  `scripts/list-talk-try.mjs "..."`.
 
 ## Stack
 
-- **Vue 3** built by **Vite 5** (`vite.config.mjs`), **Vuex** (single store),
-  **Vue Router** in **hash mode** (`createWebHashHistory` — no server-side
-  routing/SPA fallback needed)
-- **Bootstrap 5** + bootstrap-icons, **Shepherd.js** for the guided tours
-- **Firebase 9** — Google auth (`signInWithPopup`) + Realtime Database
-- **Playwright** for tests (`tests/`, `playwright.config.js`)
+- Vue 3 + Vuex 4 + Vue Router 4 (hash history), Vite 7, vite-plugin-pwa
+- Firebase 10: Google Auth + Realtime Database
+- Bootstrap 5 + SCSS; the revamp's screens use `assets/scss/revamp.css` (`rv-*`)
+- Playwright (E2E, against the emulators), Vitest (unit)
+- Lambdas: `perishable-vision` (the scan endpoint: readers, the menu, pantry
+  jobs, the store), `meal-hat-push` (notifications, the mirror feed, landing a
+  shop plan)
 
 ## Commands
 
@@ -139,85 +177,6 @@ copies of records the catalog has since renamed or merged. Do not update them
 alongside a catalog change — rewriting dead data only makes it look live. They
 are safe to delete whenever someone wants to.
 
-### The shopping list is worked out when it is opened
-
-Matt, 2026-10-11, after a few weeks of wrong lists: *"one side is what we
-have, one side is what we need"*, *"it shouldn't matter what order I do this
-in"*, and *"sometimes I just open the list because I just got to the store ...
-we don't reset things just because I've opened it twice."*
-
-`src/store/shoppingPlan.js` (pure, `tests/unit/shoppingPlan.spec.js`, and
-`tests/e2e/shopping-list-plan.spec.js` end to end). `generateShoppingListFromMeals`
-runs it on every open of the list (and the Refresh link, a draw, a schedule
-edit, a cook-app lesson):
-
-- **NEED** = every meal on the schedule from today on (`meal-<groceryId>`
-  rows) + **regulars** — catalog `staple` foods ("Staple" checkbox) predicted
-  to run out within a week by `usage.js`, or past their interval and not in
-  the house (`stock-<groceryId>` rows, `source: 'stock'`). Non-staples are
-  never added for running low, however low: being out of cocktail cherries
-  is not a reason to buy them.
-- **HAVE** = the fridge timers, subtracted at DISPLAY time by
-  `partitionStaples` / `rowCoverage`, so draw and talk-through can come in
-  either order.
-- **Idempotent.** Fixed ids, `withPreservedPurchases`, and only changed keys
-  are written — a second open writes nothing (asserted in both suites).
-- **Cleared:** stale meal rows (meal eaten), the old talk-through running-low
-  rows, and any non-meal row ticked on an EARLIER day (`purchasedOn`, stamped
-  by the tick). Unticked rows he added himself are never touched.
-
-The talk-through no longer adds rows; `recordTalkUsage` only logs counts. It
-keeps a regular he did not mention (`keepUnmentioned`) — *"sometimes I won't
-read every staple ... flour or sugar"* — while "we're out of flour" still
-removes it.
-
-**Counts are packages, and pieces are converted** (2026-10-11). "Six hot dog
-buns" used to be six BAGS. The Lambda's talk schema now returns `counted:
-'pieces' | 'packages'`, and `inPackages` divides pieces by `packageSize`, so
-timer quantities can be fractional (`formatCount` shows quarters). A count
-said for a food on several cards folds them onto the soonest-expiring one.
-Receipts top up the food's existing card (`topUpPlan`) instead of adding a
-second one.
-
-### "Maybe add these?" — finding the regulars
-
-Matt, 2026-10-11: suggest what Meal Hat thinks should be on the list, *"but I
-don't want you to just guess and add them automatically"* — a yes or no on
-each. The plan only acts on the usage log for `staple` foods, and very few
-are flagged, so this is how the rest get found.
-
-`src/store/regularSuggestions.js` (pure, `tests/unit/regularSuggestions.spec.js`,
-and the second test in `tests/e2e/shopping-list-plan.spec.js`). A non-staple
-is offered when `predictRunOut` puts it inside the week, or he has bought it
-from his own rows 3+ times in 120 days and the fridge does not hold it. Never
-for anything already on the list. At most five.
-
-It is computed at READ time from `state.planEvidence` (the usage log and meal
-use the last plan read, memory only), so showing it writes nothing. Yes is a
-field-scoped catalog write (`staple: true`, plus `stapleIntervalDays` from a
-known buying rhythm) and a manual row for this trip. No stamps
-`regularDeclinedOn`, which hides it for 60 days, not forever.
-
-### Drawing meals
-
-`src/store/draw.js` picks weighted by how OVERDUE a meal is, not flat random.
-The weight is `daysSinceLastDrawn / minDaysBetween`, capped at 3 — measured
-against each meal's own cadence rather than in raw days, so a meal you
-deliberately marked rare does not become likelier than a frequent one simply by
-virtue of being rare. Never-drawn meals get the cap.
-
-It is a nudge, not a rotation: on live data the most overdue meal was 3x as
-likely as the most recent, and the least likely still held 8.5%. Keep it that
-way — a strict "longest wait wins" makes the schedule deterministic, which is
-the opposite of a hat.
-
-**Food already in the house nudges it too** (Matt, 2026-10-11). On top of the
-overdue weight, `onHandBoost` multiplies a meal's weight by up to 2: +0.25 per
-ingredient with a live perishable timer, +0.5 if that food goes off within 5
-days. `shelfStable` timers never count (they are in every meal), names join
-exactly as in `consume.js`, and within one draw a food boosts only the first
-meal picked, so one pack of chicken cannot pull the whole week toward chicken.
-
 ### Editing an ingredient
 
 The pencil beside a shopping-list item edits the GROCERY CATALOG entry, not the
@@ -233,88 +192,6 @@ for when it is not.
 
 Note `ShoppingList.vue` imports Bootstrap's `Modal` for the quick-add dialog, so
 the app's own modal component is aliased to `AppModal` there.
-
-### Pantry staples
-
-A grocery can be flagged `staple` in the catalog. Staples are kept out of the
-main shopping list while you should still have them — but the requirement that
-shaped the whole design was Matt's: *"in a way where I won't ever end up wishing
-I had olive oil but not having it."*
-
-So two rules, and neither is optional:
-
-1. **Relocated, never removed.** `partitionStaples` only decides which SECTION a
-   row renders in. The row stays in the stored list with its real quantity, and
-   there is a test asserting every input row comes out somewhere. A bug here can
-   misplace an item; it cannot lose one.
-2. **It returns on its own.** `lastPurchased` is written to the catalog entry
-   when an item is ticked off, and once that is `stapleIntervalDays` (default
-   60) old the staple goes back on the main list, labelled with how long it has
-   been. Never bought, unreadable date, or missing catalog entry all resolve to
-   "on the list" — every uncertain case errs toward showing it.
-
-The cupboard section also has a "Need it" button, which forces a staple onto the
-list for this session without editing the grocery.
-
-### Running low (learned usage rates)
-
-Matt, 2026-09-28: learn how fast the house drinks Diet Coke and, when a
-talk-through shows it is low, put it on the list before it runs out.
-
-`src/store/usage.js` (pure, tested). The hat keeps `usage-log/<groceryId>/<date>`:
-`count` from each talk-through (said-out-of and unmentioned are 0, the same
-rule that removes their timers), `bought` from each tick (`'manual'` or
-`'meal'`) or receipt (`'receipt'`), and `boughtCount`, how many PACKAGES, when
-known. A rate is what there was, plus what was bought, minus what is left,
-between consecutive counts; a gap holding a purchase of unknown size is
-skipped. A purchase on the later reading's day is taken to follow it (the
-talk-through happens before the shop). With only one count, known purchases
-before it give a LOW floor. Failing a rate, a buying rhythm from `'manual'`
-purchases only — meal ingredients are bought on the draw's schedule, not the
-house's.
-
-Amounts come from the receipt (the Lambda reads `quantity` per line since
-2026-09-28, dated to the shop) and from ticks: a manual row's own quantity, a
-meal row's through `packageSize` (unknown without one). Why it matters, from
-Matt's first report: one count is never a rate, and without amounts every shop
-wiped out what the talk-throughs had learned. `scripts/backfill-usage-log.mjs`
-rebuilt the history from the fridge's change log and lists fridge names that
-match no catalog food — those can never learn a rate until the names agree.
-Since 2026-10-11 the rate only acts for REGULARS, and only when the list is
-opened — see "The shopping list is worked out when it is opened". The two
-paragraphs below describe the talk-through era it replaced.
-
-**Add-only, except for its own guesses.** No rate means nothing happens, and
-`partitionStaples` never moves a `runningLow` row off the list — the fridge
-holding a few is exactly why it was added. But each talk-through re-checks the
-unbought `runningLow` rows (`staleRunningLowRows`) and deletes any the fresh
-numbers no longer put inside the week. Before 2026-10-07 nothing did, and the
-list had piled up 36 of them.
-
-**The rate is the house's, not the meals'** (2026-10-07). What the drawn meals
-called for in a gap (`mealUsage`, via `packageSize`) is subtracted from what
-was used, because the meal rows already buy for the schedule against the
-fridge — counting last week's pizza too asked for mozzarella beside two full
-bags. And a food whose latest stretch shows nothing used gets no prediction,
-however fast an older stretch went. Counts are whatever unit he speaks in ("six cans", "two cases"),
-so a food read out in mixed units learns a rough rate.
-
-### Checking items off
-
-The tick on a shopping-list row sets `purchased: true`; it does **not** delete
-the row. Deleting was the old behaviour and it did not survive: the meal half of
-the list is rebuilt from the upcoming schedule on every regeneration, with a new
-uuid per row, so a deletion was simply never an input to that calculation and
-anything bought for a still-upcoming meal came back. Manual items stayed gone,
-so the same gesture quietly meant two different things.
-
-`src/store/purchases.js` (`withPreservedPurchases`) re-applies the flag to the
-rebuilt rows. It matches on **`groceryId`, not row id** — the id is regenerated
-every time — and reopens an item when the newly required quantity exceeds what
-was bought, so a redraw that needs more chicken does not leave you short.
-
-Purchased meal rows clean themselves up: once their meal is in the past,
-`aggregateMealIngredients` stops deriving them and the row goes.
 
 ### Shopping-list write invariant (don't regress this)
 
@@ -523,53 +400,6 @@ upload it over `s3://meal-hat/service-worker.js`, let clients shed the bad
 worker, then `yarn deploy` to restore the real one. It is NOT currently
 deployed.
 
-### Magic Mirror feed
-
-Matt's hallway Magic Mirror shows the next three meals. It has no keyboard and
-no login, so it cannot authenticate — and it used to read
-`mattgrosso-gmail-com.json` over unauthenticated REST, which is precisely what
-the 2026-08-19 lockdown closed. The panel went blank and said nothing: the
-mirror's fetch is inside a try/catch that leaves its list empty, and an empty
-list renders as no panel.
-
-So the app **publishes** rather than the mirror peeking. `buildMirrorFeed`
-(`src/assets/javascript/mirrorFeed.js`) reduces the hat to dates and meal names
-— nothing else — and it goes to `mirrorFeed/<hat>/<secret>`. The rules grant
-public read at the **`$secret`** level only, so `mirrorFeed/<hat>.json` is
-denied and a feed cannot be found without its 128-bit secret. The secret lives
-at `<hat>/mirrorFeedKey`, readable only by members. Same arrangement as Cinema
-Roll, which broke the same way five days earlier.
-
-Three things that are deliberate:
-
-- **The feed carries three weeks, not the three meals the mirror shows.** It is
-  a snapshot of a moving schedule, refreshed only when someone draws or opens
-  the app. Publishing three would empty the mirror three days after a draw even
-  though the schedule runs another fortnight. The mirror re-filters by date, so
-  a stale feed shows less rather than showing yesterday's dinner.
-- **`publishMirrorFeed` re-reads the database** instead of using
-  `state.drawnMeals`, which is a trailing window already filtered to upcoming
-  entries and may not have echoed back a just-landed draw.
-- **Every schedule change republishes, from wherever it came** (2026-11-02:
-  the mirror said pesto pasta while the app said tortellini soup, after a
-  swap). `reassignDrawnMeals` (swap, delete) publishes like a draw does, and
-  every drawnMeals / meals snapshot runs `mirrorScheduleChanged`, so Enjoy
-  Cooking's moves and other phones' edits reach the mirror too. It is cheap
-  on purpose: nothing happens unless the three weeks this device holds
-  changed (`feedSignature`), the publish reads drawnMeals from today onward
-  only, and it writes nothing when the live feed already shows the same.
-  `tests/e2e/mirror-feed-refresh.spec.js`.
-- **The six-hour throttle stamp is written BEFORE the publish, not after.**
-  A hat whose publish keeps failing would otherwise retry on every snapshot
-  callback for the rest of the session.
-
-`node scripts/publish-mirror-feed.mjs --write` does the same job from the CLI
-(dry by default), for bootstrapping the URL before anyone has pressed the button
-and for repairing a stale feed. It prints the URL to paste into the mirror.
-
-The mirror end is the `magic-mirror` repo: `src/mealHatFeed.js` holds the URL
-and the date helpers, `src/App.vue`'s `getUpcomingMeals` reads the feed.
-
 ## The fridge (merged in from Perishable, 2026-08-29)
 
 > **Since 2.7.0 (2026-12-16) there is no fridge wall.** Matt: "I don't need
@@ -593,163 +423,6 @@ viewport width in `utils/fridge/viewMode.js`; `?view=wall` pins it.
 is. That constraint survived the merge intact and is the reason for most of
 the styling care below.
 
-### The wall tablet cannot log in, and cannot read the catalog
-
-Both facts drive the whole design.
-
-Google's popup refuses to run in a kiosk WebView, and a session that lapses on
-a wall display fails silently — a blank kitchen screen nobody notices for a
-week. So the fridge authorizes by **capability key in the path**:
-`fridge/<32-char-secret>`. Knowing the key IS the authorization, because RTDB
-rules have nowhere to receive a credential as a parameter. `auth != null` rides
-alongside, satisfied by a silent **anonymous** session (`ensureSession()` in
-`src/firebase.js`) — the one kind a kiosk can get, with no popup and nothing to
-lapse. The anonymous session grants nothing on its own; the key is still what
-picks the fridge.
-
-`/fridge` is therefore the only route besides `/login` with
-`requiresLogin: false`. That is not a hole: without a valid key it renders its
-own loud NOT-CONNECTED screen and reads nothing.
-
-**THE KEY MUST STAY IN THE URL.** Perishable stripped it after storing it, for
-tidiness, and on 2026-08-26 both devices lost their storage and neither could
-get back in. `adoptFridgeKey` leaves it in the address bar and puts it BACK
-when a load arrives without it — and, because this app routes on the hash, it
-must preserve `location.hash` too. The kiosk URL is `/?k=<key>#/fridge`;
-rebuilding it as `pathname?query` drops `#/fridge` and lands the tablet on Home.
-
-The tablet is a member of no hat, so it can **never** read
-`<hat>/grocery-catalog`. Hence `fridge/<key>/templates`: a projection of the
-catalog's shelf lives, published by the signed-in app — the same arrangement as
-the Magic Mirror feed, for the same reason.
-
-### A wrong key must be loud, and the wall pairs by code
-
-Two rules, both learned on 2026-09-11 when Matt typed the kiosk URL into the
-tablet by hand and got one character wrong.
-
-**A well-formed key that names no fridge is an error, not an empty fridge.**
-The rules grant any 32+ character key a read of its own node, so a typo
-subscribes successfully to nothing and the wall shows an empty fridge with no
-hint why. `fridge/subscribe` now takes `{ key, verify }`; a key that arrived by
-URL or storage is verified (templates or timers must exist — every real fridge
-has templates) and reported as `unknown`, which the screen says out loud. The
-hat's own pointer is never verified: it came from the database, not a keyboard.
-
-**Nobody types the key on the tablet.** The not-connected screen shows a
-six-digit code and listens at `pairings/<code>`; the phone's "Pair a wall
-display" writes `{ key, createdAt }` there; the tablet adopts the key, deletes
-the pairing, and reloads with `?k=` in its URL as before (`urlWithKey` keeps
-the `view=wall` pin and the `#/fridge` hash). Rules: an anonymous session may
-read a pairing and may only write null; creating one needs a real account.
-`src/utils/fridge/pairing.js`. From the CLI, the phone's half is
-`firebase database:set /pairings/<code> '{"key":"<key>","createdAt":<ms>}'`.
-
-**Fully Kiosk's start URL still has to be right.** A pairing fixes THIS load;
-the next kiosk restart reloads the start URL, and a valid-looking key in the
-URL wins over the stored one. If the wall keeps asking to pair after restarts,
-fix the one character in Fully's settings.
-
-### The wall is an eat-soon board (2026-10-11)
-
-Matt: the timers "just sit there expired" and the wall had "gotten out of
-hand" — 53 cards, 17 past date (13 of them kept alive by a talk-through
-`seenAt` that never moved the date), plus frozen patties and mustard months
-out. Now:
-
-- **The wall shows `wallTimers`**: perishables going off within 5 days,
-  soonest first, at most 8. Everything stays tracked; the phone and the
-  shopping list still read all of it. Fridge.vue ticks `wallNow` every 5
-  minutes so a card arrives as it comes into range.
-- **Mentioned while past date = a fresh 3-day countdown** (`SEEN_GRACE_DAYS`
-  in talkReview.js), not just `seenAt`. Unmentioned next time, it goes.
-- **A receipt never buries fresh food under an old date** (`topUpPlan`).
-- The card's own controls were already the resolve step: × is "gone",
-  double-tap gives +1 day / +1 week. Look unchanged, per the standing rule.
-- Matt said NO to putting meals on the wall: they live on the Magic Mirror.
-  (The scheduled meals, that is. Today's idea, below, is the one exception and
-  he asked for it.)
-
-### Today's idea (2026-11-09, on since 1.38.0)
-
-Carrie's idea, Matt's rules: the wall shows **one** meal suggestion a day,
-quietly, made **only from food the tally says is in the house**. A comfortable
-spice rack, salt, pepper and water are assumed; oil, butter, flour and the like
-are NOT (they have to be in the tally). **No photos, generated or otherwise**:
-Matt said no twice. It has to look good with type and colour alone.
-
-**It is on by default** since Matt's yes on 2026-11-09 (`IDEA_ON_BY_DEFAULT`
-in `utils/fridge/idea.js`). `?idea=0` turns it off for that device and sticks
-(localStorage `fridge.idea`); `?idea=1` turns it back on. With it off the wall
-is exactly the eat-soon board.
-
-**The wall tablet hangs in PORTRAIT** (Matt, 2026-11-09), roughly 800 × 1280.
-Both `IdeaPoster` and `IdeaWall` carry an `@media (orientation: portrait)`
-block and that is the layout that matters; landscape is kept working for a
-laptop. Check any change to the wall at 800 × 1280 first.
-
-- **The day** turns over at 4am Eastern (`ideaDay`, written twice: the Lambda's
-  `aws-lambda/idea.js` and the app's `store/fridge/idea.js`; a test checks they
-  agree hour by hour). One idea per fridge per day, kept at
-  `fridge/<key>/ideas/<YYYY-MM-DD>`, pruned after 30 days. Yesterday's stays up
-  until today's arrives.
-- **Who asks:** Fridge.vue (`askForIdea`, on load and on the 5-minute tick) for
-  wall and phone alike, through the store's `ensureIdea`. The scan Lambda
-  writes it: `kind: 'idea'` on the same submit/poll endpoint, with the tally
-  (title, packages, days left) and the last fortnight's names so it doesn't
-  repeat itself.
-- **The house rule is checked in code, not trusted** (`checkIdea`): every
-  ingredient marked `house` must name a row of the tally, at least two of them,
-  and no step may mention a staple (oil, butter, flour...) that isn't an
-  ingredient. One retry with the reasons; after that it's "no idea today" and
-  the wall stays the eat-soon board.
-- **Spending is capped on the server:** a marker in the jobs bucket
-  (`jobs/idea-<hash of key>-<day>.json`) makes simultaneous askers share one
-  job and stops at `MAX_TRIES_PER_DAY` (3) with a 429. Measured 2026-11-09:
-  about 3,300 tokens in, 1,800 out, 24 seconds, **about 6 cents an idea**
-  (so about $2 a month) on the Lambda's own key.
-- **The wall** (`IdeaWall` > `IdeaPoster`): the dish name huge, one line about
-  it, the minutes on the day's flat swatch (`swatchFor(day)`), and what it
-  uses, with food about to go off underlined. Tap for the recipe (type shrinks
-  itself to fit, `fitHow`; nothing scrolls on the wall). The open recipe takes
-  the whole screen: the poster emits `how` and the wall hides the strip. The bottom strip is
-  "Eat soon"; tapping it opens the timers grid unchanged, with a way back, and
-  it returns by itself after 3 minutes. No animation: it's a wall.
-- **The phone** gets `IdeaCard` under the buttons, closed until tapped.
-- **It leaves the week's meals alone** (2026-11-13). The wall can't read the
-  schedule, so the signed-in app publishes `fridge/<key>/spokenFor`: per
-  day, today and the next six (`SPOKEN_FOR_DAYS`), the foods and PACKAGES the
-  scheduled meals need (`aggregateMealIngredients`, then `packageSize`; none
-  set = one whole package). Foods only, no meal names. `ensureIdea` takes
-  them off the tally (`tallyLessSpokenFor`): wholly spoken for drops out,
-  partly goes with the spare. Days before today are ignored, so a stale
-  publish frees food on its own. Republished from every meals / drawnMeals /
-  catalog / fridge-pointer snapshot (`publishSpokenFor`, writes only on a
-  change). `store/fridge/spokenFor.js`, `tests/unit/fridge/spokenFor.spec.js`,
-  `tests/e2e/spoken-for.spec.js` (run that one with `--workers=1` beside the
-  other schedule specs: they share the tester's hat).
-- **Deploying the Lambda now means two files**: `perishable-vision.js` and
-  `idea.js` both go in the zip.
-- Local look: emulators + `yarn serve`, seed a fridge and an idea, open
-  `/?k=<key>&view=wall&idea=1#/fridge`.
-
-### Two copies of a shelf life, and how they stay honest
-
-The catalog is authoritative. Templates are the wall-readable cache. But the
-wall also WRITES — a scan teaches a shelf life — so it is a two-way sync, and
-`src/store/fridge/reconcile.js` is the merge.
-
-A two-way sync needs a base to tell "they changed it" from "we changed it".
-That is **`shelfLifeSyncedDays`** on the catalog entry: the value both sides
-last agreed on. Each side's edit is then attributable alone, and only a genuine
-simultaneous edit is a conflict. When both moved, **the fridge wins** — someone
-stood in the kitchen and confirmed a real date — and it is logged rather than
-swallowed.
-
-`reconcileCatalog` runs only for a signed-in client, and only once BOTH
-subscriptions have landed. Either can arrive second, and reconciling against a
-half-loaded catalog reads every food as new.
-
 ### The food record
 
 One record. `shelfLifeDays` sits beside `defaultUnits`, `defaultAisle`,
@@ -771,85 +444,6 @@ sheet. Here the body-level rules hang off a **`fridge-active`** class that
 under `.fridge-app`. It all rides in the lazy-loaded fridge chunk, so no other
 screen pays for it. Break the scoping and every meal-hat screen turns black and
 starts fighting Bootstrap's reboot.
-
-### Putting a meal on the schedule by hand
-
-Bug report (2026-08-31, Carrie): *"I'd like to be able to manually enter a
-meal."* The schedule could reorder and delete; the only way to get anything
-ONTO it was the draw — so there was no way to say "chili on Thursday", and no
-way to record a night the hat has no opinion about.
-
-`scheduleMeal` writes one of two shapes, in the same atomic `update()` as
-`applyDraw`:
-
-- **a meal from the hat** — `{ mealId }`, and the meal's `drawnDates` gains the
-  date exactly as a draw would, so `mealWeight` keeps counting it. A meal you
-  placed and ate yesterday must not come straight back up.
-- **a one-off** — `{ name, manual: true }` and NO `mealId`. Nothing is added to
-  the hat: "we're getting pizza" is not a meal you want drawn later. It brings
-  no ingredients, and `aggregateMealIngredients` already skips a drawn row
-  whose meal it cannot resolve, so the shopping list is untouched.
-
-**Moving a row must carry the whole row.** Dragging on the schedule swaps
-everything but the id and date (`swapScheduleRows`). It used to rewrite both
-rows as `{ id, mealId, assignedDate }`, so a dragged one-off lost its name
-and vanished, and a Learn to Cook lesson night lost the `lesson` marker and
-`ingredients` that app writes on it.
-
-**Both readers of a drawn row must fall back to its own `name`.** The schedule's
-`drawnMeals` computed and `buildMirrorFeed` each drop a row they cannot resolve
-to a hat meal — correct for a meal deleted out of the hat, catastrophic for a
-one-off, which would simply never appear. Anything new that joins `mealId` to a
-meal needs the same fallback.
-
-### Checking a meal off
-
-"Made it" on a schedule row opens a sheet, and the sheet is the point: cooking a
-meal can CLEAR timers, and clearing is the one thing this app will not do
-quietly. The plan shown is literally the plan applied (`planMealConsumption` is
-pure and returns it), so what you agreed to and what happens cannot drift.
-
-**`packageSize` is the bridge, and it exists because the units do not line up.**
-A meal ingredient is `{ groceryItemId, quantity }` with no unit of its own, and
-across real meals those quantities are not one kind of thing:
-
-    1  Ziti          (Pound)  package count
-    2  Mozzarella    (cups)   recipe measure
-    13 Ricotta       (Oz)     recipe measure
-    28 Tomato Sauce  (can)    28 OUNCES, mislabelled as cans
-    24 Cottage cheese ()      no unit at all
-
-So a timer cannot just hold "quantity" and have meals subtract from it — buying
-one can of tomato sauce and subtracting 28 would clear a can that was exactly
-right. `packageSize` says how much of a food comes in one package, in whatever
-unit that food's recipes already use (Tomato Sauce 28, Mozzarella 4, Ricotta
-15, a Box of orzo 1). Timers then hold PACKAGES, and every comparison happens
-inside one food's own unit. No meal had to be re-recorded.
-
-Unknown `packageSize` assumes one whole package and **says so in the sheet**. A
-guess that clears a timer has to be visible before it happens.
-
-Two rules carried over from the scan flow: a food with no timer is reported and
-never acted on (no record ≠ you are out of it), and wanting more than the fridge
-holds clamps at zero and reports the shortfall rather than going negative.
-
-Confirming also writes `lastCooked`, which `mealWeight` prefers over the drawn
-date. Being drawn is a plan; being cooked is what happened. A meal drawn and
-then skipped used to count as recent anyway, so the meals most often skipped
-were the ones the hat kept skipping. Meals with no `lastCooked` fall back to the
-drawn dates and behave exactly as before.
-
-**The row is stamped too** (1.41.0, 2026-11-23). The same atomic `update()`
-writes `cookedOn` on the schedule row (`cookedUpdates` in `schedule.js`), and
-the schedule shows a cooked night with a small green check and muted name;
-tapped, it says "Made it Sat" where the button was, so a second tick cannot
-take the meal's food out of the fridge twice. Unstamped past rows look as they
-always did — nothing nags. The date is the ROW's night once it has come
-(`cookedDateFor`), not the day of the tick, and `lastCooked` only moves
-forward. A one-off is stamped but writes no meal: its stand-in's id is the
-row id, and `meals/<that>` would be a phantom meal. `cookedOn` travels with
-the meal on a drag (`swapScheduleRows` carries every field). Enjoy Cooking
-does not stamp lesson nights yet. `tests/e2e/made-it-stamp.spec.js`.
 
 ### Names are the join, and they were broken
 
@@ -1102,76 +696,6 @@ unit label). 42 of 53 meal foods were fine and one was missing (Thin bread,
 20 slices). Its other suggestions were unit LABELS ("Bottle" -> "serving" for
 oil). Not applied: `defaultUnits` is also what the list prints.
 
-### Pantry stores are tracked, and kept off the wall
-
-*"We don't need to list that I have a can of beans that's gonna last for years
-— it should just list the things that actually are going to go bad."*
-
-A talk-through picks up the whole kitchen, and all of it matters to the
-shopping list: saying "we've got rice" is exactly the kind of thing that should
-stop rice being bought. But a wall display glanced at from across the room
-stops working the moment it is ninety rows of flour and tinned tomatoes.
-
-So a timer can carry **`shelfStable: true`**, and the screens read
-`fridge/displayTimers` (which filters it out) while everything that decides
-what to buy — `onHandUntil`, the coverage math, cooking a meal — keeps reading
-`allTimers` and sees the whole house.
-
-The line is a **year** (`PANTRY_THRESHOLD_DAYS`), not the six months that first
-suggested itself: his own wall already carries frozen spinach, frozen mixed
-vegetables and mustard at four to eight months and he wants them there. **A
-household template always wins** — a template exists because somebody taught
-this app that this food goes off and how fast, which beats any general
-knowledge about the food.
-
-Pantry rows deliberately teach **no template**, or the next hand-typed tin of
-beans would arrive on the wall with a two-year countdown.
-
-### The fridge speaks for every food now, not just staples
-
-`store/fridge/inHouse.js`, and it closed a gap worth knowing about.
-
-The fridge could already take a row off the shopping list — but only for a food
-flagged `staple`, and exactly **2 of the 126 groceries were**. On the real list
-of 2026-09-20, seven rows (Cheddar, American Cheese Slices, Hamburger Buns,
-Garlic, Sandwich Bread, Tortellini, Lettuce) sat there asking to be bought
-while live timers for all seven sat in the fridge. The inventory existed and the
-list ignored it. A staple was never the right gate: "do I already have this?"
-is the same question for olive oil and for lettuce.
-
-`rowCoverage` answers it in **quantities**, via the same `packageSize` bridge
-`consume.js` uses — a timer holds packages, a row asks in recipe units. 10
-slices of bread against a 20-slice loaf is covered. **3 cups of cheddar against
-one 2-cup block is NOT**, and that row stays on the list carrying
-`partlyOnHand` so it can say "you have some — 1 package, not enough". Suppressing
-a partly-covered row is the one mistake that leaves a meal short.
-
-**A partly-covered row asks for the SHORTFALL** (2026-10-18): the amount on the
-right is "1 more package", and the note under the name shows the sum ("you
-have 2 packages (4 cups), meals need 5 cups"). It used to show the meals' whole
-amount, and Matt read two counted bags of mozzarella as two bags the app had
-missed, week after week. When a food keeps landing on the list despite being
-counted, check its `packageSize` first: Mozzarella's 2 cups was a guess, and
-his bags are a pound (4 cups, set live 2026-10-19).
-
-The direction rule is unchanged: the fridge may only ever say YOU HAVE IT. No
-timer means nobody has described that food, not that you are out of it, and an
-**expired timer does not suppress** — it argues for buying more.
-
-**Unless a talk-through has mentioned it since** (2026-09-28). One read-through
-mentioned seven foods whose timers had already run out (cheddar, hot dog buns,
-hamburger buns, cottage cheese...), and every one of them stayed on the list.
-A match still does not restart the timer, so the wall still shows it past
-date. But the talk-through stamps `seenAt`, and `liveTimersFor` counts a timer
-seen after it expired. The next talk-through that leaves it out removes it.
-The talk-through's report also has a "Your shopping list" block that shows what
-the list made of each food he mentioned. It uses the same partition the list
-itself runs, so the two cannot disagree.
-
-Everything the partition attaches to a row (`onHand`, `packagesOnHand`,
-`partlyOnHand`, `stapleDue`…) is derived at read time and **stripped before any
-write**. Persisting it would freeze one moment's answer into the row.
-
 ### Names are the join TWICE, so send both vocabularies
 
 `store/fridge/vocabulary.js`. The scan flow only ever sent the fridge's
@@ -1228,62 +752,6 @@ and the same spec fails if a `100vh` is ever added without the `dvh` line under
 it. Note this is invisible in desktop Chrome, where the two are equal — it can
 only be reproduced on a phone with browser chrome showing, which is why the
 guard is a source scan rather than a rendering test.
-
-### The fridge looks like meal-hat on a phone, and like Perishable on the wall
-
-Matt, 2026-09-20: *"Bring the fridge into meal hat, incorporate it into the
-design of the main site."*
-
-The black full-bleed page was going on for BOTH surfaces — a hangover from
-Perishable owning the whole screen — which is exactly why the fridge "felt like
-a separate thing". `body.fridge-active` is now added only in wall mode, and the
-root carries `.wall` or `.phone`.
-
-On a phone it is an ordinary meal-hat screen: the house `Header`, Mulish,
-white, Bootstrap buttons in the app's palette. That header is also the answer
-to "no easy way to get back" — tapping the icon goes home. **It renders only
-when signed in**, and that condition is load-bearing: this same component is
-what the wall tablet shows if it ever reports under 900px, and the tablet is a
-member of no hat.
-
-**The sheets are shared, so they are themed by TOKEN, not forked.** The wall
-opens add-by-hand and the change log; the phone opens all four. They used to
-hard-code Perishable's palette, so bringing the phone into meal-hat's design
-would have meant maintaining two copies of every sheet. Instead `.fridge-app`
-declares `--fr-surface`, `--fr-text`, `--fr-muted`, `--fr-line`, `--fr-accent`
-and the rest, and redefines them under `&.phone`. A sheet says
-`var(--fr-surface)` and comes out black on the wall and white on the phone
-knowing nothing about which it is in. The wall's values reproduce exactly what
-it looked like before — writing them down is what makes the standing "don't
-change the wall" rule cheap to keep.
-
-`CountdownTimer` and `AddTimerButton` are wall-only and keep the dark palette
-outright.
-
-### Today's meal belongs on today's shopping list
-
-`aggregateMealIngredients` filtered `new Date(assignedDate) >= today`, and a
-bare `YYYY-MM-DD` parses as **UTC midnight** — 8pm the previous day in Matt's
-timezone. So a meal drawn for TODAY sorted before local midnight and its
-ingredients silently never reached the shopping list. Every day, all year.
-
-He found it by noticing an absence, which is the hardest kind: *"I didn't say
-that we have sausage but it isn't on the shopping list."* Sausage Pasta was
-drawn for that very day; sausage, penne and tomato sauce were missing.
-
-**This is the third time this exact trap has been paid for in this repo.**
-`formatDate` carried a comment warning about it, `nextMeal` didn't and shipped
-a bug, the fix landed in `schedule.js` as `nextMealId` — and this function,
-in a different file, never got it. Dates are compared as ISO strings here now:
-they sort chronologically and involve no parsing at all. **Anything that
-compares an `assignedDate` should do the same; reach for `toISODate`.**
-
-Worth knowing separately: the shopping list is a STORED node, regenerated only
-on a draw or a schedule edit. Fixing a derivation bug does not repair a list
-already written — `scripts/add-missing-meal-rows.mjs` did that, and its own
-lesson is in its header (a PURCHASED row still counts as covering a grocery;
-skipping them would have sent him back round the shop for six things already
-in the trolley).
 
 ### Leaving the app mid-scan is safe
 
@@ -1371,61 +839,6 @@ pickers, the crop thumbnails and their zoom viewer, and the photo-reconcile
 stage. The receipt's printed line survived, because it is the only way a
 misexpanded abbreviation is ever catchable — but it is there to be noticed,
 not approved.
-
-### Nothing asks how long a food lasts
-
-Matt, 2026-09-20: *"Don't confirm with me how long something should be in the
-pantry or whatever the timers. Just make your best guess. If I modify a timer
-on perishable, that should inform future guesses mostly. It shouldn't be seen
-as a fact of how long something can last."*
-
-Two instructions, both load-bearing, both in `store/fridge/shelfLife.js`.
-
-**Never ask.** The old rule — "a NEW food always stops for input" — was right
-when a printed use-by date and a model's guess were both on offer and choosing
-silently would have hidden the difference. It is wrong as a standing rule: it
-turns describing a kitchen into forty small decisions. Every path now returns a
-number, and both review screens SHOW the guess with where it came from
-("printed on the pack" / "what yours usually lasts" / "best guess") rather than
-offering a picker. A wrong one is corrected on the wall — which is also how the
-app learns.
-
-**A correction is evidence, not truth.** A template holds a running `mean`, a
-`count`, and an `anchor`. `foldObservation` averages a new sighting in rather
-than overwriting; `guessDays` reads it back.
-
-Three things in that module were got wrong first and are worth not repeating:
-
-- **Clamping each observation against the current mean does not bound a
-  runaway.** The mean rises, so the next clamp is looser. Twelve extensions
-  still took 7-day bread to 57. The bound has to be fixed to something that
-  does not move — hence `anchor`, set once from the model's estimate for the
-  food and never updated.
-- **Storing only the rounded mean stalls convergence.** Fold the whole-day
-  value back in and each round throws away the sub-day progress: a 2-day belief
-  fed twenty observations of 10 climbs to 8 and sticks there forever, because
-  an increment of 0.22 rounds to nothing. `mean` is the precise value, `days`
-  its whole-day face for the catalog sync and the displays.
-- **The two directions are NOT symmetric, and blending them produces answers
-  worse than either input.** The first version averaged household and model and
-  clamped both ways: a carefully taught 240-day frozen spinach, against a model
-  guessing 900, came out at 680 — nobody's number and nobody's food. A belief
-  that is too LONG lets food rot behind a timer saying it is fine; one that is
-  too SHORT costs a glance at something still good, and every other rule here
-  errs early on purpose. So the household is simply believed, capped at
-  `MAX_DRIFT_FACTOR` x the model and uncapped downward.
-
-That cap is what makes the old drift unreachable without touching his data:
-76-day bread against a model saying a week now produces a fortnight.
-
-**Only a real signal teaches.** A printed use-by date, or a number somebody
-typed on purpose, or a timer edited on the wall. A row that merely accepted the
-standing guess carries `learn: false` — folding a guess back into the belief
-that produced it is an echo, not evidence, and it would make the app more
-confident purely by agreeing with itself. This is also why a receipt teaches
-nothing: receipts carry no use-by dates, so every duration on one is a guess.
-(It is the new form of the old "teach the full shelf life, not the shortened
-remainder" protection.)
 
 ### The receipt is the SECOND input, not a convenience
 
@@ -1543,19 +956,6 @@ reporter's 402px iPhone that row was already using its full width — the extra
 18px. Constrain to ~402px and measure `scrollWidth` against
 `getBoundingClientRect().width` before shipping any row that gains a control.
 
-## Guided tours
-
-Each step attaches by `[data-step="N"]`. Nothing at runtime checks the anchor
-exists — Shepherd just floats an unanchored step in the middle of the screen,
-pointing at nothing, with no error. `tests/unit/tour-anchors.spec.js` pairs the
-two halves and fails in both directions: a step pointing at a missing anchor,
-and an anchor no step uses. It found ShowMeals had been skipping the Schedule
-button entirely.
-
-It cannot check the WORDS are still true. When a screen gains a feature, update
-its tour copy by hand — the shopping list tour described `+`/`-` long after the
-tick, staples and the cupboard existed.
-
 ## Styling
 
 Bootstrap is imported as **hand-picked Sass partials** from
@@ -1655,33 +1055,6 @@ the older stored shapes (`toDateString()` strings, epoch numbers) indefinitely.
 
 Pass **Date objects** to `VDatePicker`, not ISO strings — v-calendar makes the
 same UTC-midnight mistake and will highlight the wrong day.
-
-### drawnMeals is windowed, not whole
-
-`initializeDB` subscribes to a trailing window (`DRAWN_MEALS_WINDOW_DAYS`, 400)
-via `orderByChild('assignedDate')`, not to the entire node. It used to load
-everything ever drawn — 461 rows at migration time, growing with the calendar
-rather than with use — to render a 7-day schedule and some calendar marks.
-
-Two things make that safe, and both matter:
-
-- **`.indexOn: "assignedDate"`** in `database.rules.json`. Without it Firebase
-  still answers the query, by downloading the whole node and filtering on the
-  client — the exact cost the query exists to avoid — and only warns. Its
-  absence is invisible in behaviour and expensive in practice.
-- **The `migrateDrawnMealDates` action**, gated on a per-hat marker at
-  `<hat>/schema/drawnMealsDateFormat`. The query orders by the stored string, so
-  it cannot be trusted until every `assignedDate` in that hat is ISO. An
-  unmigrated hat is read in full (as before), repaired in one atomic write, and
-  marked; thereafter it is queried. That gating is why the migration and the
-  query could ship together instead of waiting for every device to visit.
-
-If you widen the window or add another query, check the index covers it.
-
-## Idea backlog
-
-See `BACKLOG.md`. (It replaced `FeatureIdeas.md` and `todos.md`, which had
-drifted — most of what was in them had already been built.)
 
 ## The iOS shell (2026-12-10)
 
@@ -2073,3 +1446,49 @@ shop".
   planned in the last six days, else lists what to add; "Time to shop" says
   "Time to plan the shop."
 - `storeMenu` (scan Lambda) now keeps `menu.creamery`.
+
+### After the first real shop (2026-12-20, 2.21 to 2.26)
+
+Matt shopped from the list for the first time and filed ten reports, with one
+standing worry: "there's cul-de-sacs of this app that you have not yet turned
+into the new paradigm ... I want us to be really thorough." A read-only audit
+of old-model leftovers followed, and most of it was deleted the same day.
+
+- **Gone:** regulars (he said "you can drop regulars") and with them
+  `shoppingPlan.js`, `staples.js`, the list-check job (`listJudgement.js`,
+  pantry kind `list`), "Maybe add these?", "Already in the house", "Work it out
+  again", the usage log, the draw, meal consumption, the app's own mirror feed,
+  shelf-life reconcile on opening The house, the `drawnMeals` subscription and
+  the row written per cooked dinner, the `show-tutorial` listener, Today's
+  idea (`aws-lambda/idea.js`), tour styles and three unused dependencies, the
+  one-off migration scripts, MERGE-PLAN.md and BACKLOG.md.
+- **Use-by dates decide nothing.** `cardIsHere` is "has a title"; a receipt
+  always adds to the card (`inHouse.js topUpPlan`); no reader is sent days
+  left. Still present and harmless: cards get a guessed `expiryDate`
+  (`shelfLife.js guessDays`), templates still fold observations
+  (`saveTemplate`), and the receipt reader's prompt still asks for a shelf
+  life. Removing those is a data-shape change; nothing shows them.
+- **The walk snakes** (`harrisTeeter.js walkOrder`, `walkSide`): aisle 1 from
+  its high end, alternating; left and right swap on aisles walked from the
+  high end. ASSUMPTION, unchecked in the store: Kroger's side is as seen
+  walking up from bay 1. Sides also come back as `F` and `B` (the two ends of
+  an aisle); the list's text ignores those, the map uses them.
+- **Rows carry photos**; "Ask at the store" and "Not at Harris Teeter" lead.
+- **The read-out review** puts what needs him first (couldn't place, "Did it
+  miss something?", left alone, removed), then "What it heard".
+- **"We made something else"** (kitchen): pantry kind `cooked`
+  (`pantry.js readCooked`), `kitchen/menu.js askCooked`, `data.js
+  logMadeElse` (log entry `offMenu: true`). Nothing leaves the house until
+  "That's right".
+- **A map of the store** (`store/storeMap.js`, `components/StoreMap.vue`,
+  `<hat>/storeMap`, catalog `spot`). Kroger's API has no floor plan (probed:
+  no map, layout or aisles route), so the plan is blocks on a 100 x 150 grid:
+  the aisles as one group, a block per department and per numbered case. The
+  first layout is a guess; "Arrange it" drags blocks, turns them, flips the
+  aisles' numbering and bay-1 end, and moves the door. A food the store can't
+  place is marked by a tap. Once `arranged`, the list's order is `walk()`:
+  from the door, block by block, each from the end reached first. Blocks
+  cannot be resized yet.
+- **e2e files that share the household run serially** (`list-talk`, `tonight`,
+  `harris-teeter`): with `fullyParallel` their tests read each other's
+  fixtures. The old open-time rebuild had been hiding that.

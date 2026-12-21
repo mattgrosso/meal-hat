@@ -77,11 +77,7 @@ export default {
       talkRun: null,
       showHistory: false,
       missingKey: false,
-      justAdded: '',
-      // Once per visit. The watcher below fires whenever either side's
-      // subscription updates, and re-running the merge on every snapshot would
-      // write the catalog repeatedly for no gain.
-      reconciled: false
+      justAdded: ''
     };
   },
   computed: {
@@ -106,30 +102,12 @@ export default {
     // household without one has it made by the store. Both are a wait.
     problem () {
       return "Couldn't open the house just now. Check the connection and try again.";
-    },
-    // Both halves loaded, and a signed-in user to do the writing.
-    canReconcile () {
-      return Boolean(
-        this.$store.state.databaseTopKey &&
-        Object.keys(this.$store.state.groceryCatalog || {}).length &&
-        Object.keys(this.$store.state.fridge.templates || {}).length
-      );
     }
   },
   watch: {
     // The hat's pointer landing after mount is the NORMAL cold-load order.
     '$store.state.fridgeKeyForHat' (key) {
       if (key && this.missingKey) this.connect();
-    },
-    // Runs once, when both sides have actually arrived. Either can land
-    // second; reconciling against a half-loaded catalog reads every food as new.
-    canReconcile: {
-      immediate: true,
-      handler (ready) {
-        if (!ready || this.reconciled) return;
-        this.reconciled = true;
-        this.$store.dispatch('fridge/reconcileCatalog');
-      }
     }
   },
   mounted () {
