@@ -107,6 +107,80 @@ export function walkOrder (ht) {
   return (Number(a.number) || 0) * 10000 + (walkedDown(ht) ? 5000 - bay : bay)
 }
 
+// --- where he says things are (2026-12-20) -------------------------------------
+//
+// Matt: "I want to explain in my own words, a voice message, where it is. And
+// then I want ... the app to interpret that and turn it into something that
+// you can use in the future. And so like if I say it's in the case at the end
+// of aisle 7, I want you to ... figure out where it is, and then also realize
+// that it needs to come in at the appropriate spot relative to the other
+// things that we're going to. And then slowly we'll build a map of ... the
+// order of how do we approach all the stuff in the store little by little."
+//
+// What he says is read by Claude (aws-lambda/pantry.js readPlace) into a short
+// name and the place it comes straight AFTER on the walk. That is kept:
+//   <hat>/storePlaces/<placeKey> = { name, after, said, at }   for a case or a
+//       department (every food there follows), or the older plain string
+//       (a name only, no position);
+//   grocery-catalog/<food>/where  = { name, after, said, at }   for one food
+//       the store's data can't place.
+// `after` is a place key ('aisle-7', 'produce', 'case-51') or 'START'.
+
+/** His name for a place, whichever shape it was saved in. */
+export function placeName (places, key) {
+  const saved = places?.[key]
+  return String((saved && typeof saved === 'object' ? saved.name : saved) || '').trim()
+}
+
+/** What he taught about a place or a food, when it says where it comes on the walk. */
+const learned = (value) => (value && typeof value === 'object' && typeof value.after === 'string' && value.after ? value : null)
+
+/** Where on the walk something that comes straight after `after` sits. */
+export function orderAfter (after, places = {}, depth = 0) {
+  if (!after || after === 'START') return -0.5
+  const taught = depth < 6 ? learned(places?.[after]) : null
+  if (taught) return orderAfter(taught.after, places, depth + 1) + 0.25
+  if (after.startsWith('aisle-')) return 10 + (Number(after.slice(6)) || 0) + 0.5
+  if (after.startsWith('case-')) return sectionOf({ aisle: { number: Number(after.slice(5)) || 0 } }).order + 0.5
+  return (byKey[after]?.order ?? byKey.checkout.order) + 0.5
+}
+
+/**
+ * The group a food is listed under, and where that group comes on the walk:
+ * { key, label, order }. What he has taught wins: a food he described, then
+ * a place he described; otherwise the store's own section.
+ */
+export function groupOf (food, places = {}) {
+  const own = learned(food?.where)
+  if (own) return { key: `said:${own.after}:${String(own.name).toLowerCase()}`, label: own.name || 'Where you said', order: orderAfter(own.after, places) }
+  const key = placeKey(food?.ht)
+  const taught = key ? learned(places?.[key]) : null
+  if (taught) return { key, label: taught.name || placeStoreName(key), order: orderAfter(taught.after, places) }
+  return sectionOf(food?.ht)
+}
+
+/**
+ * The walk as it stands, for the reader and for showing him: every place in
+ * order, each { key, label, yours? }. Built from the store's sections, the
+ * numbered cases the household's foods are in, and what he has taught.
+ */
+export function walkPlaces (catalog = {}, places = {}) {
+  const seen = new Map()
+  const add = (key, label, order, yours = '') => { if (!seen.has(key)) seen.set(key, { key, label, order, ...(yours ? { yours } : {}) }) }
+  let aisles = 9
+  for (const food of Object.values(catalog || {})) {
+    const key = placeKey(food?.ht)
+    if (!key) continue
+    if (key.startsWith('aisle-')) { aisles = Math.max(aisles, Number(key.slice(6)) || 0); continue }
+    const taught = learned(places?.[key])
+    const order = taught ? orderAfter(taught.after, places) : sectionOf(food.ht).order + (key.startsWith('case-') ? (Number(key.slice(5)) % 10) / 100 : 0)
+    add(key, key.startsWith('case-') ? `${sectionOf(food.ht).label}, ${placeStoreName(key)}` : placeStoreName(key), order, placeName(places, key))
+  }
+  for (const section of SECTIONS) if (!['ask', 'none'].includes(section.key)) add(section.key, section.label, section.order, placeName(places, section.key))
+  for (let n = 1; n <= aisles; n += 1) add(`aisle-${n}`, `Aisle ${n}`, 10 + n)
+  return [...seen.values()].sort((a, b) => a.order - b.order)
+}
+
 /**
  * The place a product is in, as one key: 'aisle-3', 'case-51', or a
  * department ('produce'). Null when the store can't say.
@@ -139,7 +213,7 @@ export function placeStoreName (key) {
 export function spotOf (ht, places = {}) {
   const a = ht?.aisle
   const key = placeKey(ht)
-  const named = key && !key.startsWith('aisle-') ? String(places?.[key] || '').trim() : ''
+  const named = key && !key.startsWith('aisle-') ? placeName(places, key) : ''
   if (!a) return named
   const section = sectionOf(ht)
   const parts = []

@@ -4,7 +4,7 @@ import { GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut } fr
 import { isNativeShell, nativeGoogleSignIn } from '@/utils/houseShell.js';
 import { db, auth, authReady, firebaseConfig } from '@/firebase';
 import { requestPantry, requestStore } from '@/utils/fridge/pantry';
-import { storeRequest, storeWrites, chosenProduct } from './harrisTeeter';
+import { storeRequest, storeWrites, chosenProduct, placeKey, placeStoreName, walkPlaces } from './harrisTeeter';
 import { shopPlanDue, shopPlanWrites } from './menu';
 import { talkRequest, applyTalk } from './listTalk';
 import { submitBugReport } from '@/utils/bugReports';
@@ -317,15 +317,63 @@ export default createStore({
       if (context.state.databaseTopKey === hat) context.commit('setStorePlaces', places);
       return places;
     },
-    /** His name for a place in the store ('case-51'); empty forgets it. */
-    async saveStorePlace (context, { key, name }) {
+    /**
+     * He says where something is, in his own words (store/harrisTeeter.js has
+     * the why). `groceryId` is the food whose sheet he said it in. If the
+     * store puts that food in a numbered case or a department, what he said is
+     * about that PLACE and every food there follows; otherwise it is about the
+     * food alone. Claude reads it into a short name and the place it comes
+     * straight after on the walk (aws-lambda/pantry.js readPlace); that is
+     * saved, and the list reorders itself. Resolves { name, after, reply };
+     * throws with words he can read.
+     */
+    async describePlace (context, { groceryId, said }) {
       const hat = context.state.databaseTopKey;
-      if (!hat || !/^[a-z]+(-\d+)?$/.test(String(key || ''))) return;
-      const text = String(name || '').trim().slice(0, 60);
-      await set(ref(db, `${hat}/storePlaces/${key}`), text || null);
-      const places = { ...context.state.storePlaces };
-      if (text) places[key] = text; else delete places[key];
-      context.commit('setStorePlaces', places);
+      const key = context.state.fridge?.fridgeKey;
+      const food = context.state.groceryCatalog?.[groceryId];
+      const words = String(said || '').trim().slice(0, 600);
+      if (!hat || !key || !food) throw new Error('The household is not loaded yet.');
+      if (!words) throw new Error('Say where it is first.');
+      const place = placeKey(food.ht);
+      const aboutPlace = place && !place.startsWith('aisle-') ? place : null;
+      const catalog = context.state.groceryCatalog || {};
+      const places = context.state.storePlaces || {};
+      const walk = walkPlaces(catalog, places).filter((p) => p.key !== aboutPlace).map((p) => ({ key: p.key, label: p.label, ...(p.yours ? { yours: p.yours } : {}) }));
+      const foods = aboutPlace
+        ? Object.values(catalog).filter((f) => f?.name && placeKey(f.ht) === aboutPlace).map((f) => f.name).slice(0, 12)
+        : [food.name];
+      const user = await authReady.then(() => auth.currentUser);
+      const idToken = user ? await user.getIdToken() : '';
+      const answer = await requestPantry({ kind: 'place', said: words, what: aboutPlace ? placeStoreName(aboutPlace) : food.name, about: aboutPlace ? 'place' : 'food', foods, walk }, { householdKey: key, idToken });
+      const result = answer?.result || answer || {};
+      if (!result.understood || !result.name) throw new Error(result.reply || 'Could not tell where that is. Say it again in a few words.');
+      const after = result.after === 'START' || walk.some((p) => p.key === result.after) ? result.after : '';
+      const saved = removeNaNAndUndefined({ name: String(result.name).slice(0, 60), after: after || null, said: words, at: Date.now() });
+      if (context.state.databaseTopKey !== hat) throw new Error('The household changed while that was being worked out.');
+      if (aboutPlace) {
+        await set(ref(db, `${hat}/storePlaces/${aboutPlace}`), saved);
+        context.commit('setStorePlaces', { ...context.state.storePlaces, [aboutPlace]: saved });
+      } else {
+        await set(ref(db, `${hat}/grocery-catalog/${groceryId}/where`), saved);
+        food.where = saved;
+      }
+      return { name: saved.name, after, afterLabel: after === 'START' ? 'the door' : (walk.find((p) => p.key === after)?.yours || walk.find((p) => p.key === after)?.label || ''), reply: String(result.reply || ''), about: aboutPlace ? 'place' : 'food' };
+    },
+    /** Forget what he said about a place, or about one food. */
+    async forgetPlace (context, { groceryId }) {
+      const hat = context.state.databaseTopKey;
+      const food = context.state.groceryCatalog?.[groceryId];
+      if (!hat || !food) return;
+      const place = placeKey(food.ht);
+      if (place && !place.startsWith('aisle-') && context.state.storePlaces?.[place]) {
+        await set(ref(db, `${hat}/storePlaces/${place}`), null);
+        const places = { ...context.state.storePlaces };
+        delete places[place];
+        context.commit('setStorePlaces', places);
+      } else if (food.where) {
+        await set(ref(db, `${hat}/grocery-catalog/${groceryId}/where`), null);
+        delete food.where;
+      }
     },
     /** Where he found a food, tapped on the map; null forgets it. */
     async saveFoodSpot (context, { groceryId, spot }) {

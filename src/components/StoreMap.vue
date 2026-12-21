@@ -99,7 +99,7 @@
 // store's data has no floor plan and the first drawing is a guess. A food the
 // store could not place is marked by tapping where it was found.
 import { GRID, DEFAULT_MAP, storeShape, withDefaults, drawnBlocks, placeOf, walk, moved, turned, toSave, blockLabel } from '@/store/storeMap';
-import { spotOf } from '@/store/harrisTeeter';
+import { spotOf, placeName } from '@/store/harrisTeeter';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 
 const BUSY = 'store-map';
@@ -122,7 +122,10 @@ export default {
     places () { return this.$store.state.storePlaces || {}; },
     // A block he has named carries his name ("Freezer doors, back wall").
     blocks () {
-      return drawnBlocks(this.map, this.shape).map((block) => (block.kind !== 'aisle' && this.places[block.id] ? { ...block, label: this.places[block.id].length > 22 ? `${this.places[block.id].slice(0, 21)}…` : this.places[block.id] } : block));
+      return drawnBlocks(this.map, this.shape).map((block) => {
+        const yours = block.kind !== 'aisle' ? placeName(this.places, block.id) : '';
+        return yours ? { ...block, label: yours.length > 22 ? `${yours.slice(0, 21)}…` : yours } : block;
+      });
     },
     items () {
       return this.rows.map((row) => {

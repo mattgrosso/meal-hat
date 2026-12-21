@@ -123,6 +123,18 @@
         <p>Nothing to buy. Tap Plan the shop when the dinners are running low.</p>
       </div>
 
+      <!-- The walk as he has taught it: built up a place at a time. -->
+      <details v-if="sortedShoppingList.length || taughtCount" class="rv-more shop-more shop-walk">
+        <summary>The order you walk the store<template v-if="taughtCount"> ({{ taughtCount }} in your words)</template></summary>
+        <ol class="shop-walk__list">
+          <li v-for="place in walkSoFar" :key="place.key" :class="{ 'shop-walk__yours': place.yours }">
+            <template v-if="place.yours">{{ place.yours }} <span class="rv-muted">({{ place.label }})</span></template>
+            <template v-else>{{ place.label }}</template>
+          </li>
+        </ol>
+        <p class="rv-muted shop-walk__note">To put a place where it belongs, tap a food there and tell me where it is.</p>
+      </details>
+
       <details v-if="purchasedItems.length" class="rv-more shop-more">
         <summary>In the cart ({{ purchasedItems.length }})</summary>
         <ul class="rv-plain">
@@ -177,20 +189,26 @@
             <img v-if="photoOf(editHt) && !brokenPhotos[editHt.id]" :key="editHt.id" :src="photoOf(editHt)" class="shop-ht__photo" :alt="`What ${editHt.name} looks like`" @error="brokenPhotos[editHt.id] = true">
             <p class="shop-ht__name">{{ editHt.name }} <span class="rv-muted">{{ editHt.size }}</span></p>
             <p class="shop-ht__where">{{ sectionLabel(editHt) }}<template v-if="spotText(editHt)"> · {{ spotText(editHt) }}</template></p>
-            <!-- His own name for the place (store/harrisTeeter.js spotOf): the
-                 store's "Case 51" means nothing standing in the aisle. -->
-            <form v-if="editPlaceKey" class="shop-place" @submit.prevent="savePlace">
-              <label :for="`place-${editPlaceKey}`">{{ placeAsk }}</label>
-              <span class="shop-place__row">
-                <input :id="`place-${editPlaceKey}`" v-model="placeName" type="text" class="form-control" maxlength="60" :placeholder="placeExample" enterkeyhint="done" autocomplete="off">
-                <button type="submit" class="rv-pill" :disabled="placeName.trim() === (storePlaces[editPlaceKey] || '')">{{ placeSaved ? 'Saved' : 'Save' }}</button>
-              </span>
-              <span v-if="storePlaces[editPlaceKey]" class="rv-muted shop-place__note">Everything in {{ placeStore }} says this now.</span>
-            </form>
-            <p v-if="outOfStockHt(editHt)" class="shop-out">Out of stock there right now</p>
           </template>
           <p v-else-if="editHt && editHt.missing" class="rv-muted shop-ht__where">Not found there yet.</p>
           <p v-else class="rv-muted shop-ht__where">Not looked up yet.</p>
+          <!-- "Tell me where it is" (store/harrisTeeter.js groupOf; Matt,
+               2026-12-20: "explain in my own words, a voice message, where it
+               is ... and then slowly we'll build a map of ... the order").
+               About the place when the store numbers it, about this food
+               when the store can't place it; an aisle says where it is. -->
+          <form v-if="canDescribe" class="shop-place" @submit.prevent="describePlace">
+            <label for="place-said">{{ placeAsk }}</label>
+            <textarea id="place-said" v-model="placeSaid" class="form-control" rows="2" maxlength="600" :placeholder="placeExample" :disabled="placeBusy" enterkeyhint="done" autocomplete="off"/>
+            <span class="shop-place__row">
+              <button type="submit" class="rv-pill" :disabled="placeBusy || !placeSaid.trim()">{{ placeBusy ? 'Working it out…' : 'Work it out' }}</button>
+              <button v-if="placeTaught" type="button" class="rv-pill rv-pill--quiet" :disabled="placeBusy" @click="forgetPlace">Forget it</button>
+            </span>
+            <span v-if="placeResult" class="shop-place__note shop-place__note--done" role="status">{{ placeResult }}</span>
+            <span v-else-if="placeError" class="shop-place__note shop-place__note--error" role="alert">{{ placeError }}</span>
+            <span v-else-if="placeTaught" class="rv-muted shop-place__note">You said: “{{ placeTaught.said || placeTaught.name }}”</span>
+            <span v-else class="rv-muted shop-place__note">Tap the mic on the keyboard and say it how you'd tell a person.</span>
+          </form>
           <button v-if="!pickingProduct" type="button" class="rv-link shop-ht__change" @click="startPicking">{{ editHt && !editHt.missing ? 'Choose a different one' : 'Find it there' }}</button>
           <div v-else class="shop-ht__pick">
             <form class="shop-ht__search" @submit.prevent="searchProducts">
@@ -252,7 +270,7 @@ import { normalizeName } from '@/store/ingredients';
 import { todayISO } from '@/store/schedule';
 import { openRowForGrocery } from '@/store/purchases';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
-import { sectionOf, spotOf, placeKey, placeStoreName, walkOrder, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
+import { sectionOf, spotOf, placeKey, placeStoreName, groupOf, walkPlaces, walkOrder, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
 import { inNewBox, jobIsLive } from '@/store/menu';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { get, ref } from 'firebase/database';
@@ -284,8 +302,10 @@ export default {
       // The map of the store is open.
       showMap: false,
       // His name for the place of the food in the sheet, as typed.
-      placeName: '',
-      placeSaved: false,
+      placeSaid: '',
+      placeBusy: false,
+      placeResult: '',
+      placeError: '',
       // Quick add functionality
       quickAddInput: '',
       showSuggestions: false,
@@ -368,12 +388,10 @@ export default {
       }
     },
     // Creamery rows get the creamery's own photo (one lookup per item).
-    editPlaceKey: {
-      immediate: true,
-      handler (key) {
-        this.placeName = key ? (this.storePlaces[key] || '') : '';
-        this.placeSaved = false;
-      }
+    editingGrocery () {
+      this.placeSaid = '';
+      this.placeResult = '';
+      this.placeError = '';
     },
     creameryIdsOnList: {
       immediate: true,
@@ -476,20 +494,37 @@ export default {
     storePlaces () {
       return this.$store.state.storePlaces || {};
     },
-    // The place of the food in the sheet that he can name: a numbered case or
-    // a department. Numbered aisles name themselves.
+    // The place of the food in the sheet when the store numbers it (a case)
+    // or only names its department; an aisle says where it is by itself.
     editPlaceKey () {
       const key = placeKey(this.editHt);
       return key && !key.startsWith('aisle-') ? key : null;
     },
-    placeStore () {
-      return placeStoreName(this.editPlaceKey);
+    // What he says is about the place when there is one, else about this food
+    // (one the store can't place, or hasn't been asked about yet).
+    canDescribe () {
+      if (!this.editingGrocery || this.editingIsCreamery) return false;
+      return Boolean(this.editPlaceKey) || !placeKey(this.editHt);
+    },
+    placeTaught () {
+      if (!this.editingGrocery) return null;
+      const saved = this.editPlaceKey ? this.storePlaces[this.editPlaceKey] : (this.$store.state.groceryCatalog || {})[this.editingGrocery.id]?.where;
+      if (!saved) return null;
+      return typeof saved === 'object' ? saved : { name: saved };
     },
     placeAsk () {
-      return this.storePlaces[this.editPlaceKey] ? `Your name for ${this.placeStore}` : `Where is ${this.placeStore}? Say it your way`;
+      const what = this.editPlaceKey ? placeStoreName(this.editPlaceKey) : (this.editingGrocery?.name || 'it');
+      return this.placeTaught ? `Where ${what} is: say it again to change it` : `Where is ${what}? Tell me`;
     },
     placeExample () {
-      return this.editPlaceKey?.startsWith('case-') ? 'e.g. freezer doors on the back wall' : 'e.g. on the left as you come in';
+      return this.editPlaceKey?.startsWith('case-') ? 'e.g. it\'s the freezer case at the end of aisle 7' : 'e.g. on the left as you come in, before the bakery';
+    },
+    // The walk as he has taught it so far, for the foot of the screen.
+    walkSoFar () {
+      return walkPlaces(this.$store.state.groceryCatalog || {}, this.storePlaces);
+    },
+    taughtCount () {
+      return this.walkSoFar.filter((p) => p.yours).length;
     },
     // The food in the sheet, as the store knows it now.
     editHt () {
@@ -547,7 +582,10 @@ export default {
         // A food the store doesn't know goes by the aisle typed in its sheet.
         const ht = catalog[item.groceryId]?.ht;
         const typed = Number(item.aisle) || 0;
-        const section = sectionOf((!ht || ht.missing) && typed ? { aisle: { number: typed } } : ht);
+        const food = catalog[item.groceryId];
+        // What he has said about where things are wins over the store's own
+        // sections (harrisTeeter.js groupOf).
+        const section = (!ht || ht.missing) && typed && !food?.where ? sectionOf({ aisle: { number: typed } }) : groupOf(food, this.storePlaces);
         if (!groups.has(section.key)) groups.set(section.key, { label: section.label, order: section.order, items: [] });
         groups.get(section.key).items.push(item);
       }
@@ -929,15 +967,25 @@ export default {
     sectionLabel (ht) {
       return sectionOf(ht).label;
     },
-    async savePlace () {
-      const key = this.editPlaceKey;
-      if (!key) return;
+    async describePlace () {
+      if (this.placeBusy || !this.editingGrocery) return;
+      this.placeBusy = true;
+      this.placeResult = '';
+      this.placeError = '';
       try {
-        await this.$store.dispatch('saveStorePlace', { key, name: this.placeName });
-        this.placeSaved = true;
+        const done = await this.$store.dispatch('describePlace', { groceryId: this.editingGrocery.id, said: this.placeSaid });
+        this.placeResult = `Got it: “${done.name}”${done.afterLabel ? `, after ${done.afterLabel} on your walk` : '. I couldn\'t tell where it comes on your walk, so it stays where it was'}.`;
+        this.placeSaid = '';
       } catch (error) {
-        console.error('Could not save the place name:', error);
+        this.placeError = error?.message || 'That did not go through. Try again.';
+      } finally {
+        this.placeBusy = false;
       }
+    },
+    async forgetPlace () {
+      if (!this.editingGrocery) return;
+      await this.$store.dispatch('forgetPlace', { groceryId: this.editingGrocery.id }).catch(() => {});
+      this.placeResult = '';
     },
     spotText (ht) {
       return spotOf(ht, this.storePlaces);
@@ -1190,18 +1238,17 @@ export default {
 .shop-ht__name { font-weight: 700; overflow-wrap: anywhere; }
 .shop-ht__where { color: #4a5560; font-size: 0.88rem; }
 .shop-ht__change { margin-top: 0.3rem; min-height: 40px; }
-.shop-place { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.5rem 0 0.2rem; font-size: 0.9rem; font-weight: 600; }
+.shop-place { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.6rem 0 0.2rem; font-size: 0.9rem; font-weight: 600; }
+.shop-place textarea { font-size: 16px; }
 .shop-place__row { display: flex; gap: 0.4rem; }
-.shop-place__row input { flex: 1; min-width: 0; font-size: 16px; }
-.shop-place__row .rv-pill { flex: 0 0 auto; min-height: 44px; }
-.shop-place__note { font-weight: 400; }
-.shop-ht__search { display: flex; gap: 0.4rem; margin: 0.5rem 0; }
-.shop-ht__search input { flex: 1; min-width: 0; font-size: 16px; }
-.shop-ht__results { list-style: none; margin: 0; padding: 0; max-height: 40dvh; overflow-y: auto; }
-.shop-ht__photo { display: block; width: 100%; height: 11rem; margin: 0.4rem 0 0.5rem; object-fit: contain; background: #fff; border-radius: 0.6rem; }
-.shop-ht__thumb { flex: none; width: 3rem; height: 3rem; object-fit: contain; background: #fff; border-radius: 0.4rem; }
-.shop-ht__result-text { display: flex; flex-direction: column; min-width: 0; }
-.shop-ht__results button { display: flex; flex-direction: row; align-items: center; gap: 0.6rem; width: 100%; padding: 0.5rem 0.2rem; border: 0; border-bottom: 1px solid #e3e9f1; background: transparent; text-align: left; font: inherit; color: inherit; }
+.shop-place__row .rv-pill { min-height: 44px; }
+.shop-place__note { font-weight: 400; overflow-wrap: anywhere; }
+.shop-place__note--done { color: #1f4d2c; font-weight: 600; }
+.shop-place__note--error { color: #b42318; font-weight: 600; }
+.shop-walk__list { margin: 0.4rem 0 0.4rem 1.4rem; padding: 0; }
+.shop-walk__list li { padding: 0.15rem 0; }
+.shop-walk__yours { font-weight: 700; color: #274c77; }
+.shop-walk__note { margin: 0 0 0.4rem; font-size: 0.88rem; }
 .shop-creamery { margin: 0 0 1.2rem; padding: 0.9rem 1rem 0.8rem; border: 2px solid #2e6b3f; border-radius: 1rem; background: #f3f8f2; }
 .shop-creamery__eyebrow { color: #2e6b3f; }
 .shop-creamery__title { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; font-weight: 800; color: #1f4d2c; }

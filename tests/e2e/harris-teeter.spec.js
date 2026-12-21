@@ -249,24 +249,43 @@ test('the map shows the list in the store, takes a tapped spot, and then orders 
   });
   await put(request, `${HAT}/shopping-list`, Object.fromEntries(['eggs', 'cm', 'pasta', 'ban', 'peas', 'shoots'].map((g) => [g, { id: g, groceryId: g, quantity: 1, source: 'manual', purchased: false }])));
   await put(request, `${HAT}/fridgeKey`, JSON.stringify(FRIDGE));
-  await page.route('**/scan**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) }));
+  let placeAsked = null;
+  await page.route('**/scan**', (route) => {
+    const req = route.request();
+    const body = req.method() === 'POST' ? JSON.parse(req.postData() || '{}') : null;
+    if (body?.pantry?.kind === 'place') { placeAsked = body.pantry; return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ jobId: '00000000-0000-4000-8000-000000000011', status: 'pending' }) }); }
+    if (req.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'done', kind: 'place', understood: true, name: 'End of aisle 2, freezer case', after: 'aisle-2', reply: 'Put it after aisle 2.' }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) });
+  });
 
   await put(request, `${HAT}/storePlaces`, null);
   await navigateDirectly(page, '/shopping-list');
   await expect(page.locator('.shop-item__name', { hasText: 'Eggs' })).toBeVisible({ timeout: 20000 });
 
-  // "I don't know what case number 51 is": he names the place once, in his
-  // own words, and every food there says that.
+  // "I want to explain in my own words ... where it is ... if I say it's in
+  // the case at the end of aisle 7 ... it needs to come in at the appropriate
+  // spot": he says it in the food's sheet, the reader (stood in for) names the
+  // place and says what it follows, and the list moves it there.
   const peasRow = page.locator('.shop-item', { hasText: 'Frozen peas' });
   await expect(peasRow.locator('.shop-meta')).toContainText('Case 51, right side, bay 9');
+  expect(await page.locator('.shop-group__label').allTextContents()).toEqual(['Not at Harris Teeter', 'Produce', 'Aisle 1', 'Aisle 2', 'Dairy', 'Frozen']);
   await peasRow.locator('.shop-item__main').click();
-  await page.getByLabel('Where is Case 51? Say it your way').fill('freezer doors on the back wall');
-  await page.locator('.shop-place').getByRole('button', { name: 'Save' }).click();
-  await expect.poll(async () => read(request, `${HAT}/storePlaces/case-51`), { timeout: 8000 }).toBe('freezer doors on the back wall');
-  await expect(page.locator('.shop-place')).toContainText('Everything in Case 51 says this now.');
-  await page.screenshot({ path: 'test-results/place-name-sheet.png' });
+  await page.getByLabel('Where is Case 51? Tell me').fill("it's in the freezer case at the end of aisle two");
+  await page.locator('.shop-place').getByRole('button', { name: 'Work it out' }).click();
+  await expect(page.locator('.shop-place__note--done')).toContainText('Got it: “End of aisle 2, freezer case”, after Aisle 2 on your walk.', { timeout: 15000 });
+  expect(placeAsked).toMatchObject({ kind: 'place', about: 'place', what: 'Case 51', foods: ['Frozen peas'] });
+  expect(placeAsked.walk.map((p) => p.key)).toContain('aisle-2');
+  expect(placeAsked.walk.map((p) => p.key)).not.toContain('case-51');
+  await expect.poll(async () => read(request, `${HAT}/storePlaces/case-51`), { timeout: 8000 }).toMatchObject({ name: 'End of aisle 2, freezer case', after: 'aisle-2' });
+  await page.screenshot({ path: 'test-results/place-said-sheet.png' });
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(peasRow.locator('.shop-meta')).toContainText('Freezer doors on the back wall, right side, bay 9');
+  await expect(peasRow.locator('.shop-meta')).toContainText('End of aisle 2, freezer case, right side, bay 9');
+  // The frozen peas now come straight after aisle 2, under his words.
+  expect(await page.locator('.shop-group__label').allTextContents()).toEqual(['Not at Harris Teeter', 'Produce', 'Aisle 1', 'Aisle 2', 'End of aisle 2, freezer case', 'Dairy']);
+  // And the walk he is building says so.
+  await page.locator('.shop-walk summary').click();
+  await expect(page.locator('.shop-walk__yours')).toHaveText(['End of aisle 2, freezer case (Frozen, Case 51)']);
+  await page.screenshot({ path: 'test-results/place-walk.png', fullPage: true });
   await page.getByRole('button', { name: 'Map of the store' }).click();
   const map = page.locator('.smap');
   // Five of the six are placed by the store's own data; pea shoots are not.
@@ -306,8 +325,7 @@ test('the map shows the list in the store, takes a tapped spot, and then orders 
 
   // The list now follows the map: blocks by name, aisle 1 before aisle 2.
   const labels = await page.locator('.shop-group__label').allTextContents();
-  expect(labels).toContain('Frozen 51');
-  await expect(page.locator('.smap [data-block="case-51"] text')).toContainText('freezer doors on the');
+  await expect(page.locator('.smap [data-block="case-51"] text')).toContainText('End of aisle 2, freez');
   expect(labels).toContain('Dairy 63');
   expect(labels.indexOf('Aisle 1')).toBeLessThan(labels.indexOf('Aisle 2'));
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'the page must not scroll sideways').toBe(false);

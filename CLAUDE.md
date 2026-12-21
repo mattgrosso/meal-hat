@@ -1492,3 +1492,18 @@ of old-model leftovers followed, and most of it was deleted the same day.
 - **e2e files that share the household run serially** (`list-talk`, `tonight`,
   `harris-teeter`): with `fullyParallel` their tests read each other's
   fixtures. The old open-time rebuild had been hiding that.
+- **"Tell me where it is"** (2.28.0; Matt: "explain in my own words, a voice
+  message, where it is ... if I say it's in the case at the end of aisle 7 ...
+  it needs to come in at the appropriate spot ... slowly we'll build a map of
+  the order"). In a food's sheet he says where it is (the keyboard's mic).
+  Pantry kind `place` (`pantry.js readPlace`) reads it against the walk as it
+  stands into `{ name, after }`: a short heading in his words and the place it
+  comes straight after (`aisle-7`, `produce`, another taught place, `START`).
+  Saved at `<hat>/storePlaces/<placeKey>` when the store numbers the place (a
+  case or a department: every food there follows) or at
+  `grocery-catalog/<food>/where` when the store can't place the food.
+  `harrisTeeter.js`: `groupOf` (the list's group and its order; what he taught
+  wins over the store's section), `orderAfter`, `walkPlaces` (the walk so far,
+  shown at the foot of Shopping), `placeName` (a place saved as a plain string
+  is a name with no position, from 2.27). An arranged map still overrides the
+  order. Dry run: `npx vite-node scripts/place-try.mjs "Case 51" "..."`.

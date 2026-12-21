@@ -57,6 +57,13 @@ const pantryRequestError = (pantry) => {
     if (!short(pantry.said, 600)) return bad('Say what you made first.');
     return null;
   }
+  if (pantry.kind === 'place') {
+    if (!short(pantry.said, 600)) return bad('Say where it is first.');
+    if (!short(pantry.what, 120)) return bad('what must name the place or the food');
+    if (!isList(pantry.walk, 80) || !pantry.walk.every((p) => p && short(p.key, 40) && short(p.label, 80))) return bad('walk must be a short list of places');
+    if (!isList(pantry.foods || [], 20) || !(pantry.foods || []).every((f) => short(f, 80))) return bad('foods must be a short list of names');
+    return null;
+  }
   if (pantry.kind === 'tidy') {
     if (!cardsOk(pantry.inventory)) return bad('inventory must be a short list of cards');
     if (!isList(pantry.catalog || [], MAX_FOODS)) return bad('catalog must be a short list');
@@ -360,7 +367,64 @@ const readCooked = async (pantry, { readStructured }) => {
   return { kind: 'cooked', understood: Boolean(parsed?.understood && parsed?.name), name: String(parsed?.name || '').slice(0, 80), uses, reply: String(parsed?.reply || '').slice(0, 300) };
 };
 
+// --- "it's in the case at the end of aisle 7" (2026-12-20) ----------------------
+//
+// Matt: "I want to explain in my own words, a voice message, where it is. And
+// then I want ... the app to interpret that and turn it into something that
+// you can use in the future ... figure out where it is, and then also realize
+// that it needs to come in at the appropriate spot relative to the other
+// things that we're going to. And then slowly we'll build a map of ... the
+// order of how do we approach all the stuff in the store little by little."
+// The app sends what he said, what it is about (a place the store only numbers,
+// or one food the store can't place) and the walk as it stands; back comes a
+// short name and the place it comes straight after. src/store/harrisTeeter.js
+// (groupOf, orderAfter) turns that into the list's order.
+
+const PLACE_SCHEMA = {
+  type: 'object',
+  properties: {
+    understood: { type: 'boolean', description: 'False when what they said does not say where it is.' },
+    name: { type: 'string', description: 'What to call the place on the shopping list, in their words, short enough for a heading: "End of aisle 7, freezer case", "Back wall, by the eggs". At most 45 characters. No trailing full stop.' },
+    after: { type: 'string', description: 'The key of the place on THE WALK that this comes straight after when walking the store in that order, exactly as given in square brackets; or START when it is the first thing met coming in. Empty only when nothing they said places it relative to anything.' },
+    reply: { type: 'string', description: 'One short plain sentence back to them saying where you have put it on the walk, or what you could not make out.' }
+  },
+  required: ['understood', 'name', 'after', 'reply'],
+  additionalProperties: false
+};
+
+const buildPlacePrompt = ({ said, what, about, foods = [], walk }) => `A household's shopping list is laid out in the order one person walks their supermarket. The store's own data says which aisle or numbered case each product is in, but not where those are in the building, and a label like "Case 51" means nothing to someone standing in the store. So the shopper is telling the app, out loud, where something is. Turn what they say into a name and a position on the walk.
+
+WHAT THEY ARE DESCRIBING: ${about === 'place' ? `the place the store calls "${what}"` : `where one food is: ${what} (the store's data could not place it)`}
+${foods.length ? `FOODS ${about === 'place' ? 'THE HOUSEHOLD BUYS THERE' : 'IN QUESTION'}: ${foods.join(', ')}\n` : ''}
+THE WALK AS IT STANDS, in order, one place per line as [key] what the store calls it (and their own name for it, where they have given one). They come in at the door, do the first places, then the numbered aisles as a snake (aisle 1 from its far end back toward the front, aisle 2 from the front to the back, and so on, so odd aisles END at the front of the store and even aisles end at the back), then the rest:
+[START] the door
+${walk.map((p) => `[${p.key}] ${p.label}${p.yours ? ` (they call it: ${p.yours})` : ''}`).join('\n')}
+
+WHAT THEY SAID (through a speech recogniser, so allow for mishearing):
+${said}
+
+HOW TO ANSWER
+
+- "name" is how the list should head this place from now on: their own words, tidied and short. Keep the landmark they used ("end of aisle 7", "back wall", "by the deli"). Do not use the store's case number.
+- "after" is the one place on the walk that the shopper will have just finished when they reach this. "At the end of aisle 7" comes after [aisle-7]. "Between the bakery and aisle 1" comes after whichever of those is walked first. "Right as you come in" is START. "Along the back wall behind the aisles" with nothing more is best placed after the last numbered aisle. "Next to the eggs", when the eggs are in a place on the walk, comes after that place.
+- Use only keys from the walk, exactly as written, or START.
+- If they name a landmark that is not on the walk at all and nothing else places it, give the name and leave "after" empty; say in "reply" that you have named it but could not tell where it comes.
+- If what they said does not say where anything is, "understood" is false and "reply" asks them to say it again.`;
+
+const readPlace = async (pantry, { readStructured }) => {
+  const parsed = await readStructured({
+    model: MODEL,
+    thinking: { type: 'adaptive' },
+    output_config: { format: { type: 'json_schema', schema: PLACE_SCHEMA } },
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildPlacePrompt(pantry) }] }]
+  }, 'That was too much to work through in one go.');
+  const keys = new Set(['START', ...pantry.walk.map((p) => p.key)]);
+  const after = keys.has(parsed?.after) ? parsed.after : '';
+  return { kind: 'place', understood: Boolean(parsed?.understood && parsed?.name), name: String(parsed?.name || '').replace(/\.$/, '').slice(0, 60), after, reply: String(parsed?.reply || '').slice(0, 300) };
+};
+
 const readPantry = async ({ pantry }, tools) => {
+  if (pantry.kind === 'place') return readPlace(pantry, tools);
   if (pantry.kind === 'cooked') return readCooked(pantry, tools);
   if (pantry.kind === 'menu') return readMenu(pantry, tools);
   if (pantry.kind === 'talk') return readTalk(pantry, tools);
@@ -369,6 +433,8 @@ const readPantry = async ({ pantry }, tools) => {
 };
 
 module.exports = {
+  buildPlacePrompt,
+  readPlace,
   buildCookedPrompt,
   readCooked,
   pantryRequestError,

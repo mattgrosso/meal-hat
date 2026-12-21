@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sectionOf, spotOf, placeKey, placeStoreName, walkOrder, walkSide, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS, photoOf } from '@/store/harrisTeeter.js';
+import { sectionOf, spotOf, placeKey, placeStoreName, placeName, orderAfter, groupOf, walkPlaces, walkOrder, walkSide, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS, photoOf } from '@/store/harrisTeeter.js';
 import kroger from '../../aws-lambda/kroger.js';
 
 const { pickProduct, shapeProduct, searchTerm } = kroger;
@@ -71,6 +71,34 @@ describe('the list knows Harris Teeter', () => {
     expect(spotOf(bananas, { produce: 'On the left as you come in' })).toBe('On the left as you come in');
     // A numbered aisle names itself.
     expect(spotOf(coconut, { 'aisle-1': 'ignored' })).toBe('Right side, bay 12');
+  });
+
+  it('what he says about a place moves it to its point on the walk', () => {
+    const peas = { id: 'p', name: 'Peas', ht: { id: '9', name: 'Peas', aisle: { number: 51, side: 'R', bay: 9 }, categories: ['Frozen'] } };
+    const eggsFood = { id: 'e', name: 'Eggs', ht: eggs };
+    const shoots = { id: 's', name: 'Pea shoots', ht: { missing: true }, where: { name: 'By the herbs', after: 'produce' } };
+    const places = { 'case-51': { name: 'End of aisle 7, freezer case', after: 'aisle-7', said: 'it is in the case at the end of aisle seven' }, 'case-63': 'Back wall' };
+    // "At the end of aisle 7" sits between aisle 7 and aisle 8.
+    expect(orderAfter('aisle-7')).toBeGreaterThan(sectionOf({ aisle: { number: 7 } }).order);
+    expect(orderAfter('aisle-7')).toBeLessThan(sectionOf({ aisle: { number: 8 } }).order);
+    expect(orderAfter('START')).toBeLessThan(sectionOf(bananas).order);
+    // A place described relative to a place he described follows it.
+    expect(orderAfter('case-51', places)).toBeGreaterThan(orderAfter('aisle-7', places));
+    expect(orderAfter('case-51', places)).toBeLessThan(sectionOf({ aisle: { number: 8 } }).order);
+    expect(groupOf(peas, places)).toMatchObject({ key: 'case-51', label: 'End of aisle 7, freezer case' });
+    // A name with no position leaves the food in the store's own section.
+    expect(groupOf(eggsFood, places)).toMatchObject({ key: 'dairy', label: 'Dairy' });
+    expect(placeName(places, 'case-63')).toBe('Back wall');
+    expect(placeName(places, 'case-51')).toBe('End of aisle 7, freezer case');
+    // One food the store can't place, described on its own.
+    expect(groupOf(shoots, places)).toMatchObject({ label: 'By the herbs' });
+    expect(groupOf(shoots, places).order).toBeGreaterThan(sectionOf(bananas).order);
+    expect(groupOf(shoots, places).order).toBeLessThan(1);
+    const walk = walkPlaces({ peas, eggsFood }, places).map((p) => p.key);
+    expect(walk.indexOf('case-51')).toBe(walk.indexOf('aisle-7') + 1);
+    expect(walk.indexOf('aisle-8')).toBe(walk.indexOf('case-51') + 1);
+    expect(walkPlaces({ peas }, places).find((p) => p.key === 'case-51').yours).toBe('End of aisle 7, freezer case');
+    expect(spotOf(peas.ht, places)).toBe('End of aisle 7, freezer case, right side, bay 9');
   });
 
   it('adds up the trip at sale prices, and counts what it could not price', () => {
