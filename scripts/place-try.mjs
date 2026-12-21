@@ -21,5 +21,5 @@ const walk = walkPlaces(catalog || {}, places || {}).filter((p) => p.key !== key
 console.log(`walk: ${walk.map((p) => p.key).join(' > ')}\n${isFood ? 'food' : 'place'}: ${what}${foodsThere.length ? ` (${foodsThere.join(', ')})` : ''}\n`);
 for (const said of sentences) {
   const { result, seconds } = await runLambdaJob({ pantry: { kind: 'place', said, what, about: isFood ? 'food' : 'place', foods: isFood ? [what] : foodsThere, walk } });
-  console.log(`"${said}"  (${seconds}s)\n   ${result.understood ? `name: ${result.name}  ·  after: ${result.after || '(could not place)'}` : 'NOT UNDERSTOOD'}\n   says: ${result.reply}\n`);
+  console.log(`"${said}"  (${seconds}s)\n   ${result.understood ? `name: ${result.name}  ·  after: ${result.after || "(could not place)"}  ·  spot: ${JSON.stringify(result.spot)}` : 'NOT UNDERSTOOD'}\n   says: ${result.reply}\n`);
 }

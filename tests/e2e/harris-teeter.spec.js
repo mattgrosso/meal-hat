@@ -229,10 +229,10 @@ test('a food’s sheet shows a photo of it', async ({ page, request }) => {
 // A map of the store (src/store/storeMap.js, StoreMap.vue; Matt, 2026-12-20:
 // "I don't know where cooler 51 is, so it'd be great if there was a map ... I
 // can touch on the map where they are, and then you'll know how to map our
-// trajectory through the store"). The list's rows are numbered dots; a food
-// the store can't place is marked with a tap; once he says the drawing is his
-// store, the list follows the map's walk.
-test('the map shows the list in the store, takes a tapped spot, and then orders the list', async ({ page, request }) => {
+// trajectory through the store"). The list's rows are numbered dots in the
+// list's order; what he says about a place both moves it on the list and draws
+// it on the map; a food the store can't place can be marked with a tap.
+test('saying where a place is moves it on the list and draws it on the map; a tapped spot and moving by hand work too', async ({ page, request }) => {
   await page.setViewportSize({ width: 382, height: 760 });
   await setupAuthAndDisableTutorial(page);
   await navigateDirectly(page, '/');
@@ -254,7 +254,7 @@ test('the map shows the list in the store, takes a tapped spot, and then orders 
     const req = route.request();
     const body = req.method() === 'POST' ? JSON.parse(req.postData() || '{}') : null;
     if (body?.pantry?.kind === 'place') { placeAsked = body.pantry; return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ jobId: '00000000-0000-4000-8000-000000000011', status: 'pending' }) }); }
-    if (req.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'done', kind: 'place', understood: true, name: 'End of aisle 2, freezer case', after: 'aisle-2', reply: 'Put it after aisle 2.' }) });
+    if (req.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'done', kind: 'place', understood: true, name: 'End of aisle 2, freezer case', after: 'aisle-2', spot: { kind: 'aisle-end', aisle: 2, end: 'back' }, reply: 'Put it after aisle 2.' }) });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) });
   });
 
@@ -279,7 +279,8 @@ test('the map shows the list in the store, takes a tapped spot, and then orders 
   await expect.poll(async () => read(request, `${HAT}/storePlaces/case-51`), { timeout: 8000 }).toMatchObject({ name: 'End of aisle 2, freezer case', after: 'aisle-2' });
   await page.screenshot({ path: 'test-results/place-said-sheet.png' });
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(peasRow.locator('.shop-meta')).toContainText('End of aisle 2, freezer case, right side, bay 9');
+  // Under his heading the row says only the rest.
+  await expect(peasRow.locator('.shop-meta')).toHaveText('Right side, bay 9');
   // The frozen peas now come straight after aisle 2, under his words.
   expect(await page.locator('.shop-group__label').allTextContents()).toEqual(['Not at Harris Teeter', 'Produce', 'Aisle 1', 'Aisle 2', 'End of aisle 2, freezer case', 'Dairy']);
   // And the walk he is building says so.
@@ -291,7 +292,6 @@ test('the map shows the list in the store, takes a tapped spot, and then orders 
   // Five of the six are placed by the store's own data; pea shoots are not.
   await expect(map.locator('.smap__dot')).toHaveCount(5);
   await expect(map.locator('.smap__unplaced li')).toHaveCount(1);
-  await expect(map).toContainText('This layout is a guess');
   await expect(map.locator('[data-block="case-51"]')).toHaveCount(1);
   await expect(map.locator('[data-block="aisle-9"]')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/map-1-guess.png', fullPage: true });
@@ -310,26 +310,32 @@ test('the map shows the list in the store, takes a tapped spot, and then orders 
   await expect(map.locator('.smap__dot')).toHaveCount(6);
   await expect(map.locator('.smap__unplaced')).toHaveCount(0);
 
-  // Arrange it: drag the door, turn the aisles and back, then say it is his store.
-  await map.getByRole('button', { name: 'Arrange it to match the store' }).click();
+  // What he said drew the place: the freezer case sits at the back end of
+  // aisle 2 (even aisles finish at the back), and is no longer a guess.
+  const caseBox = await map.locator('[data-block="case-51"] rect').boundingBox();
+  const aisleTwo = await map.locator('[data-block="aisle-2"] rect').boundingBox();
+  expect(caseBox.y + caseBox.height).toBeLessThanOrEqual(aisleTwo.y + 1);
+  expect(Math.abs((caseBox.x + caseBox.width / 2) - (aisleTwo.x + aisleTwo.width / 2))).toBeLessThan(12);
+  await expect(map.locator('[data-block="case-51"] rect')).not.toHaveClass(/smap__block--guess/);
+  await expect(map.locator('[data-block="produce"] rect')).toHaveClass(/smap__block--guess/);
+  await expect(map).toContainText("1 place is where you've said");
+  // The dots are numbered in the list's own order.
+  const listOrder = await page.locator('.shop-group .shop-item__name').allTextContents();
+  await map.locator('.smap__dot').nth(0).click({ force: true });
+  await expect(map.locator('.smap__card-name')).toContainText(listOrder[0].trim());
+  await page.screenshot({ path: 'test-results/map-2-said.png', fullPage: true });
+
+  // Moving things by hand still works, and never reorders the list.
+  await map.getByRole('button', { name: 'Or move things by hand' }).click();
   await expect(map.locator('.smap__dot')).toHaveCount(0);
   const lane = await map.locator('[data-block="aisle-5"] rect').boundingBox();
   await page.mouse.click(lane.x + lane.width / 2, lane.y + lane.height / 2);
-  await expect(map.getByRole('button', { name: 'Turn the aisles' })).toBeVisible();
   await map.getByRole('button', { name: 'Bay 1 at the other end' }).click();
-  await page.screenshot({ path: 'test-results/map-2-arranging.png', fullPage: true });
-  await map.getByRole('button', { name: 'This is my store' }).click();
-  await expect.poll(async () => (await read(request, `${HAT}/storeMap`))?.arranged, { timeout: 8000 }).toBe(true);
-  expect((await read(request, `${HAT}/storeMap`)).aisles.bayOneNear).toBe(true);
+  await map.getByRole('button', { name: 'Keep it like this' }).click();
+  await expect.poll(async () => (await read(request, `${HAT}/storeMap`))?.aisles?.bayOneNear, { timeout: 8000 }).toBe(true);
   await expect(map.locator('.smap__dot')).toHaveCount(6);
-
-  // The list now follows the map: blocks by name, aisle 1 before aisle 2.
-  const labels = await page.locator('.shop-group__label').allTextContents();
-  await expect(page.locator('.smap [data-block="case-51"] text')).toContainText('End of aisle 2, freez');
-  expect(labels).toContain('Dairy 63');
-  expect(labels.indexOf('Aisle 1')).toBeLessThan(labels.indexOf('Aisle 2'));
+  expect(await page.locator('.shop-group .shop-item__name').allTextContents()).toEqual(listOrder);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'the page must not scroll sideways').toBe(false);
-  await page.screenshot({ path: 'test-results/map-3-arranged.png', fullPage: true });
   await put(request, `${HAT}/storeMap`, null);
   await put(request, `${HAT}/storePlaces`, null);
 });

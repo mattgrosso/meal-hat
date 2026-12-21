@@ -99,6 +99,7 @@ describe('the list knows Harris Teeter', () => {
     expect(walk.indexOf('aisle-8')).toBe(walk.indexOf('case-51') + 1);
     expect(walkPlaces({ peas }, places).find((p) => p.key === 'case-51').yours).toBe('End of aisle 7, freezer case');
     expect(spotOf(peas.ht, places)).toBe('End of aisle 7, freezer case, right side, bay 9');
+    expect(spotOf(peas.ht, places, { underItsName: true })).toBe('Right side, bay 9');
   });
 
   it('adds up the trip at sale prices, and counts what it could not price', () => {

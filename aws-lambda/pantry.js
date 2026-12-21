@@ -386,9 +386,22 @@ const PLACE_SCHEMA = {
     understood: { type: 'boolean', description: 'False when what they said does not say where it is.' },
     name: { type: 'string', description: 'What to call the place on the shopping list, in their words, short enough for a heading: "End of aisle 7, freezer case", "Back wall, by the eggs". At most 45 characters. No trailing full stop.' },
     after: { type: 'string', description: 'The key of the place on THE WALK that this comes straight after when walking the store in that order, exactly as given in square brackets; or START when it is the first thing met coming in. Empty only when nothing they said places it relative to anything.' },
+    spot: {
+      type: 'object',
+      description: 'Where it is in the building, for drawing it on a plan of the store. The FRONT of the store is where the door and the checkouts are; the BACK is the far wall. Left and right are as seen standing at the door looking in.',
+      properties: {
+        kind: { type: 'string', enum: ['aisle-end', 'wall', 'beside', 'door', 'unknown'], description: '"aisle-end": at one end of a numbered aisle (an end cap or a case across its end). "wall": along one of the four walls. "beside": next to another place on the walk. "door": just inside the entrance. "unknown": what they said does not say where it is in the building.' },
+        aisle: { type: 'integer', description: 'For aisle-end: the aisle number. Otherwise 0.' },
+        end: { type: 'string', enum: ['front', 'back', ''], description: 'For aisle-end: which end of that aisle. "the end of aisle 7" with nothing more is the end where that aisle FINISHES on their walk (odd aisles finish at the front, even aisles at the back). Otherwise empty.' },
+        wall: { type: 'string', enum: ['back', 'front', 'left', 'right', ''], description: 'For wall: which wall. Otherwise empty.' },
+        beside: { type: 'string', description: 'For beside: the key of the place it is next to, from the walk. Otherwise empty.' }
+      },
+      required: ['kind', 'aisle', 'end', 'wall', 'beside'],
+      additionalProperties: false
+    },
     reply: { type: 'string', description: 'One short plain sentence back to them saying where you have put it on the walk, or what you could not make out.' }
   },
-  required: ['understood', 'name', 'after', 'reply'],
+  required: ['understood', 'name', 'after', 'spot', 'reply'],
   additionalProperties: false
 };
 
@@ -409,6 +422,7 @@ HOW TO ANSWER
 - "after" is the one place on the walk that the shopper will have just finished when they reach this. "At the end of aisle 7" comes after [aisle-7]. "Between the bakery and aisle 1" comes after whichever of those is walked first. "Right as you come in" is START. "Along the back wall behind the aisles" with nothing more is best placed after the last numbered aisle. "Next to the eggs", when the eggs are in a place on the walk, comes after that place.
 - Use only keys from the walk, exactly as written, or START.
 - If they name a landmark that is not on the walk at all and nothing else places it, give the name and leave "after" empty; say in "reply" that you have named it but could not tell where it comes.
+- "spot" is the same answer as a position in the building, so the app can draw it. Fill it from what they actually said; when they only gave an order ("after the bakery") and nothing about where it stands, use "beside" with that place, and when nothing fits, "unknown".
 - If what they said does not say where anything is, "understood" is false and "reply" asks them to say it again.`;
 
 const readPlace = async (pantry, { readStructured }) => {
@@ -420,7 +434,14 @@ const readPlace = async (pantry, { readStructured }) => {
   }, 'That was too much to work through in one go.');
   const keys = new Set(['START', ...pantry.walk.map((p) => p.key)]);
   const after = keys.has(parsed?.after) ? parsed.after : '';
-  return { kind: 'place', understood: Boolean(parsed?.understood && parsed?.name), name: String(parsed?.name || '').replace(/\.$/, '').slice(0, 60), after, reply: String(parsed?.reply || '').slice(0, 300) };
+  const raw = parsed?.spot || {};
+  const kind = ['aisle-end', 'wall', 'beside', 'door'].includes(raw.kind) ? raw.kind : 'unknown';
+  const spot = { kind };
+  if (kind === 'aisle-end') { spot.aisle = Math.max(1, Math.min(40, Math.round(Number(raw.aisle) || 0))); spot.end = raw.end === 'back' ? 'back' : raw.end === 'front' ? 'front' : (spot.aisle % 2 ? 'front' : 'back'); }
+  if (kind === 'wall') spot.wall = ['back', 'front', 'left', 'right'].includes(raw.wall) ? raw.wall : 'back';
+  if (kind === 'beside') { if (keys.has(raw.beside) && raw.beside !== 'START') spot.beside = raw.beside; else spot.kind = 'unknown'; }
+  if (kind === 'aisle-end' && !Number(raw.aisle)) spot.kind = 'unknown';
+  return { kind: 'place', understood: Boolean(parsed?.understood && parsed?.name), name: String(parsed?.name || '').replace(/\.$/, '').slice(0, 60), after, spot, reply: String(parsed?.reply || '').slice(0, 300) };
 };
 
 const readPantry = async ({ pantry }, tools) => {

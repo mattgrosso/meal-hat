@@ -1,8 +1,10 @@
 <template>
   <section class="smap" aria-label="Map of the store">
-    <p v-if="!map.arranged && !arranging" class="smap__note">
-      This layout is a guess: the store's own data says which aisle and bay, not where anything is in the building.
-      <button type="button" class="rv-link" @click="startArranging">Arrange it to match the store</button>
+    <p v-if="!arranging" class="smap__note">
+      <template v-if="knownCount">{{ knownCount }} {{ knownCount === 1 ? 'place is' : 'places are' }} where you've said. The faint ones are still a guess.</template>
+      <template v-else>This layout is a guess: the store's data says which aisle and bay, not where anything is in the building.</template>
+      It fills in as you tell me where things are (tap a food, "Tell me").
+      <button type="button" class="rv-link" @click="startArranging">Or move things by hand</button>
     </p>
     <p v-if="arranging" class="smap__note smap__note--on">
       Drag each block to where it is in the building. Tap a block to turn it. The door is where you come in.
@@ -29,7 +31,7 @@
         <rect
           :x="block.x" :y="block.y" :width="block.w" :height="block.h" rx="1"
           class="smap__block"
-          :class="{ 'smap__block--aisle': block.kind === 'aisle', 'smap__block--on': selectedBlock === groupOf(block.id), 'smap__block--has': counts[block.id] }"
+          :class="{ 'smap__block--aisle': block.kind === 'aisle', 'smap__block--on': selectedBlock === groupOf(block.id), 'smap__block--has': counts[block.id], 'smap__block--guess': block.kind !== 'aisle' && !block.known }"
         />
         <text v-if="block.kind === 'aisle'" :x="block.x + block.w / 2" :y="labelY(block)" class="smap__num" text-anchor="middle">{{ block.label }}</text>
         <text v-else :x="block.x + block.w / 2" :y="block.y + block.h / 2" class="smap__label" text-anchor="middle" dominant-baseline="middle" :transform="block.h > block.w * 1.4 ? `rotate(-90 ${block.x + block.w / 2} ${block.y + block.h / 2})` : null">{{ block.label }}</text>
@@ -61,7 +63,7 @@
       <span v-else class="rv-muted">Tap a block to turn it.</span>
       <span class="smap__tools-end">
         <button type="button" class="rv-pill rv-pill--quiet" @click="startOver">Start over</button>
-        <button type="button" class="rv-pill smap__done" :disabled="saving" @click="finishArranging">{{ saving ? 'Saving…' : 'This is my store' }}</button>
+        <button type="button" class="rv-pill smap__done" :disabled="saving" @click="finishArranging">{{ saving ? 'Saving…' : 'Keep it like this' }}</button>
       </span>
     </div>
 
@@ -86,7 +88,6 @@
       </ul>
     </div>
     <p v-if="!arranging" class="smap__foot">
-      <button v-if="map.arranged" type="button" class="rv-link" @click="startArranging">Rearrange the store</button>
       <span v-if="error" class="smap__error" role="alert">{{ error }}</span>
     </p>
   </section>
@@ -94,11 +95,11 @@
 
 <script>
 // The store, drawn (store/storeMap.js has the why and the sums). The list's
-// rows are numbered dots in the order they are walked; a tap on one says what
-// it is. "Arrange it" turns the blocks into things to drag, because the
-// store's data has no floor plan and the first drawing is a guess. A food the
-// store could not place is marked by tapping where it was found.
-import { GRID, DEFAULT_MAP, storeShape, withDefaults, drawnBlocks, placeOf, walk, moved, turned, toSave, blockLabel } from '@/store/storeMap';
+// rows are numbered dots IN THE LIST'S ORDER (the map never orders anything);
+// a tap on one says what it is. Places he has described are drawn where he
+// said; the rest are a faint guess. Blocks can be dragged by hand too, and a
+// food the store could not place can be marked by tapping where it was found.
+import { GRID, DEFAULT_MAP, storeShape, withDefaults, drawnBlocks, placeOf, moved, turned, toSave, blockLabel } from '@/store/storeMap';
 import { spotOf, placeName } from '@/store/harrisTeeter';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 
@@ -107,7 +108,7 @@ const BUSY = 'store-map';
 export default {
   name: 'StoreMap',
   props: {
-    // The rows still to buy at this store (creamery rows are not walked).
+    // The rows still to buy at this store, in the list's own order.
     rows: { type: Array, default: () => [] }
   },
   emits: ['open'],
@@ -118,7 +119,8 @@ export default {
     catalog () { return this.$store.state.groceryCatalog || {}; },
     shape () { return storeShape(this.catalog); },
     // What is drawn: the working copy while arranging, else the saved map.
-    map () { return this.draft || withDefaults(this.$store.state.storeMap, this.shape); },
+    map () { return this.draft || withDefaults(this.$store.state.storeMap, this.shape, this.places); },
+    knownCount () { return this.blocks.filter((block) => block.kind !== 'aisle' && block.known).length; },
     places () { return this.$store.state.storePlaces || {}; },
     // A block he has named carries his name ("Freezer doors, back wall").
     blocks () {
@@ -133,7 +135,8 @@ export default {
         return { id: row.id, row, name: food.name || row.name || 'Something', food, place: placeOf(food, this.map, this.shape, this.blocks) };
       });
     },
-    steps () { return walk(this.items, this.map, this.shape, this.blocks); },
+    // Numbered as the list has them.
+    steps () { return this.items.map((item, step) => ({ ...item, block: item.place?.block || null, step })); },
     // Numbered from 1 in the order they are met; what has no place has no number.
     placed () { return this.steps.filter((item) => item.place).map((item, index) => ({ ...item, step: index })); },
     unplaced () { return this.steps.filter((item) => !item.place); },
@@ -149,7 +152,7 @@ export default {
     selectedItem () {
       const item = this.placed.find((dot) => dot.id === this.selected);
       if (!item) return null;
-      const where = [item.block ? blockLabel(item.block) : '', item.place.tapped ? 'where you marked it' : spotOf(item.food.ht, this.places)].filter(Boolean).join(' · ');
+      const where = [item.block ? blockLabel(item.block) : '', item.place.tapped ? 'where you marked it' : item.place.said ? (item.food.where?.name || 'where you said') : spotOf(item.food.ht, this.places)].filter(Boolean).join(' · ');
       return { ...item, where };
     },
     // A word at the end of the aisles where bay 1 is.
@@ -227,7 +230,7 @@ export default {
       this.selected = hit.dot || null;
     },
     startArranging () {
-      this.draft = JSON.parse(JSON.stringify(withDefaults(this.$store.state.storeMap, this.shape)));
+      this.draft = JSON.parse(JSON.stringify(withDefaults(this.$store.state.storeMap, this.shape, this.places)));
       this.arranging = true;
       this.selected = null;
       this.selectedBlock = null;
@@ -236,7 +239,7 @@ export default {
       markBusy(BUSY);
     },
     startOver () {
-      this.draft = JSON.parse(JSON.stringify(withDefaults(DEFAULT_MAP, this.shape)));
+      this.draft = JSON.parse(JSON.stringify(withDefaults(DEFAULT_MAP, this.shape, this.places)));
       this.selectedBlock = null;
     },
     aisleFlag (flag) {
@@ -296,6 +299,7 @@ export default {
 .smap__floor { fill: #f8fafc; }
 .smap__block { fill: #e7edf4; stroke: #b9c6d6; stroke-width: 0.3; }
 .smap__block--aisle { fill: #dfe7f0; }
+.smap__block--guess { fill: #f1f4f8; stroke: #c9d3df; stroke-dasharray: 1 0.8; }
 .smap__block--has { fill: #cfdcec; stroke: #274c77; }
 .smap__block--on { stroke: #c2410c; stroke-width: 0.9; }
 .smap__svg--arranging .smap__block { cursor: grab; }

@@ -1505,5 +1505,15 @@ of old-model leftovers followed, and most of it was deleted the same day.
   `harrisTeeter.js`: `groupOf` (the list's group and its order; what he taught
   wins over the store's section), `orderAfter`, `walkPlaces` (the walk so far,
   shown at the foot of Shopping), `placeName` (a place saved as a plain string
-  is a name with no position, from 2.27). An arranged map still overrides the
-  order. Dry run: `npx vite-node scripts/place-try.mjs "Case 51" "..."`.
+  is a name with no position, from 2.27). Dry run: `npx vite-node scripts/place-try.mjs "Case 51" "..."`.
+- **One teaching, two results** (2.29.0; Matt: "could we use these voice
+  instructions in order to build the map piece by piece instead of me having
+  to rearrange things? ... These two things should play nicely"). The `place`
+  job also returns `spot` ({ kind: aisle-end | wall | beside | door, ... }),
+  kept with the place. `storeMap.js withDefaults(saved, shape, places)` draws
+  each described place from its spot (`rectForSpot`); undescribed blocks are a
+  faint guess. THE MAP NO LONGER ORDERS THE LIST (`walk()` and the "arranged
+  map wins" rule are gone): order comes only from what he says (`after`), and
+  the map's dots are numbered in the list's order. Dragging still works as a
+  touch-up; a block moved by hand stays until that place is described again
+  (the newer of `storeMap.at` and the place's `at` wins).

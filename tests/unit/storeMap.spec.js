@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blockOf, blockLabel, storeShape, withDefaults, drawnBlocks, placeOf, walk, turned, moved, toSave, GRID } from '@/store/storeMap.js';
+import { blockOf, blockLabel, storeShape, withDefaults, drawnBlocks, placeOf, rectForSpot, aisleRect, turned, moved, toSave, GRID } from '@/store/storeMap.js';
 
 // A map of the store (Matt, 2026-12-20: "I don't know where cooler 51 is, so
 // it'd be great if there was a map ... I can touch on the map where they are,
@@ -110,24 +110,69 @@ describe('where a food is', () => {
   });
 });
 
-describe('the walk', () => {
+// "Could we use these voice instructions in order to build the map piece by
+// piece instead of me having to rearrange things?" What he says about a place
+// carries a spot, and the place is drawn there.
+describe('the map builds from what he says', () => {
   const shape = storeShape(catalog);
-  // The entrance by the near end of aisle 1, as Matt comes in.
-  const map = withDefaults({ entrance: { x: 26, y: 126 } }, shape);
-  const blocks = drawnBlocks(map, shape);
-  const item = (id, ht) => ({ id, place: placeOf({ ht }, map, shape, blocks) });
+  const base = withDefaults(null, shape);
+  const lane = (n) => aisleRect(base, n, shape.aisles.length);
 
-  it('snakes: up aisle 1 from the entrance end, back down aisle 2, up aisle 3', () => {
-    const items = [item('3-low', at(3, 2)), item('1-low', at(1, 2)), item('2-high', at(2, 9)), item('1-high', at(1, 11)), item('2-low', at(2, 1)), item('3-high', at(3, 16))];
-    const order = walk(items, map, shape, blocks).map((i) => i.id);
-    // Bay 1 is at the far end: he meets the high bays of aisle 1 first, comes
-    // out at the far end, so aisle 2 runs low to high, and aisle 3 high to low.
-    expect(order).toEqual(['1-high', '1-low', '2-low', '2-high', '3-high', '3-low']);
+  it('draws "the case at the end of aisle 7" at that end of aisle 7', () => {
+    // The door is at the bottom, so the front ends of the aisles are at the bottom.
+    const front = rectForSpot({ kind: 'aisle-end', aisle: 7, end: 'front' }, base, shape);
+    const back = rectForSpot({ kind: 'aisle-end', aisle: 7, end: 'back' }, base, shape);
+    expect(front.y).toBeGreaterThan(lane(7).y + lane(7).h);
+    expect(back.y + back.h).toBeLessThanOrEqual(lane(7).y);
+    expect(front.x + front.w / 2).toBeCloseTo(lane(7).x + lane(7).w / 2, 0);
   });
 
-  it('puts what nothing places first, and says which block each step is in', () => {
-    const steps = walk([item('a', at(1, 5)), { id: 'ask', place: null }], map, shape, blocks);
-    expect(steps.map((s) => [s.id, s.block, s.step])).toEqual([['ask', null, 0], ['a', 'aisle-1', 1]]);
+  it('puts a wall place on that wall, a door place by the door, a beside place next to its neighbour', () => {
+    expect(rectForSpot({ kind: 'wall', wall: 'back' }, base, shape).y).toBeLessThan(10);
+    expect(rectForSpot({ kind: 'wall', wall: 'left' }, base, shape).x).toBeLessThan(5);
+    expect(rectForSpot({ kind: 'wall', wall: 'right' }, base, shape).x).toBeGreaterThan(GRID.w - 15);
+    const door = rectForSpot({ kind: 'door' }, base, shape);
+    expect(Math.abs(door.y - base.entrance.y)).toBeLessThan(20);
+    const beside = rectForSpot({ kind: 'beside', beside: 'produce' }, base, shape, base.blocks);
+    expect(beside.x).toBeGreaterThanOrEqual(base.blocks.produce.x + base.blocks.produce.w);
+    expect(rectForSpot({ kind: 'beside', beside: 'nowhere' }, base, shape, base.blocks)).toBeNull();
+    expect(rectForSpot({ kind: 'unknown' }, base, shape)).toBeNull();
+    // Two places on one wall do not sit on top of each other.
+    expect(rectForSpot({ kind: 'wall', wall: 'back' }, base, shape, {}, 1).x).toBeGreaterThan(rectForSpot({ kind: 'wall', wall: 'back' }, base, shape, {}, 0).x);
+  });
+
+  it('a described place moves on the map and is marked as known; the rest stay a guess', () => {
+    const places = { 'case-51': { name: 'End of aisle 7 case', after: 'aisle-7', spot: { kind: 'aisle-end', aisle: 7, end: 'front' }, at: 2000 }, 'case-63': 'Back wall' };
+    const map = withDefaults(null, shape, places);
+    const blocks = drawnBlocks(map, shape);
+    const told = blocks.find((b) => b.id === 'case-51');
+    expect(told.known).toBe(true);
+    expect(told.y).toBeGreaterThan(lane(7).y + lane(7).h);
+    expect(blocks.find((b) => b.id === 'case-63').known).toBe(false);
+    expect(blocks.find((b) => b.id === 'produce').known).toBe(false);
+    // The frozen peas' dot follows their case.
+    const dot = placeOf(catalog.d, map, shape, blocks);
+    expect(dot.block).toBe('case-51');
+    expect(dot.y).toBeGreaterThan(lane(7).y + lane(7).h);
+  });
+
+  it('a block he moved by hand stays put, until he describes the place again', () => {
+    const spot = { kind: 'aisle-end', aisle: 7, end: 'front' };
+    const byHand = { arranged: true, at: 5000, blocks: { 'case-51': { x: 1, y: 1, w: 10, h: 10 } } };
+    const older = withDefaults(byHand, shape, { 'case-51': { name: 'x', after: 'aisle-7', spot, at: 2000 } });
+    expect(older.blocks['case-51']).toMatchObject({ x: 1, y: 1 });
+    const newer = withDefaults(byHand, shape, { 'case-51': { name: 'x', after: 'aisle-7', spot, at: 9000 } });
+    expect(newer.blocks['case-51'].y).toBeGreaterThan(lane(7).y + lane(7).h);
+  });
+
+  it('a food he described on its own gets a dot where he said', () => {
+    const map = withDefaults(null, shape);
+    const blocks = drawnBlocks(map, shape);
+    const herbs = placeOf({ name: 'Pea shoots', ht: { missing: true }, where: { name: 'With the herbs', after: 'produce', spot: { kind: 'beside', beside: 'produce' } } }, map, shape, blocks);
+    expect(herbs).toMatchObject({ said: true, block: 'produce' });
+    const first = placeOf({ name: 'Flowers', where: { name: 'By the door', after: 'START' } }, map, shape, blocks);
+    expect(first.said).toBe(true);
+    expect(Math.abs(first.y - map.entrance.y)).toBeLessThan(15);
   });
 });
 

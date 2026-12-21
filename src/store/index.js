@@ -307,8 +307,11 @@ export default createStore({
     async saveStoreMap (context, map) {
       const hat = context.state.databaseTopKey;
       if (!hat) throw new Error('The household is not loaded yet.');
-      await set(ref(db, `${hat}/storeMap`), removeNaNAndUndefined(map));
-      context.commit('setStoreMap', map);
+      // When it was moved by hand: a place described later than this is drawn
+      // where he said, not where it was dragged (store/storeMap.js).
+      const stamped = { ...map, at: Date.now() };
+      await set(ref(db, `${hat}/storeMap`), removeNaNAndUndefined(stamped));
+      context.commit('setStoreMap', stamped);
     },
     async loadStorePlaces (context) {
       const hat = context.state.databaseTopKey;
@@ -348,7 +351,7 @@ export default createStore({
       const result = answer?.result || answer || {};
       if (!result.understood || !result.name) throw new Error(result.reply || 'Could not tell where that is. Say it again in a few words.');
       const after = result.after === 'START' || walk.some((p) => p.key === result.after) ? result.after : '';
-      const saved = removeNaNAndUndefined({ name: String(result.name).slice(0, 60), after: after || null, said: words, at: Date.now() });
+      const saved = removeNaNAndUndefined({ name: String(result.name).slice(0, 60), after: after || null, spot: result.spot && result.spot.kind && result.spot.kind !== 'unknown' ? result.spot : null, said: words, at: Date.now() });
       if (context.state.databaseTopKey !== hat) throw new Error('The household changed while that was being worked out.');
       if (aboutPlace) {
         await set(ref(db, `${hat}/storePlaces/${aboutPlace}`), saved);

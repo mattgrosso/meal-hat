@@ -210,15 +210,15 @@ export function placeStoreName (key) {
  * is"). A case he has named reads "Freezer doors on the back wall, bay 9"
  * instead of "Case 51, bay 9"; a department he has named gets its name too.
  */
-export function spotOf (ht, places = {}) {
+export function spotOf (ht, places = {}, { underItsName = false } = {}) {
   const a = ht?.aisle
   const key = placeKey(ht)
   const named = key && !key.startsWith('aisle-') ? placeName(places, key) : ''
   if (!a) return named
   const section = sectionOf(ht)
   const parts = []
-  if (named) parts.push(named)
-  else if (!section.key.startsWith('aisle-') && a.number) parts.push(`case ${a.number}`)
+  // Under a heading that already says his name for the place, only the rest.
+  if (named) { if (!underItsName) parts.push(named) } else if (!section.key.startsWith('aisle-') && a.number) parts.push(`case ${a.number}`)
   const side = walkSide(ht)
   if (side) parts.push(`${SIDES[side]} side`)
   if (a.bay) parts.push(`bay ${a.bay}`)

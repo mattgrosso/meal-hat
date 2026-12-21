@@ -13,13 +13,24 @@
 // map, layout or aisles route exists). So the plan here is a drawing made of
 // blocks: the numbered aisles as one group of lanes, and one block for each
 // department and each numbered case. It starts as a guess, and he moves the
-// blocks to match the building ("Arrange the store"). Once he has, the list is
-// walked in the map's order.
+// blocks by hand if he likes.
+//
+// Mostly, though, the map is built from what he SAYS (2026-12-20: "could we
+// use these voice instructions in order to build the map piece by piece
+// instead of me having to rearrange things? ... These two things should play
+// nicely"). "Tell me where it is" (harrisTeeter.js, pantry.js readPlace) gives
+// each described place a `spot`: at an end of an aisle, along a wall, beside
+// another place, by the door. `withDefaults` draws that place there. So one
+// teaching does both jobs: the list's ORDER comes from what he said (`after`),
+// and the PICTURE from the same sentence (`spot`). The map never orders the
+// list; its dots are numbered in the list's order. A block moved by hand
+// stays where he put it until he describes that place again (the newer of
+// the two wins, by time).
 //
 // Everything is on a 100 x 150 grid (a phone held upright; the entrance at the
 // bottom by default). Pure: no Vue, no Firebase.
 //
-//   map = { v, arranged, entrance: { x, y },
+//   map = { v, arranged, at, entrance: { x, y },
 //           aisles: { x, y, w, h, turned, reversed, bayOneNear },
 //           blocks: { <id>: { x, y, w, h } } }
 //
@@ -27,7 +38,7 @@
 // at the far side of the group. `bayOneNear`: bay 1 is at the end nearer the
 // entrance side of the grid (bottom, or left when turned); otherwise the far end.
 
-import { sectionOf } from './harrisTeeter.js'
+import { sectionOf, placeName } from './harrisTeeter.js'
 
 export const GRID = { w: 100, h: 150 }
 
@@ -100,8 +111,67 @@ export function storeShape (catalog = {}) {
   return { aisles: Array.from({ length: most }, (_, i) => i + 1), bays, cases: [...cases].sort((a, b) => a - b) }
 }
 
-/** The saved map over the defaults, with a block for every case the store has. */
-export function withDefaults (saved, shape = storeShape()) {
+/**
+ * Where a described place is drawn: a rectangle from its `spot`, given the
+ * aisles and the blocks placed so far. Null when the spot says nothing usable.
+ * `slot` spreads several places that share a wall or an aisle end.
+ */
+export function rectForSpot (spot, map, shape, blocks = {}, slot = 0) {
+  if (!spot || !spot.kind) return null
+  const doorLow = map.entrance.y >= GRID.h / 2 // the door at the bottom: the back wall is the top
+  if (spot.kind === 'aisle-end') {
+    const count = shape.aisles.length
+    const n = clamp(num(spot.aisle, 1), 1, count)
+    const lane = aisleRect(map, n, count)
+    const size = { w: 9, h: 7 }
+    if (lane.along === 'y') {
+      const frontIsBottom = doorLow
+      const atBottom = (spot.end === 'front') === frontIsBottom
+      const x = clamp(lane.x + lane.w / 2 - size.w / 2, 0, GRID.w - size.w)
+      // Below the lanes the aisle numbers are drawn; leave them room.
+      return { x, y: clamp(atBottom ? lane.y + lane.h + 5 + slot * (size.h + 1) : lane.y - size.h - 1 - slot * (size.h + 1), 0, GRID.h - size.h), ...size }
+    }
+    const frontIsLeft = map.entrance.x < GRID.w / 2
+    const atLeft = (spot.end === 'front') === frontIsLeft
+    const y = clamp(lane.y + lane.h / 2 - size.h / 2, 0, GRID.h - size.h)
+    return { x: clamp(atLeft ? lane.x - size.w - 1 - slot * (size.w + 1) : lane.x + lane.w + 1 + slot * (size.w + 1), 0, GRID.w - size.w), y, ...size }
+  }
+  if (spot.kind === 'wall') {
+    const back = doorLow ? 'top' : 'bottom'
+    const front = doorLow ? 'bottom' : 'top'
+    const side = spot.wall === 'back' ? back : spot.wall === 'front' ? front : spot.wall
+    if (side === 'top' || side === 'bottom') {
+      const size = { w: 22, h: 8 }
+      return { x: clamp(26 + slot * (size.w + 2), 0, GRID.w - size.w), y: side === 'top' ? 2 : GRID.h - size.h - 12, ...size }
+    }
+    const size = { w: 9, h: 24 }
+    return { x: side === 'left' ? 2 : GRID.w - size.w - 2, y: clamp(26 + slot * (size.h + 2), 0, GRID.h - size.h), ...size }
+  }
+  if (spot.kind === 'door') {
+    const size = { w: 16, h: 8 }
+    return { x: clamp(map.entrance.x + 8 + slot * (size.w + 1), 0, GRID.w - size.w), y: clamp(map.entrance.y - size.h - 4, 0, GRID.h - size.h), ...size }
+  }
+  if (spot.kind === 'beside') {
+    const key = String(spot.beside || '')
+    const b = key.startsWith('aisle-') ? aisleRect(map, clamp(num(key.slice(6), 1), 1, shape.aisles.length), shape.aisles.length) : blocks[key]
+    if (!b || b.hidden) return null
+    const size = { w: 12, h: 8 }
+    // Next to it, on the side with more room.
+    const right = b.x + b.w + 1 + size.w <= GRID.w
+    return { x: clamp(right ? b.x + b.w + 1 : b.x - size.w - 1, 0, GRID.w - size.w), y: clamp(b.y + slot * (size.h + 1), 0, GRID.h - size.h), ...size }
+  }
+  return null
+}
+
+const spotGroup = (spot) => (spot.kind === 'aisle-end' ? `a${spot.aisle}${spot.end}` : spot.kind === 'wall' ? `w${spot.wall}` : spot.kind === 'beside' ? `b${spot.beside}` : spot.kind)
+
+/**
+ * The saved map over the defaults, with a block for every case the store has,
+ * and every place he has described drawn where he said (`places` is
+ * <hat>/storePlaces). A described place wins over a block's saved position
+ * unless he moved that block by hand since.
+ */
+export function withDefaults (saved, shape = storeShape(), places = {}) {
   const map = {
     v: 1,
     arranged: Boolean(saved?.arranged),
@@ -126,6 +196,25 @@ export function withDefaults (saved, shape = storeShape()) {
     // The department's own block is only drawn when no numbered case stands in for it.
     if (!saved?.blocks?.[department]) map.blocks[department].hidden = true
   }
+  // What he has said: oldest first, so "beside the freezer case" finds the
+  // freezer case already in its place.
+  const movedAt = num(saved?.at)
+  const slots = {}
+  const said = Object.entries(places || {})
+    .filter(([id, place]) => place && typeof place === 'object' && place.spot && map.blocks[id])
+    .sort((a, b) => num(a[1].at) - num(b[1].at))
+  for (const [id, place] of said) {
+    const byHand = saved?.blocks?.[id] && movedAt > num(place.at)
+    if (!byHand) {
+      const group = spotGroup(place.spot)
+      const rect = rectForSpot(place.spot, map, shape, map.blocks, slots[group] || 0)
+      if (rect) { map.blocks[id] = rect; slots[group] = (slots[group] || 0) + 1 }
+    }
+    if (!map.blocks[id].hidden) map.blocks[id].taught = true
+  }
+  for (const id of Object.keys(places || {})) if (map.blocks[id] && placeName(places, id) && !map.blocks[id].hidden) map.blocks[id].named = true
+  // He placed these by hand.
+  for (const id of Object.keys(saved?.blocks || {})) if (map.blocks[id] && saved.arranged) map.blocks[id].byHand = true
   return map
 }
 
@@ -145,7 +234,7 @@ export function drawnBlocks (map, shape) {
   const out = shape.aisles.map((n) => ({ id: `aisle-${n}`, label: String(n), kind: 'aisle', ...aisleRect(map, n, shape.aisles.length) }))
   for (const [id, rect] of Object.entries(map.blocks)) {
     if (rect.hidden) continue
-    out.push({ id, label: blockLabel(id), kind: 'block', x: rect.x, y: rect.y, w: rect.w, h: rect.h, along: rect.w >= rect.h ? 'x' : 'y' })
+    out.push({ id, label: blockLabel(id), kind: 'block', x: rect.x, y: rect.y, w: rect.w, h: rect.h, along: rect.w >= rect.h ? 'x' : 'y', known: Boolean(rect.taught || rect.byHand) })
   }
   return out
 }
@@ -170,6 +259,15 @@ export function placeOf (food, map, shape, blocks = drawnBlocks(map, shape)) {
   if (food?.spot && Number.isFinite(Number(food.spot.x)) && Number.isFinite(Number(food.spot.y))) {
     const spot = { x: clamp(num(food.spot.x), 0, GRID.w), y: clamp(num(food.spot.y), 0, GRID.h) }
     return { ...spot, block: nearestBlock(spot, blocks)?.id || null, tapped: true }
+  }
+  // A food the store can't place, that he described: where he said, or failing
+  // that beside the place it follows on the walk.
+  const own = food?.where && typeof food.where === 'object' ? food.where : null
+  if (own) {
+    const byId = Object.fromEntries(blocks.map((b) => [b.id, b]))
+    const rect = rectForSpot(own.spot, map, shape, byId) || (own.after && own.after !== 'START' ? byId[own.after] : null)
+    if (rect) return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2, block: own.after && byId[own.after] ? own.after : nearestBlock({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }, blocks)?.id || null, said: true }
+    if (own.after === 'START') return { x: clamp(map.entrance.x + 6, 0, GRID.w), y: clamp(map.entrance.y - 8, 0, GRID.h), block: null, said: true }
   }
   const id = blockOf(food?.ht)
   const block = id && blocks.find((b) => b.id === id)
@@ -197,12 +295,6 @@ export function placeOf (food, map, shape, blocks = drawnBlocks(map, shape)) {
 }
 
 const centre = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
-const distance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y)
-/** The two ends of a block along its length (an aisle is walked end to end). */
-const ends = (b) => (b.along === 'y'
-  ? [{ x: b.x + b.w / 2, y: b.y }, { x: b.x + b.w / 2, y: b.y + b.h }]
-  : [{ x: b.x, y: b.y + b.h / 2 }, { x: b.x + b.w, y: b.y + b.h / 2 }])
-
 export function nearestBlock (point, blocks) {
   let best = null
   for (const b of blocks) {
@@ -212,47 +304,6 @@ export function nearestBlock (point, blocks) {
     if (!best || d < best.d) best = { id: b.id, d }
   }
   return best
-}
-
-/**
- * The walk: the items in the order a person meets them, starting at the
- * entrance. Each block is done whole before the next: from where he stands he
- * goes to the nearest end of the nearest block that has something in it, works
- * along it, and comes out at the other end. Side-by-side aisles come out as a
- * snake by themselves. Items nothing places come first (he has to ask or look).
- *   items: [{ id, place }]  →  [{ id, place, block, step }]
- */
-export function walk (items, map, shape, blocks = drawnBlocks(map, shape)) {
-  const unplaced = items.filter((item) => !item.place)
-  const byBlock = new Map()
-  for (const item of items) {
-    if (!item.place) continue
-    const id = item.place.block || nearestBlock(item.place, blocks)?.id
-    if (!byBlock.has(id)) byBlock.set(id, [])
-    byBlock.get(id).push(item)
-  }
-  const out = unplaced.map((item) => ({ ...item, block: null }))
-  let here = { ...map.entrance }
-  while (byBlock.size) {
-    let pick = null
-    for (const id of byBlock.keys()) {
-      const block = blocks.find((b) => b.id === id)
-      if (!block) { pick = pick || { id, block: null, d: Infinity, end: here }; continue }
-      for (const end of ends(block)) {
-        const d = distance(here, end)
-        if (!pick || d < pick.d) pick = { id, block, d, end }
-      }
-    }
-    const group = byBlock.get(pick.id)
-    byBlock.delete(pick.id)
-    group.sort((a, b) => distance(pick.end, a.place) - distance(pick.end, b.place))
-    for (const item of group) out.push({ ...item, block: pick.id })
-    if (pick.block) {
-      const [a, b] = ends(pick.block)
-      here = distance(pick.end, a) < distance(pick.end, b) ? b : a
-    }
-  }
-  return out.map((item, step) => ({ ...item, step }))
 }
 
 /** Move a block (or the aisle group) so it stays on the grid. */
