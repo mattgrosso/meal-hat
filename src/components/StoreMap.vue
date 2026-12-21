@@ -119,7 +119,11 @@ export default {
     shape () { return storeShape(this.catalog); },
     // What is drawn: the working copy while arranging, else the saved map.
     map () { return this.draft || withDefaults(this.$store.state.storeMap, this.shape); },
-    blocks () { return drawnBlocks(this.map, this.shape); },
+    places () { return this.$store.state.storePlaces || {}; },
+    // A block he has named carries his name ("Freezer doors, back wall").
+    blocks () {
+      return drawnBlocks(this.map, this.shape).map((block) => (block.kind !== 'aisle' && this.places[block.id] ? { ...block, label: this.places[block.id].length > 22 ? `${this.places[block.id].slice(0, 21)}…` : this.places[block.id] } : block));
+    },
     items () {
       return this.rows.map((row) => {
         const food = this.catalog[row.groceryId] || {};
@@ -142,7 +146,7 @@ export default {
     selectedItem () {
       const item = this.placed.find((dot) => dot.id === this.selected);
       if (!item) return null;
-      const where = [item.block ? blockLabel(item.block) : '', item.place.tapped ? 'where you marked it' : spotOf(item.food.ht)].filter(Boolean).join(' · ');
+      const where = [item.block ? blockLabel(item.block) : '', item.place.tapped ? 'where you marked it' : spotOf(item.food.ht, this.places)].filter(Boolean).join(' · ');
       return { ...item, where };
     },
     // A word at the end of the aisles where bay 1 is.

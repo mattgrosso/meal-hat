@@ -177,6 +177,16 @@
             <img v-if="photoOf(editHt) && !brokenPhotos[editHt.id]" :key="editHt.id" :src="photoOf(editHt)" class="shop-ht__photo" :alt="`What ${editHt.name} looks like`" @error="brokenPhotos[editHt.id] = true">
             <p class="shop-ht__name">{{ editHt.name }} <span class="rv-muted">{{ editHt.size }}</span></p>
             <p class="shop-ht__where">{{ sectionLabel(editHt) }}<template v-if="spotText(editHt)"> · {{ spotText(editHt) }}</template></p>
+            <!-- His own name for the place (store/harrisTeeter.js spotOf): the
+                 store's "Case 51" means nothing standing in the aisle. -->
+            <form v-if="editPlaceKey" class="shop-place" @submit.prevent="savePlace">
+              <label :for="`place-${editPlaceKey}`">{{ placeAsk }}</label>
+              <span class="shop-place__row">
+                <input :id="`place-${editPlaceKey}`" v-model="placeName" type="text" class="form-control" maxlength="60" :placeholder="placeExample" enterkeyhint="done" autocomplete="off">
+                <button type="submit" class="rv-pill" :disabled="placeName.trim() === (storePlaces[editPlaceKey] || '')">{{ placeSaved ? 'Saved' : 'Save' }}</button>
+              </span>
+              <span v-if="storePlaces[editPlaceKey]" class="rv-muted shop-place__note">Everything in {{ placeStore }} says this now.</span>
+            </form>
             <p v-if="outOfStockHt(editHt)" class="shop-out">Out of stock there right now</p>
           </template>
           <p v-else-if="editHt && editHt.missing" class="rv-muted shop-ht__where">Not found there yet.</p>
@@ -242,7 +252,7 @@ import { normalizeName } from '@/store/ingredients';
 import { todayISO } from '@/store/schedule';
 import { openRowForGrocery } from '@/store/purchases';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
-import { sectionOf, spotOf, walkOrder, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
+import { sectionOf, spotOf, placeKey, placeStoreName, walkOrder, outOfStock, runningLow, photoOf } from '@/store/harrisTeeter';
 import { inNewBox, jobIsLive } from '@/store/menu';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { get, ref } from 'firebase/database';
@@ -273,6 +283,9 @@ export default {
       talking: false,
       // The map of the store is open.
       showMap: false,
+      // His name for the place of the food in the sheet, as typed.
+      placeName: '',
+      placeSaved: false,
       // Quick add functionality
       quickAddInput: '',
       showSuggestions: false,
@@ -355,6 +368,13 @@ export default {
       }
     },
     // Creamery rows get the creamery's own photo (one lookup per item).
+    editPlaceKey: {
+      immediate: true,
+      handler (key) {
+        this.placeName = key ? (this.storePlaces[key] || '') : '';
+        this.placeSaved = false;
+      }
+    },
     creameryIdsOnList: {
       immediate: true,
       handler (ids) {
@@ -453,6 +473,24 @@ export default {
       return isCreamery(row) ? row.creameryId || null : null;
     },
 
+    storePlaces () {
+      return this.$store.state.storePlaces || {};
+    },
+    // The place of the food in the sheet that he can name: a numbered case or
+    // a department. Numbered aisles name themselves.
+    editPlaceKey () {
+      const key = placeKey(this.editHt);
+      return key && !key.startsWith('aisle-') ? key : null;
+    },
+    placeStore () {
+      return placeStoreName(this.editPlaceKey);
+    },
+    placeAsk () {
+      return this.storePlaces[this.editPlaceKey] ? `Your name for ${this.placeStore}` : `Where is ${this.placeStore}? Say it your way`;
+    },
+    placeExample () {
+      return this.editPlaceKey?.startsWith('case-') ? 'e.g. freezer doors on the back wall' : 'e.g. on the left as you come in';
+    },
     // The food in the sheet, as the store knows it now.
     editHt () {
       if (!this.editingGrocery) return null;
@@ -867,7 +905,7 @@ export default {
       }
       const ht = this.htOf(item);
       if (!ht || ht.missing) return parts;
-      const spot = spotOf(ht);
+      const spot = spotOf(ht, this.storePlaces);
       if (spot) parts.push({ key: 'spot', text: spot });
       // No prices (Matt, 2026-12-17: "I don't really care about the 'sale'
       // info", then "I'm honestly not sure I care about the prices at all").
@@ -891,8 +929,18 @@ export default {
     sectionLabel (ht) {
       return sectionOf(ht).label;
     },
+    async savePlace () {
+      const key = this.editPlaceKey;
+      if (!key) return;
+      try {
+        await this.$store.dispatch('saveStorePlace', { key, name: this.placeName });
+        this.placeSaved = true;
+      } catch (error) {
+        console.error('Could not save the place name:', error);
+      }
+    },
     spotText (ht) {
-      return spotOf(ht);
+      return spotOf(ht, this.storePlaces);
     },
     outOfStockHt (ht) {
       return outOfStock(ht);
@@ -1142,6 +1190,11 @@ export default {
 .shop-ht__name { font-weight: 700; overflow-wrap: anywhere; }
 .shop-ht__where { color: #4a5560; font-size: 0.88rem; }
 .shop-ht__change { margin-top: 0.3rem; min-height: 40px; }
+.shop-place { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.5rem 0 0.2rem; font-size: 0.9rem; font-weight: 600; }
+.shop-place__row { display: flex; gap: 0.4rem; }
+.shop-place__row input { flex: 1; min-width: 0; font-size: 16px; }
+.shop-place__row .rv-pill { flex: 0 0 auto; min-height: 44px; }
+.shop-place__note { font-weight: 400; }
 .shop-ht__search { display: flex; gap: 0.4rem; margin: 0.5rem 0; }
 .shop-ht__search input { flex: 1; min-width: 0; font-size: 16px; }
 .shop-ht__results { list-style: none; margin: 0; padding: 0; max-height: 40dvh; overflow-y: auto; }

@@ -75,6 +75,9 @@ export default createStore({
     // The store as he has arranged it (store/storeMap.js): <hat>/storeMap, or
     // null while it is still the first guess.
     storeMap: null,
+    // His own names for the store's places (<hat>/storePlaces): 'case-51' ->
+    // "Freezer doors on the back wall".
+    storePlaces: {},
     // What he has taught the list in conversation (store/listTalk.js):
     // <hat>/list-lessons, id -> { id, text, effect, foods, at }.
     listLessons: {},
@@ -194,6 +197,9 @@ export default createStore({
     setStoreMap (state, map) {
       state.storeMap = map || null;
     },
+    setStorePlaces (state, places) {
+      state.storePlaces = places || {};
+    },
     setShoppingList (state, shoppingList) {
       state.shoppingList = shoppingList || {};
     },
@@ -304,6 +310,23 @@ export default createStore({
       await set(ref(db, `${hat}/storeMap`), removeNaNAndUndefined(map));
       context.commit('setStoreMap', map);
     },
+    async loadStorePlaces (context) {
+      const hat = context.state.databaseTopKey;
+      if (!hat) return {};
+      const places = (await get(ref(db, `${hat}/storePlaces`))).val() || {};
+      if (context.state.databaseTopKey === hat) context.commit('setStorePlaces', places);
+      return places;
+    },
+    /** His name for a place in the store ('case-51'); empty forgets it. */
+    async saveStorePlace (context, { key, name }) {
+      const hat = context.state.databaseTopKey;
+      if (!hat || !/^[a-z]+(-\d+)?$/.test(String(key || ''))) return;
+      const text = String(name || '').trim().slice(0, 60);
+      await set(ref(db, `${hat}/storePlaces/${key}`), text || null);
+      const places = { ...context.state.storePlaces };
+      if (text) places[key] = text; else delete places[key];
+      context.commit('setStorePlaces', places);
+    },
     /** Where he found a food, tapped on the map; null forgets it. */
     async saveFoodSpot (context, { groceryId, spot }) {
       const hat = context.state.databaseTopKey;
@@ -328,6 +351,7 @@ export default createStore({
       context.commit('setGroceryCatalog', catalog.val() || {});
       context.commit('setShoppingList', list.val() || {});
       context.dispatch('loadStoreMap').catch(() => {});
+      context.dispatch('loadStorePlaces').catch(() => {});
       const today = toISODate(new Date());
       const updates = {};
       for (const [id, row] of Object.entries(context.state.shoppingList || {})) {

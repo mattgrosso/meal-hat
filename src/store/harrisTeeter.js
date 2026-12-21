@@ -107,13 +107,44 @@ export function walkOrder (ht) {
   return (Number(a.number) || 0) * 10000 + (walkedDown(ht) ? 5000 - bay : bay)
 }
 
-/** "Left side, bay 12" / "Case 63, bay 1": the finer place, after the section. */
-export function spotOf (ht) {
+/**
+ * The place a product is in, as one key: 'aisle-3', 'case-51', or a
+ * department ('produce'). Null when the store can't say.
+ */
+export function placeKey (ht) {
+  if (!ht || ht.missing) return null
+  const section = sectionOf(ht)
+  if (section.key.startsWith('aisle-')) return section.key
+  const number = Number(ht.aisle?.number) || 0
+  if (number >= 50) return `case-${number}`
+  return section.key === 'ask' || section.key === 'none' ? null : section.key
+}
+
+/** What the store calls a place that isn't a numbered aisle: "Case 51", "Produce". */
+export function placeStoreName (key) {
+  if (!key || key.startsWith('aisle-')) return ''
+  if (key.startsWith('case-')) return `Case ${key.slice(5)}`
+  return byKey[key]?.label || ''
+}
+
+/**
+ * "Left side, bay 12" / "Case 63, bay 1": the finer place, after the section.
+ *
+ * `places` are his own names for the store's places (<hat>/storePlaces; Matt,
+ * 2026-12-20: "you gave me locations for some items, but then I didn't know
+ * what that location meant, because like I don't know what case number 51
+ * is"). A case he has named reads "Freezer doors on the back wall, bay 9"
+ * instead of "Case 51, bay 9"; a department he has named gets its name too.
+ */
+export function spotOf (ht, places = {}) {
   const a = ht?.aisle
-  if (!a) return ''
+  const key = placeKey(ht)
+  const named = key && !key.startsWith('aisle-') ? String(places?.[key] || '').trim() : ''
+  if (!a) return named
   const section = sectionOf(ht)
   const parts = []
-  if (!section.key.startsWith('aisle-') && a.number) parts.push(`case ${a.number}`)
+  if (named) parts.push(named)
+  else if (!section.key.startsWith('aisle-') && a.number) parts.push(`case ${a.number}`)
   const side = walkSide(ht)
   if (side) parts.push(`${SIDES[side]} side`)
   if (a.bay) parts.push(`bay ${a.bay}`)

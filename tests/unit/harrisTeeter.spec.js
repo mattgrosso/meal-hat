@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sectionOf, spotOf, walkOrder, walkSide, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS, photoOf } from '@/store/harrisTeeter.js';
+import { sectionOf, spotOf, placeKey, placeStoreName, walkOrder, walkSide, priceOf, estimate, storeRequest, storeWrites, chosenProduct, outOfStock, STALE_MS, photoOf } from '@/store/harrisTeeter.js';
 import kroger from '../../aws-lambda/kroger.js';
 
 const { pickProduct, shapeProduct, searchTerm } = kroger;
@@ -55,6 +55,22 @@ describe('the list knows Harris Teeter', () => {
     expect(spotOf(bananas)).toBe('');
     expect(priceOf(coconut)).toEqual({ now: '$2.00', was: '$2.19', sale: true });
     expect(priceOf(eggs)).toEqual({ now: '$2.69', was: '', sale: false });
+  });
+
+  it('a place he has named says his words, not the store\'s case number', () => {
+    const peas = { id: '9', name: 'Peas', aisle: { number: 51, side: 'R', bay: 9 }, categories: ['Frozen'] };
+    expect(placeKey(peas)).toBe('case-51');
+    expect(placeKey(coconut)).toBe('aisle-1');
+    expect(placeKey(bananas)).toBe('produce');
+    expect(placeKey({ missing: true })).toBeNull();
+    expect(placeStoreName('case-51')).toBe('Case 51');
+    expect(placeStoreName('produce')).toBe('Produce');
+    expect(spotOf(peas)).toBe('Case 51, right side, bay 9');
+    expect(spotOf(peas, { 'case-51': 'freezer doors on the back wall' })).toBe('Freezer doors on the back wall, right side, bay 9');
+    // A department with no bays says nothing until he names it.
+    expect(spotOf(bananas, { produce: 'On the left as you come in' })).toBe('On the left as you come in');
+    // A numbered aisle names itself.
+    expect(spotOf(coconut, { 'aisle-1': 'ignored' })).toBe('Right side, bay 12');
   });
 
   it('adds up the trip at sale prices, and counts what it could not price', () => {

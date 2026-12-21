@@ -251,8 +251,22 @@ test('the map shows the list in the store, takes a tapped spot, and then orders 
   await put(request, `${HAT}/fridgeKey`, JSON.stringify(FRIDGE));
   await page.route('**/scan**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ store: 'Harris Teeter', at: Date.now() }) }));
 
+  await put(request, `${HAT}/storePlaces`, null);
   await navigateDirectly(page, '/shopping-list');
   await expect(page.locator('.shop-item__name', { hasText: 'Eggs' })).toBeVisible({ timeout: 20000 });
+
+  // "I don't know what case number 51 is": he names the place once, in his
+  // own words, and every food there says that.
+  const peasRow = page.locator('.shop-item', { hasText: 'Frozen peas' });
+  await expect(peasRow.locator('.shop-meta')).toContainText('Case 51, right side, bay 9');
+  await peasRow.locator('.shop-item__main').click();
+  await page.getByLabel('Where is Case 51? Say it your way').fill('freezer doors on the back wall');
+  await page.locator('.shop-place').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => read(request, `${HAT}/storePlaces/case-51`), { timeout: 8000 }).toBe('freezer doors on the back wall');
+  await expect(page.locator('.shop-place')).toContainText('Everything in Case 51 says this now.');
+  await page.screenshot({ path: 'test-results/place-name-sheet.png' });
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(peasRow.locator('.shop-meta')).toContainText('Freezer doors on the back wall, right side, bay 9');
   await page.getByRole('button', { name: 'Map of the store' }).click();
   const map = page.locator('.smap');
   // Five of the six are placed by the store's own data; pea shoots are not.
@@ -293,9 +307,11 @@ test('the map shows the list in the store, takes a tapped spot, and then orders 
   // The list now follows the map: blocks by name, aisle 1 before aisle 2.
   const labels = await page.locator('.shop-group__label').allTextContents();
   expect(labels).toContain('Frozen 51');
+  await expect(page.locator('.smap [data-block="case-51"] text')).toContainText('freezer doors on the');
   expect(labels).toContain('Dairy 63');
   expect(labels.indexOf('Aisle 1')).toBeLessThan(labels.indexOf('Aisle 2'));
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), 'the page must not scroll sideways').toBe(false);
   await page.screenshot({ path: 'test-results/map-3-arranged.png', fullPage: true });
   await put(request, `${HAT}/storeMap`, null);
+  await put(request, `${HAT}/storePlaces`, null);
 });
