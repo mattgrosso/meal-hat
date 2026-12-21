@@ -153,7 +153,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { createTimer, extend, formatSeconds, primeAudio, remaining } from './timers.js';
 import { MODE_LABEL, nextSoundMode, ring, say, soundMode } from './sound.js';
-import { askContext, askDinner, stepAloud, voiceOrder } from './ask.js';
+import { askContext, askDinner, passOnAppRequest, stepAloud, voiceOrder } from './ask.js';
 import { speakable } from './voice.js';
 import { clearBusy, markBusy } from '@/utils/appUpdate.js';
 import { logCooked } from './data.js';
@@ -325,7 +325,9 @@ async function question (text, { spoken = false } = {}) {
   ask.error = '';
   try {
     const history = ask.turns.slice(-3).flatMap((turn) => [{ role: 'you', text: turn.q }, { role: 'claude', text: turn.a }]);
-    const { answer } = await askDinner({ context: askContext(props.dinner, phase.value, step.value), question: text, history, voice: spoken });
+    const { answer, forTheApp } = await askDinner({ context: askContext(props.dinner, phase.value, step.value), question: text, history, voice: spoken });
+    // A request to change the app goes where the bug button's reports go.
+    if (forTheApp) passOnAppRequest({ request: forTheApp, said: text, dinner: props.dinner?.name }).catch((error) => console.error('Could not pass the request on:', error));
     ask.turns.push({ q: text, a: answer });
     if (spoken && ask.talking) speakThenListen(answer);
     else ask.state = 'idle';

@@ -6,7 +6,7 @@
 // A few things said out loud are orders, not questions, and are obeyed on
 // the spot with no round trip: next, back, repeat, start the timer, stop.
 import { isStopPhrase } from './voice.js';
-import { authToken } from './db.js';
+import { authToken, dbPost } from './db.js';
 
 const tidy = (text) => String(text || '').toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim()
   .replace(/^(ok|okay|alright|hey|and|so|um|uh) /, '').replace(/ (please|now|thanks|thank you)$/, '');
@@ -52,10 +52,28 @@ export const stepAloud = (dinner, index) => {
 // takes a Meal Hat sign-in and answers a question about the dinner on screen.
 const ASK_URL = 'https://hkhr8jjmwl.execute-api.us-east-1.amazonaws.com/ask';
 
+/**
+ * A request to change the app, said to the cook screen's helper (it hands it
+ * back as `forTheApp`): filed where the app's bug reports go, so it reaches
+ * Workbench like one typed into the bug button. The wall's own account may
+ * write a report; nobody but the worker can read them.
+ */
+export async function passOnAppRequest ({ request, said, dinner }) {
+  const text = `From the kitchen's "Ask": ${String(request).slice(0, 800)}\n\nWhat was said: "${String(said).slice(0, 1500)}"`;
+  await dbPost('bugReports', {
+    createdAt: { '.sv': 'timestamp' },
+    transcript: text.slice(0, 4900),
+    reporterEmail: null,
+    url: typeof window !== 'undefined' ? window.location.href : '',
+    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    appState: JSON.stringify({ route: '/kitchen', version: process.env.VUE_APP_VERSION || null, from: 'kitchen-ask', dinner: dinner || null })
+  });
+}
+
 export async function askDinner ({ context, question, history = [], voice = false }) {
   const token = await authToken();
   if (!token) throw new Error('Sign in first.');
-  const response = await fetch(ASK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...context, question, history, voice }) });
+  const response = await fetch(ASK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...context, question, history, voice, app: 'suppergood' }) });
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(data?.error || `The helper answered ${response.status}`);
   return data;
