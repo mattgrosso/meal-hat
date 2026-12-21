@@ -33,4 +33,29 @@ export function creameryItem (id, fetchImpl = fetch) {
   return found.get(key);
 }
 
+const byName = new Map();
+/**
+ * The creamery's id for a food that is named exactly as the creamery names it
+ * (the menu does that; a row can still arrive with no id). Null when nothing
+ * there has that name. One lookup per name per page load.
+ */
+export function creameryIdForName (name, fetchImpl = fetch) {
+  const key = String(name || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (key.length < 3) return Promise.resolve(null);
+  if (!byName.has(key)) {
+    byName.set(key, fetchImpl(`https://${APP_ID}-dsn.algolia.net/1/indexes/${INDEX}/query`, {
+      method: 'POST',
+      headers: { 'X-Algolia-Application-Id': APP_ID, 'X-Algolia-API-Key': SEARCH_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: key, hitsPerPage: 8, attributesToRetrieve: ['ID', 'Name'] })
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        const hit = (data?.hits || []).find((h) => String(h.Name || '').replace(/\s+/g, ' ').trim().toLowerCase() === key);
+        return hit?.ID ? String(hit.ID) : null;
+      })
+      .catch(() => null));
+  }
+  return byName.get(key);
+}
+
 export const creameryPhoto = (id, fetchImpl = fetch) => creameryItem(id, fetchImpl).then((item) => item?.photo || null);

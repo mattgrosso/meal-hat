@@ -339,7 +339,7 @@ import { inNewBox, jobIsLive } from '@/store/menu';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
 import { get, onValue, ref, update } from 'firebase/database';
 import { auth, db } from '@/firebase';
-import { creameryPhoto, creameryItem } from '@/utils/creameryPhoto';
+import { creameryPhoto, creameryItem, creameryIdForName } from '@/utils/creameryPhoto';
 import { tickWrites, untickWrites, tripOpen, tripWaiting, tripFoods, tripCountText } from '@/store/shopTrip';
 import { handAddPlan, handAddTimer } from '@/store/fridge/handAdd';
 import { isCreamery, openOrder, nextOpenDelivery, orderPlan, changeSummary, readAgo, deliveriesToTakeIn, takeInLines, dayLabel, boughtAt, movePatch, creameryWeek, creameryItemUrl, orderMessage, smsLink, CREAMERY_STORE } from '@/store/creamery';
@@ -370,6 +370,8 @@ export default {
       // Adding to or taking out of the real order is under way; what came of it.
       creameryBusy: false,
       creameryNote: '',
+      // Creamery rows already looked up by name, so each is tried once.
+      creameryTried: {},
       // Ticks over so "read 20 minutes ago" keeps up.
       creameryClock: Date.now(),
       // A delivery being put in the house: the names as edited, lines left
@@ -479,6 +481,20 @@ export default {
         this.creameryPhotoSrc = null;
         if (!id) return;
         creameryPhoto(id).then((url) => { if (this.editCreameryId === id) this.creameryPhotoSrc = url; });
+      }
+    },
+    // A creamery row with no creamery item behind it, named exactly as the
+    // creamery names something: it is given that item, so it can be ordered.
+    creameryUnmatched: {
+      immediate: true,
+      handler (rows) {
+        for (const row of rows) {
+          if (this.creameryTried[row.id]) continue;
+          this.creameryTried[row.id] = true;
+          creameryIdForName(this.nameOf(row)).then((id) => {
+            if (id) this.$store.dispatch('mergeDBValue', { path: `shopping-list/${row.id}`, value: { creameryId: id }, why: 'named exactly as a creamery item; matched to it' }).catch(() => {});
+          });
+        }
       }
     },
     // A delivery to take in: each line starts with its name, and an edit is kept.
@@ -650,6 +666,9 @@ export default {
     },
     creameryReadError () {
       return this.$store.state.fridge?.creameryOrder?.error?.message || '';
+    },
+    creameryUnmatched () {
+      return this.creameryNext ? this.creameryRows.filter((row) => !row.creameryId) : [];
     },
     creameryIdsOnList () {
       return [...new Set(this.sortedShoppingList.filter((row) => isCreamery(row) && row.creameryId).map((row) => String(row.creameryId)))];
