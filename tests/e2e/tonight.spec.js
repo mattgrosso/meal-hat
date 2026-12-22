@@ -212,6 +212,8 @@ test('cooking a dinner from Tonight uses its food up and logs it', async ({ page
   await expect(page.locator('.tabbar')).toBeHidden();
   await page.getByRole('button', { name: /Got it all/ }).click();
   await expect(page.locator('.cook__step-title')).toHaveText('Boil the water');
+  // Where the cook has got to is kept for the household (store/cookingNow.js).
+  await expect.poll(async () => (await read(`${HAT}/cooking/kitchen/now`)) || {}, { timeout: 8000 }).toMatchObject({ name: 'CK Pesto Pasta', phase: 'steps', step: 0, steps: 3 });
   await page.getByRole('button', { name: /^Done\. Next/ }).click();
   await page.getByRole('button', { name: /Start 9 min timer/ }).click();
   await expect(page.locator('.ktimer__label')).toHaveText('Pasta');
@@ -222,7 +224,59 @@ test('cooking a dinner from Tonight uses its food up and logs it', async ({ page
   await expect.poll(async () => (await read(`fridge/${key}/timers`)) || {}, { timeout: 8000 }).toEqual({ pesto: { title: 'CK Pesto', expiryDate: expect.any(String), quantity: 1 } });
   const log = Object.values(await read(`${HAT}/cooking/kitchen/log`) || {});
   expect(log.find((entry) => entry.name === 'CK Pesto Pasta')).toMatchObject({ menu: true, saidMinutes: 20 });
+  expect(await read(`${HAT}/cooking/kitchen/now`)).toBeNull();
 
+  await put(`${HAT}/fridgeKey`, 'null');
+  await put(`fridge/${key}`, 'null');
+});
+
+// Matt, 2026-12-22: his daughter cooked grilled cheese and soup and nobody
+// tapped Finished. Tonight (opened from the "How was ...?" notice) offers
+// "We ate it", which does what Finished does.
+test('a dinner left without Finished can be said eaten from Tonight', async ({ page, request }) => {
+  await page.setViewportSize({ width: 402, height: 850 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+
+  const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+  const read = async (path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
+  const at = Date.now();
+  const key = 'ateateateateateateateateateateat';
+  await put(`fridge/${key}`, {
+    timers: { bread: { title: 'AT Bread', expiryDate: inDays(9) }, soup: { title: 'AT Soup', expiryDate: inDays(300), quantity: 3 } },
+    menuWanted: at,
+    menu: { madeAt: at, madeFor: at, note: '', buy: [], dinners: [] }
+  });
+  await put(`${HAT}/fridgeKey`, JSON.stringify(key));
+  await put(`${HAT}/cooking/kitchen/log`, 'null');
+  await put(`${HAT}/cooking/kitchen/now`, {
+    mealId: 'menu-1-d7', name: 'AT Grilled Cheese and Soup', minutes: 20, kind: 'new', basedOn: null,
+    uses: [{ cardId: 'bread', amount: '4 slices', packages: 1 }, { cardId: 'soup', amount: '1 can', packages: 1 }],
+    steps: 4, step: 3, phase: 'steps', startedAt: at - 2 * 3600000, at: at - 90 * 60000, timeChoice: null
+  });
+  await navigateDirectly(page, '/?ate=1');
+
+  const box = page.getByTestId('ate-waiting');
+  await expect(box).toContainText('Cooked earlier', { timeout: 15000 });
+  await expect(box).toContainText('AT Grilled Cheese and Soup');
+  await expect(box).toContainText('went through every step');
+  await page.screenshot({ path: 'test-results/ate-1-box.png' });
+  const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.getBoundingClientRect().width]);
+  expect(width[0]).toBeLessThanOrEqual(Math.ceil(width[1]));
+  await box.getByRole('button', { name: 'Yes, again' }).click();
+  await box.getByRole('button', { name: 'About right' }).click();
+  await expect(page.getByTestId('ate-yes')).toBeEnabled({ timeout: 15000 });
+  await page.getByTestId('ate-yes').click();
+
+  await expect(box).toBeHidden({ timeout: 8000 });
+  await expect.poll(async () => (await read(`fridge/${key}/timers`)) || {}, { timeout: 8000 }).toEqual({ soup: { title: 'AT Soup', expiryDate: expect.any(String), quantity: 2 } });
+  const log = Object.values(await read(`${HAT}/cooking/kitchen/log`) || {});
+  expect(log.find((entry) => entry.name === 'AT Grilled Cheese and Soup')).toMatchObject({ menu: true, verdict: 'again', amount: 'right', saidLater: expect.any(Number) });
+  expect(await read(`${HAT}/cooking/kitchen/now`)).toBeNull();
+  await expect(page.getByTestId('ate-else-open')).toBeVisible();
+
+  await put(`${HAT}/cooking/kitchen/log`, 'null');
   await put(`${HAT}/fridgeKey`, 'null');
   await put(`fridge/${key}`, 'null');
 });

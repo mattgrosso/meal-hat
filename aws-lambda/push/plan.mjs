@@ -25,14 +25,24 @@
 //          receipt has been read since the first one, "Did you get a
 //          receipt?" once per shop (store/shopTrip.js). Tapping it opens
 //          Shopping on "Add them to the house" / "No, I'll scan it".
+//   ate    rides on "cook" (2026-12-22, Matt: "a notification after a certain
+//          amount of time has passed after someone stepped through most/all
+//          of the steps of a recipe. Infer when we ate something and ask us
+//          how it was"): an hour after the last step of a dinner nobody
+//          tapped Finished on, "How was the grilled cheese?", once per cook,
+//          9 am to 10 pm. Tapping it opens Tonight on "We ate it" /
+//          "We didn't make it" (store/cookingNow.js). Nothing leaves the
+//          house until someone taps.
 import { menuNow } from '../../src/store/menu.js';
 import { tripWaiting, tripCountText } from '../../src/store/shopTrip.js';
+import { askDue } from '../../src/store/cookingNow.js';
 
 export const ZONE = 'America/New_York';
 export const COOK_AT = 16 * 60 + 30; // 4:30 pm
 export const COOK_UNTIL = 19 * 60 + 30; // not after 7:30: dinner is decided by then
 export const DAY_FROM = 9 * 60; // the other two keep to daytime
 export const DAY_UNTIL = 20 * 60;
+export const ATE_UNTIL = 22 * 60; // "how was dinner?" may come later than the rest
 export const SHOP_AT = 2; // dinners left that mean "shop soon"
 export const SHOP_REARM = 4; // restocked past this, it may be said again
 export const CHECK_AFTER_DAYS = 7;
@@ -86,14 +96,18 @@ const clip = (text, max) => (String(text).length <= max ? String(text) : `${Stri
  * ({ cookDay, shopTold, checkToldFor }); `lastCheckAt` is when the kitchen
  * was last read out (ms), `listCount` how many rows wait on the shopping list.
  */
-export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, creameryCloses = null, creameryArrived = null, shopPlan = null, trip = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
+export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, listCount = 0, creameryCount = 0, creameryCloses = null, creameryArrived = null, shopPlan = null, trip = null, cookingNow = null, state = {}, prepTimes = {}, now = new Date() } = {}) {
   const { day, minute } = localTime(now);
   const next = { ...state };
   const out = [];
   const view = menu ? menuNow(menu, timers, now) : null;
   const makeable = view ? view.dinners.filter((dinner) => dinner.canMake) : [];
 
-  const cookedToday = list(log).some((entry) => entry.date === day);
+  // A dinner started today on the kitchen screens counts as tonight's dinner decided.
+  // (Not a lunch: from 3 pm.)
+  const started = cookingNow?.startedAt ? localTime(new Date(Number(cookingNow.startedAt))) : null;
+  const cookingToday = Boolean(started) && started.day === day && started.minute >= 15 * 60;
+  const cookedToday = list(log).some((entry) => entry.date === day) || cookingToday;
 
   // prep: a few minutes of early work for a longer dinner tonight, now and
   // then. The household's dinner for the day is chosen at the earliest time
@@ -172,6 +186,12 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
   }
 
   const daytime = minute >= DAY_FROM && minute < DAY_UNTIL;
+
+  // ate: a dinner was cooked most of the way and nobody tapped Finished.
+  if (minute >= DAY_FROM && minute < ATE_UNTIL && askDue(cookingNow, log, now.getTime()) && state.ateAskedFor !== cookingNow.startedAt) {
+    next.ateAskedFor = cookingNow.startedAt;
+    out.push({ kind: 'cook', tag: 'ate', title: clip(`How was ${String(cookingNow.name || 'dinner')}?`, 60), body: 'Nobody tapped Finished. Tap to say you ate it, and what it used comes out of the house.', path: '/?ate=1', badge: 1 });
+  }
 
   // shop: said when the house runs down, once, until it has been restocked.
   if (view) {

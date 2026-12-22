@@ -1682,3 +1682,32 @@ and it goes to the phone's share sheet; with no share sheet a phone opens a
 new text (`smsLink`), a computer copies it. No number is stored (he picks
 Carrie in the sheet) and sending ticks nothing: a tick still means it is in
 the order. Checked in `tests/e2e/harris-teeter.spec.js`.
+
+### "We ate it" without "Finished" (2026-12-22)
+
+Matt: his daughter cooked grilled cheese and soup from the kitchen screens
+and nobody tapped Finished, "and I don't see an easy way to do it"; and "a
+notification after ... someone stepped through most/all of the steps ...
+Infer when we ate something and ask us how it was."
+
+- The cook screen keeps `<hat>/cooking/kitchen/now` (`store/cookingNow.js`,
+  pure, the push Lambda bundles it): the dinner with its `uses`, the step,
+  `startedAt`, `at` (last step). Written on open and every step; cleared by
+  Finished, stopping, "not there", "We ate it" and "We didn't make it". The
+  device's own localStorage resume (forgotten at midnight) is unchanged.
+- `unfinished`: still waiting unless something was logged after it started,
+  and for three days at most. Tonight on the phone (`components/AteBox.vue`)
+  shows it as "Cooked earlier" (or "Cooking now" within 20 minutes of a step)
+  with "We ate it" (`kitchen/data.js logAteLater`: exactly logCooked, dated at
+  the last step, `saidLater` on the log entry; asks enough? and, for a new
+  dinner, again?) and "We didn't make it". The wall's first screen shows the
+  same when it is not resuming a cook of its own.
+- "We ate something else" on Tonight: the wall's reader (`askCooked`,
+  `logMadeElse`) with Tonight / Last night (`date`).
+- Notice (`plan.mjs`, rides on "cook", tag `ate`): "How was <dinner>?" an
+  hour after the last step of a cook at least 60% through, under 20 hours
+  old, 9 am to 10 pm, once per cook (`state.ateAskedFor`), to `/?ate=1`. A
+  dinner started on the kitchen screens after 3 pm also stops that day's
+  dinner suggestion.
+- Tests: `tests/unit/cookingNow.spec.js`, `pushPlan.spec.js` ("how was
+  dinner?"), the second cook test in `tests/e2e/tonight.spec.js`.

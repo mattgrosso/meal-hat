@@ -32,6 +32,9 @@
         </section>
         <p v-if="problem" class="rv-problem" role="alert">{{ problem }}</p>
 
+        <!-- A dinner cooked without "Finished", and "We ate something else". -->
+        <AteBox :hat="hat" :fridge-key="fridgeKey" :timers="timers" :catalog="$store.state.groceryCatalog || {}" :asked="$route.query.ate === '1'" @changed="look" />
+
         <template v-if="menu">
           <div class="rv-chips" role="group" aria-label="How long do you have?">
             <button v-for="choice in TIMES" :key="choice.label" type="button" class="rv-chip" :class="{ 'is-on': minutes === choice.minutes }" :aria-pressed="minutes === choice.minutes ? 'true' : 'false'" @click="minutes = choice.minutes">{{ choice.label }}</button>
@@ -88,6 +91,7 @@
 import { ref, set } from 'firebase/database';
 import { auth, db } from '@/firebase';
 import Header from '@/components/Header.vue';
+import AteBox from '@/components/AteBox.vue';
 import { hasSettled, jobIsLive, menuIsStale, menuNow } from '@/store/menu.js';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
@@ -99,7 +103,7 @@ export const TIMES = [{ label: 'Any time', minutes: 0 }, { label: '15 min', minu
 
 export default {
   name: 'Tonight',
-  components: { Header },
+  components: { Header, AteBox },
   data () {
     return { TIMES, menu: null, timers: {}, loaded: false, writing: false, elsewhere: 0, problem: '', minutes: 0, poll: null, syncedFor: 0 };
   },

@@ -156,7 +156,7 @@ import { MODE_LABEL, nextSoundMode, ring, say, soundMode } from './sound.js';
 import { askContext, askDinner, passOnAppRequest, stepAloud, voiceOrder } from './ask.js';
 import { speakable } from './voice.js';
 import { clearBusy, markBusy } from '@/utils/appUpdate.js';
-import { logCooked } from './data.js';
+import { clearCookingNow, logCooked, saveCookingNow } from './data.js';
 
 const props = defineProps({
   hat: { type: String, required: true },
@@ -187,6 +187,7 @@ const notHere = ref([]); // cards she says are not actually in the house
 const toggleNotHere = (cardId) => { notHere.value = notHere.value.includes(cardId) ? notHere.value.filter((id) => id !== cardId) : [...notHere.value, cardId]; };
 function reportNotHere () {
   forget();
+  clearCookingNow(props.hat);
   emit('missing', { dinner: props.dinner, cardIds: notHere.value });
 }
 const sound = ref(soundMode());
@@ -235,6 +236,11 @@ function restore () {
 }
 const forget = () => { try { window.localStorage.removeItem(STORE); } catch { /* fine */ } };
 watch([phase, step, timers, startedSteps, finishedAt], save, { deep: true });
+// ...and, for the household, which dinner and how far (store/cookingNow.js):
+// so a dinner nobody tapped Finished on can still be said eaten from any
+// phone, and the notifications can ask how it was.
+const shareProgress = () => saveCookingNow(props.hat, { dinner: props.dinner, startedAt: props.startedAt, phase: phase.value, step: step.value, timeChoice: props.timeChoice });
+watch([phase, step], shareProgress);
 
 // --- moving through it ---------------------------------------------------------
 function forward () {
@@ -274,6 +280,7 @@ async function finish () {
 }
 function quit () {
   forget();
+  clearCookingNow(props.hat);
   emit('quit');
 }
 
@@ -394,6 +401,7 @@ onMounted(() => {
   // Someone is cooking: the app's updater must not reload under her.
   markBusy('cooking');
   restore();
+  shareProgress();
   // The wall's own app keeps this screen in front while dinner is being made.
   try { window.KitchenShell?.cooking?.(true); } catch { /* not on the wall */ }
   try { canListen.value = Boolean(shell()?.canListen?.()); } catch { canListen.value = false; }

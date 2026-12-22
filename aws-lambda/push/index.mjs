@@ -47,7 +47,7 @@ async function db (path, { method = 'GET', body, query = '' } = {}) {
 }
 
 let vapid = false;
-const payloadFor = (notice) => JSON.stringify({ web_push: 8030, notification: { title: notice.title, body: notice.body, navigate: `${APP_URL}/#${notice.path}`, tag: `meal-hat-${notice.kind}`, app_badge: notice.badge, ...(notice.data ? { data: notice.data } : {}) } });
+const payloadFor = (notice) => JSON.stringify({ web_push: 8030, notification: { title: notice.title, body: notice.body, navigate: `${APP_URL}/#${notice.path}`, tag: `meal-hat-${notice.tag || notice.kind}`, app_badge: notice.badge, ...(notice.data ? { data: notice.data } : {}) } });
 
 async function send (hat, uid, subscriptions, payload) {
   if (!vapid) { webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:mattgrosso@gmail.com', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); vapid = true; }
@@ -148,12 +148,13 @@ async function sweepHat (hat, now) {
   }
   // The days the open orders close, once the real order has been read.
   const creameryCloses = creamery?.deliveries?.length ? creamery.deliveries.map((d) => d.closes).filter(Boolean) : null;
-  const [menu, timers, log, lastRun, list, trip] = await Promise.all([
+  const [menu, timers, log, lastRun, list, trip, cookingNow] = await Promise.all([
     db(`fridge/${fridgeKey}/menu`), db(`fridge/${fridgeKey}/timers`),
     db(`${hat}/cooking/kitchen/log`, { query: 'orderBy="$key"&limitToLast=10' }),
     db(`${hat}/talk-runs`, { query: 'orderBy="$key"&limitToLast=1' }),
     db(`${hat}/shopping-list`),
-    db(`${hat}/shopTrip`)
+    db(`${hat}/shopTrip`),
+    db(`${hat}/cooking/kitchen/now`)
   ]);
   const lastCheckAt = Date.parse(Object.values(lastRun || {})[0]?.at || '') || 0;
   const listCount = Object.values(list || {}).filter((row) => row && !row.purchased).length;
@@ -162,7 +163,7 @@ async function sweepHat (hat, now) {
   const inOpenOrders = new Set((creamery?.deliveries || []).filter((d) => d.open).flatMap((d) => d.items.map((item) => String(item.id || ''))).filter(Boolean));
   const creameryCount = Object.values(list || {}).filter((row) => row && !row.purchased && row.shop === 'creamery' && !inOpenOrders.has(String(row.creameryId || '-'))).length;
   const prepTimes = Object.fromEntries(recipients(push, 'prep').map(({ uid }) => [uid, prepTimeOf(push[uid])]));
-  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, creameryCloses, creameryArrived, shopPlan, trip, state: push.state || {}, prepTimes, now });
+  const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, creameryCloses, creameryArrived, shopPlan, trip, cookingNow, state: push.state || {}, prepTimes, now });
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
   for (const notice of notices) {

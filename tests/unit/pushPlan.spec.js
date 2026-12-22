@@ -155,3 +155,31 @@ describe('prep ahead', () => {
     expect(recipients({ a: { wants: { prep: true }, subscriptions: { x: {} } }, b: { wants: { cook: true }, subscriptions: { y: {} } } }, 'prep').map((r) => r.uid)).toEqual(['a']);
   });
 });
+
+// Matt, 2026-12-22: "a notification after a certain amount of time has passed
+// after someone stepped through most/all of the steps of a recipe. Infer when
+// we ate something and ask us how it was."
+describe('how was dinner?', () => {
+  const cooked = (over = {}) => ({ mealId: 'menu-1-d9', name: 'Grilled Cheese and Soup', uses: [], steps: 5, step: 4, phase: 'steps', startedAt: at(18, 0).getTime(), at: at(18, 30).getTime(), ...over });
+  const ateOf = (result) => result.notices.filter((n) => n.tag === 'ate');
+  it('asks an hour after the last step, once, to everyone with cook notices', () => {
+    expect(ateOf(dueNotices({ cookingNow: cooked(), now: at(19, 15) }))).toEqual([]);
+    const first = dueNotices({ cookingNow: cooked(), now: at(19, 31) });
+    expect(ateOf(first)).toEqual([{ kind: 'cook', tag: 'ate', title: 'How was Grilled Cheese and Soup?', body: expect.stringContaining('Finished'), path: '/?ate=1', badge: 1 }]);
+    expect(ateOf(dueNotices({ cookingNow: cooked(), state: first.state, now: at(19, 46) }))).toEqual([]);
+  });
+  it('says nothing once it was logged, or when only a step or two was done', () => {
+    expect(ateOf(dueNotices({ cookingNow: cooked(), log: { a: { name: 'Grilled Cheese and Soup', finishedAt: at(18, 40).getTime(), date: '2026-12-16' } }, now: at(19, 31) }))).toEqual([]);
+    expect(ateOf(dueNotices({ cookingNow: cooked({ step: 1 }), now: at(19, 31) }))).toEqual([]);
+  });
+  it('waits for the morning after 10 pm', () => {
+    const late = cooked({ startedAt: at(21, 0).getTime(), at: at(21, 30).getTime() });
+    expect(ateOf(dueNotices({ cookingNow: late, now: at(22, 45) }))).toEqual([]);
+    expect(ateOf(dueNotices({ cookingNow: late, now: at(9, 0, 17) }))).toHaveLength(1);
+  });
+  it('a dinner already under way means no dinner suggestion', () => {
+    const now = at(16, 45);
+    const started = cooked({ startedAt: at(16, 30).getTime(), at: at(16, 40).getTime() });
+    expect(dueNotices({ menu, timers: full, cookingNow: started, now }).notices.filter((n) => n.kind === 'cook')).toEqual([]);
+  });
+});

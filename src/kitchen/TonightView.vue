@@ -58,6 +58,18 @@
       <button type="button" class="kbtn kbtn--primary kbtn--huge" @click="$emit('resume')">Back to cooking</button>
     </section>
 
+    <!-- Cooked earlier (here or on a phone) and nobody tapped Finished
+         (store/cookingNow.js). "We ate it" does what Finished does. -->
+    <section v-else-if="leftOver" class="tonight__block" data-testid="wall-ate">
+      <p class="tonight__eyebrow">Cooked earlier</p>
+      <h1 class="tonight__name">{{ leftOver.name }}</h1>
+      <p class="tonight__why">Nobody tapped Finished. Did you eat it?</p>
+      <div class="tonight__actions">
+        <button type="button" class="kbtn kbtn--primary kbtn--huge" :disabled="ateSaving" @click="ateIt">{{ ateSaving ? 'Saving…' : 'We ate it' }}</button>
+        <button type="button" class="kbtn kbtn--huge" :disabled="ateSaving" @click="notMade">We didn't make it</button>
+      </div>
+    </section>
+
     <!-- Dinner is done for today. -->
     <section v-else-if="cookedToday && !another" class="tonight__block">
       <p class="tonight__eyebrow">Dinner tonight</p>
@@ -133,7 +145,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { TIME_CHOICES, menuOffers, askCooked } from './menu.js';
-import { logPass, logMadeElse, todayString } from './data.js';
+import { clearCookingNow, logAteLater, logPass, logMadeElse, todayString } from './data.js';
+import { cookingRightNow, unfinished } from '../store/cookingNow.js';
 import { buildStamp, forceRefresh } from '@/utils/buildStamp.js';
 import { primeAudio } from './timers.js';
 
@@ -200,9 +213,29 @@ function pass () {
   logPass(props.hat, { mealId: item.mealId, name: item.name, minutes: minutes.value });
 }
 
+// --- a dinner left without "Finished" -------------------------------------------
+const leftOver = computed(() => {
+  const record = unfinished(props.data.cookingNow, props.data.log, now.value.getTime());
+  return record && !cookingRightNow(record, now.value.getTime()) ? record : null;
+});
+const ateSaving = ref(false);
+async function ateIt () {
+  if (ateSaving.value || !leftOver.value) return;
+  ateSaving.value = true;
+  try { await logAteLater(props.hat, leftOver.value, { fridgeKey: props.data.fridgeKey, timers: props.data.timers }); } catch (error) { console.error('Could not save the dinner', error); }
+  ateSaving.value = false;
+  emit('refresh');
+}
+async function notMade () {
+  ateSaving.value = true;
+  await clearCookingNow(props.hat);
+  ateSaving.value = false;
+  emit('refresh');
+}
+
 // --- we made something else ---------------------------------------------------
 const made = reactive({ open: false, state: 'idle', text: '', heard: '', error: '', result: null, saving: false });
-const canSayMade = computed(() => !made.open && !props.loading && !(props.resume && resumeName.value) && !(cookedToday.value && !another.value) && Boolean(props.data.fridgeKey));
+const canSayMade = computed(() => !made.open && !props.loading && !(props.resume && resumeName.value) && !leftOver.value && !(cookedToday.value && !another.value) && Boolean(props.data.fridgeKey));
 const shell = () => (typeof window !== 'undefined' ? window.KitchenShell : null);
 const canListen = ref(false);
 function resetMade () { Object.assign(made, { state: 'idle', text: '', heard: '', error: '', result: null, saving: false }); }

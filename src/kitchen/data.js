@@ -2,8 +2,9 @@
 // Menu only (2026-12-16): the menu Claude writes from the house is the one
 // source of tonight's dinners; the course's fixed recipes, Today's idea and
 // the old picker stayed behind in ~/code/enjoy-cooking.
-import { dbGet, dbPatch, dbPost } from './db.js';
+import { dbGet, dbPatch, dbPost, dbPut } from './db.js';
 import { loadMenu, useUp } from './menu.js';
+import { NOW_PATH, dinnerOf, nowRecord } from '../store/cookingNow.js';
 
 /** Today as this device's calendar day, "2026-12-16". */
 export function todayString (now = new Date()) {
@@ -18,12 +19,13 @@ export function todayString (now = new Date()) {
  */
 export async function loadTonight (hat) {
   const soft = (promise) => promise.catch(() => null);
-  const [meals, recipes, log, catalog, fridgeKey] = await Promise.all([
+  const [meals, recipes, log, catalog, fridgeKey, cookingNow] = await Promise.all([
     dbGet(`${hat}/meals`),
     soft(dbGet(`${hat}/cooking/dinners`)),
     soft(dbGet(`${hat}/cooking/kitchen/log`, 'orderBy="$key"&limitToLast=60')),
     soft(dbGet(`${hat}/grocery-catalog`)),
-    soft(dbGet(`${hat}/fridgeKey`))
+    soft(dbGet(`${hat}/fridgeKey`)),
+    soft(dbGet(`${hat}/${NOW_PATH}`))
   ]);
   const key = typeof fridgeKey === 'string' && fridgeKey.length >= 32 ? fridgeKey : null;
   const timers = key ? await soft(dbGet(`fridge/${key}/timers`)) : null;
@@ -37,7 +39,8 @@ export async function loadTonight (hat) {
     fridgeKey: key,
     menu,
     menuWanted: wanted,
-    menuJob: job
+    menuJob: job,
+    cookingNow: cookingNow || null
   };
 }
 
@@ -46,11 +49,12 @@ export async function loadTonight (hat) {
  * food it used comes out of the house and it goes in the kitchen's log, so
  * tonight shows as cooked and the next menu knows what was eaten.
  */
-export async function logMadeElse (hat, { name, uses, said = '', fridgeKey = null, timers = {} }) {
+export async function logMadeElse (hat, { name, uses, said = '', fridgeKey = null, timers = {}, date = null }) {
   const at = Date.now();
   const dinner = { mealId: `else-${at}`, name: String(name).slice(0, 80), uses };
   const used = await useUp(fridgeKey, dinner, timers).catch(() => []);
-  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, offMenu: true, kind: 'own', name: dinner.name, date: todayString(new Date(at)), finishedAt: at, said: String(said).slice(0, 300), used });
+  // `date` is "last night" from the phone; otherwise today.
+  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, offMenu: true, kind: 'own', name: dinner.name, date: date || todayString(new Date(at)), finishedAt: at, said: String(said).slice(0, 300), used });
   return used;
 }
 
@@ -63,10 +67,25 @@ export const logPass = (hat, { mealId, name, minutes }) =>
  * its food comes out of the fridge, it goes in the kitchen's log (how long it
  * REALLY took), and a new one or a twist she would make again is remembered.
  */
-export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now(), timeChoice = null, verdict = null, amount = null, fridgeKey = null, timers = {} }) {
+export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now(), timeChoice = null, verdict = null, amount = null, fridgeKey = null, timers = {}, later = false }) {
   const today = todayString(new Date(finishedAt));
   const tookMinutes = Math.max(1, Math.round((finishedAt - startedAt) / 60000));
   const used = await useUp(fridgeKey, dinner, timers).catch(() => []);
   if (verdict) await dbPatch(`${hat}/cooking/kitchen/tried/${dinner.mealId}`, { name: dinner.name, minutes: dinner.minutes, verdict, date: today, tookMinutes, kind: dinner.kind, basedOn: dinner.basedOn || null }).catch(() => null);
-  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used, ...(amount ? { amount } : {}) });
+  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used, ...(amount ? { amount } : {}), ...(later ? { saidLater: Date.now() } : {}) });
+  await clearCookingNow(hat);
+}
+
+// --- the dinner in progress, for the household (store/cookingNow.js) ---------
+/** Where the cook screen has got to. Best effort: cooking goes on without it. */
+export const saveCookingNow = (hat, parts) => dbPut(`${hat}/${NOW_PATH}`, nowRecord(parts)).catch(() => null);
+export const clearCookingNow = (hat) => dbPut(`${hat}/${NOW_PATH}`, null).catch(() => null);
+
+/**
+ * "We ate it" for a dinner whose cook never tapped Finished: exactly what
+ * Finished does (food out of the house, the kitchen's log, the verdict),
+ * dated when the last step was taken.
+ */
+export function logAteLater (hat, record, { verdict = null, amount = null, fridgeKey = null, timers = {} } = {}) {
+  return logCooked(hat, { dinner: dinnerOf(record), startedAt: record.startedAt, finishedAt: Math.max(Number(record.at) || 0, Number(record.startedAt) + 60000), timeChoice: record.timeChoice || null, verdict, amount, fridgeKey, timers, later: true });
 }
