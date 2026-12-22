@@ -325,7 +325,7 @@ async function question (text, { spoken = false } = {}) {
   ask.error = '';
   try {
     const history = ask.turns.slice(-3).flatMap((turn) => [{ role: 'you', text: turn.q }, { role: 'claude', text: turn.a }]);
-    const { answer, forTheApp } = await askDinner({ context: askContext(props.dinner, phase.value, step.value), question: text, history, voice: spoken });
+    const { answer, forTheApp } = await askDinner({ context: askContext(props.dinner, phase.value, step.value, timers.value, Date.now()), question: text, history, voice: spoken });
     // A request to change the app goes where the bug button's reports go.
     if (forTheApp) passOnAppRequest({ request: forTheApp, said: text, dinner: props.dinner?.name }).catch((error) => console.error('Could not pass the request on:', error));
     ask.turns.push({ q: text, a: answer });

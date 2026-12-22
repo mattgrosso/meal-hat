@@ -26,8 +26,26 @@ export function voiceOrder (said) {
   return isStopPhrase(said) ? 'stop' : null;
 }
 
+const minutesWord = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'under a minute' : m === 1 ? '1 min' : `${m} min`; };
+
+/**
+ * The timers on the screen, in words, for the helper. Starting a step's timer
+ * moves the screen on, so a timer that has just gone off belongs to the step
+ * before the one showing: without this, "the timer went off, now what?"
+ * reached the helper with no timer in sight (report, 2026-12-21).
+ */
+export function timersForAsk (timers, now = Date.now()) {
+  return (timers || []).filter((timer) => timer && !timer.dismissed).map((timer) => {
+    const forStep = Number.isInteger(timer.stepIndex) ? `, for step ${timer.stepIndex + 1}` : '';
+    const state = now >= timer.endsAt
+      ? `finished ${minutesWord(now - timer.endsAt)} ago and is ringing until dismissed`
+      : `running, ${minutesWord(timer.endsAt - now)} left`;
+    return `${timer.label || 'Timer'}${forStep}: ${state}`;
+  });
+}
+
 /** What the kitchen helper is told about the dinner (the /ask route's lesson shape). */
-export function askContext (dinner, phase, stepIndex) {
+export function askContext (dinner, phase, stepIndex, timers = [], now = Date.now()) {
   const gather = dinner.gather || [];
   return {
     lessonTitle: dinner.name,
@@ -38,7 +56,8 @@ export function askContext (dinner, phase, stepIndex) {
     ingredients: gather.filter((item) => item.from !== 'tools').map((item) => `${item.item}${item.amount ? `, ${item.amount}` : ''}`),
     equipment: gather.filter((item) => item.from === 'tools').map((item) => item.item),
     phase: phase === 'gather' ? 'before' : 'cooking',
-    stepIndex: phase === 'steps' ? stepIndex : 0
+    stepIndex: phase === 'steps' ? stepIndex : 0,
+    timers: timersForAsk(timers, now)
   };
 }
 
