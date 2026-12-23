@@ -1799,5 +1799,7 @@ we'll sort of put it into the system", on the phone and the kitchen tablet.
   `tests/e2e/ask-dinner.spec.js` (the test plays the server's part).
 - First live tries ("chili", 148 cards): a Purdue Extension weeknight chili,
   then America's Test Kitchen's, both on creamery beef so Carrie eats it;
-  seven ingredients matched to cards, six things to buy. Not yet seen: a real
+  seven ingredients matched to cards, six things to buy. The search read 74k
+  and 121k tokens of web pages (five searches), so an ask costs about 60 to
+  90 cents, as much as a menu; `SEARCH_TOOL.max_uses` is the lever. Not yet seen: a real
   ask from a phone or the tablet, and a menu written with one asked for.
