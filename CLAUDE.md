@@ -1711,3 +1711,23 @@ Infer when we ate something and ask us how it was."
   dinner suggestion.
 - Tests: `tests/unit/cookingNow.spec.js`, `pushPlan.spec.js` ("how was
   dinner?"), the second cook test in `tests/e2e/tonight.spec.js`.
+
+### Our dinners and Settings (2026-12-22)
+
+Matt: "What we like is just a list of the meals that we seeded with ... will
+new meals get added to that as we approve them and eat them and like them?"
+and he wasn't sure what Household was for.
+
+- **A new dinner said "Yes, again" becomes one of theirs.** `logCooked`
+  (`kitchen/data.js saveKeeper`) writes `store/keeperMeal.js keeperMeal` to
+  `<hat>/meals/<id>`, the AddMeal shape: the name, the cards it used matched
+  to the catalog by exact name, the menu's steps and finish as `how`, plus
+  `fromMenu` (the menu dinner id) and `addedAt`. A dinner said eaten later
+  has no steps on its record, so they come from the live menu while it
+  still holds that dinner. Not for `standby` (theirs as made) or a name
+  already on the list. `cooking/kitchen/tried` still records the verdict.
+  Nothing to backfill: no dinner had been said "Yes, again" yet.
+- **Renamed:** "What we like" is "Our dinners" (still `/likes`), "Household"
+  is "Settings" (still `/meal-hats`; the header button is a gear). Each
+  place opens with one line saying what it is for (`screen-purpose`).
+  Both briefs (about.js and the kitchen's) say so.

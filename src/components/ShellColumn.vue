@@ -30,7 +30,7 @@ import { PLACES, placeFor } from '@/utils/places.js';
 
 const BANDS = [
   ...PLACES.map((place) => ({ id: place.id, label: place.label, to: place.to })),
-  { id: 'hats', label: 'Household', to: '/meal-hats' }
+  { id: 'hats', label: 'Settings', to: '/meal-hats' }
 ];
 
 export default {

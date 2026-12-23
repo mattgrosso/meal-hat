@@ -142,7 +142,7 @@ test('on the Duo the side column carries the four places and the tab bar goes', 
   await expect(page.getByTestId('tonight-summary').locator('.rv-summary__headline')).toHaveText('2 dinners in the house', { timeout: 15000 });
   await page.locator('.shepherd-cancel-icon').click({ timeout: 2000 }).catch(() => {});
 
-  expect(await page.locator('.shell-band').allTextContents().then((all) => all.map((t) => t.trim()))).toEqual(['Tonight', 'Shopping', 'The house', 'What we like', 'Household', 'Back']);
+  expect(await page.locator('.shell-band').allTextContents().then((all) => all.map((t) => t.trim()))).toEqual(['Tonight', 'Shopping', 'The house', 'Our dinners', 'Settings', 'Back']);
   await expect(page.locator('.shell-band.is-on')).toHaveText('Tonight');
   await expect(page.locator('.tabbar')).toBeHidden();
   // The page keeps clear of the column, and nothing runs under it or off the side.
@@ -154,9 +154,9 @@ test('on the Duo the side column carries the four places and the tab bar goes', 
   expect(fits).toEqual({ clear: true, wide: false });
   await page.screenshot({ path: 'test-results/duo-tonight.png' });
 
-  await page.locator('.shell-band', { hasText: 'What we like' }).click();
+  await page.locator('.shell-band', { hasText: 'Our dinners' }).click();
   await expect(page.locator('.likes-screen')).toBeVisible();
-  await expect(page.locator('.shell-band.is-on')).toHaveText('What we like');
+  await expect(page.locator('.shell-band.is-on')).toHaveText('Our dinners');
 
   await put(`${HAT}/fridgeKey`, 'null');
   await put(`fridge/${key}`, 'null');
@@ -246,14 +246,25 @@ test('a dinner left without Finished can be said eaten from Tonight', async ({ p
   await put(`fridge/${key}`, {
     timers: { bread: { title: 'AT Bread', expiryDate: inDays(9) }, soup: { title: 'AT Soup', expiryDate: inDays(300), quantity: 3 } },
     menuWanted: at,
-    menu: { madeAt: at, madeFor: at, note: '', buy: [], dinners: [] }
+    // The menu it came from (no uses, so Tonight doesn't offer it): where a "Yes, again" finds its steps.
+    menu: { madeAt: at, madeFor: at, note: '', buy: [], dinners: [{ id: 'd7', name: 'AT Grilled Cheese and Soup', kind: 'new', minutes: 20, line: '', forCarrie: '', basics: [], uses: [{ cardId: 'gone', amount: '1', packages: 1 }], steps: [{ title: 'Butter', text: 'Butter the bread.' }, { title: 'Grill', text: 'Grill it golden.' }], finish: 'Dunk it.' }] }
   });
   await put(`${HAT}/fridgeKey`, JSON.stringify(key));
+  await put(`${HAT}/grocery-catalog/at-bread`, { id: 'at-bread', name: 'AT Bread' });
   await put(`${HAT}/cooking/kitchen/log`, 'null');
   await put(`${HAT}/cooking/kitchen/now`, {
-    mealId: 'menu-1-d7', name: 'AT Grilled Cheese and Soup', minutes: 20, kind: 'new', basedOn: null,
+    mealId: `menu-${at}-d7`,
+    name: 'AT Grilled Cheese and Soup',
+    minutes: 20,
+    kind: 'new',
+    basedOn: null,
     uses: [{ cardId: 'bread', amount: '4 slices', packages: 1 }, { cardId: 'soup', amount: '1 can', packages: 1 }],
-    steps: 4, step: 3, phase: 'steps', startedAt: at - 2 * 3600000, at: at - 90 * 60000, timeChoice: null
+    steps: 4,
+    step: 3,
+    phase: 'steps',
+    startedAt: at - 2 * 3600000,
+    at: at - 90 * 60000,
+    timeChoice: null
   });
   await navigateDirectly(page, '/?ate=1');
 
@@ -276,6 +287,16 @@ test('a dinner left without Finished can be said eaten from Tonight', async ({ p
   expect(await read(`${HAT}/cooking/kitchen/now`)).toBeNull();
   await expect(page.getByTestId('ate-else-open')).toBeVisible();
 
+  // "Yes, again" made it one of Our dinners, its steps as how it's made.
+  const meals = Object.entries(await read(`${HAT}/meals`) || {}).filter(([, meal]) => meal.name === 'AT Grilled Cheese and Soup');
+  expect(meals).toHaveLength(1);
+  expect(meals[0][1]).toMatchObject({ how: 'Butter the bread. Grill it golden. Dunk it.', ingredients: [{ groceryItemId: 'at-bread', quantity: 1 }], fromMenu: `menu-${at}-d7` });
+  await page.getByTestId('tab-likes').click();
+  await expect(page.getByTestId('likes-list')).toContainText('AT Grilled Cheese and Soup');
+  await expect(page.getByTestId('likes-list')).toContainText('AT Bread');
+
+  await put(`${HAT}/meals/${meals[0][0]}`, 'null');
+  await put(`${HAT}/grocery-catalog/at-bread`, 'null');
   await put(`${HAT}/cooking/kitchen/log`, 'null');
   await put(`${HAT}/fridgeKey`, 'null');
   await put(`fridge/${key}`, 'null');

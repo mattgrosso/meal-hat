@@ -2,6 +2,7 @@
   <div class="shopping-list">
     <Header headerText="Shopping"/>
     <div class="rv-body">
+      <p class="rv-lead" data-testid="screen-purpose">What to buy next time you shop.</p>
       <!-- Add something: a food the household already buys, or a new one. -->
       <div class="shop-add" ref="quickAddInput">
         <input

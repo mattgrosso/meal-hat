@@ -1,7 +1,8 @@
 <template>
   <div class="household-screen">
-    <Header headerText="Household"/>
+    <Header headerText="Settings"/>
     <div class="rv-body">
+      <p class="rv-lead" data-testid="screen-purpose">Who shares this household, this phone's notifications, the hallway mirror, and signing out.</p>
       <!-- Arrived on an invite link. -->
       <p v-if="joining" class="rv-note" role="status">Joining…</p>
       <p v-if="joinError" class="rv-problem" role="alert">{{ joinError }}</p>

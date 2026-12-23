@@ -3,7 +3,8 @@
 // source of tonight's dinners; the course's fixed recipes, Today's idea and
 // the old picker stayed behind in ~/code/enjoy-cooking.
 import { dbGet, dbPatch, dbPost, dbPut } from './db.js';
-import { loadMenu, useUp } from './menu.js';
+import { loadMenu, menuDinner, useUp } from './menu.js';
+import { keeperMeal } from '../store/keeperMeal.js';
 import { NOW_PATH, dinnerOf, nowRecord } from '../store/cookingNow.js';
 
 /** Today as this device's calendar day, "2026-12-16". */
@@ -72,8 +73,27 @@ export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now
   const tookMinutes = Math.max(1, Math.round((finishedAt - startedAt) / 60000));
   const used = await useUp(fridgeKey, dinner, timers).catch(() => []);
   if (verdict) await dbPatch(`${hat}/cooking/kitchen/tried/${dinner.mealId}`, { name: dinner.name, minutes: dinner.minutes, verdict, date: today, tookMinutes, kind: dinner.kind, basedOn: dinner.basedOn || null }).catch(() => null);
+  if (verdict === 'again') await saveKeeper(hat, { dinner, fridgeKey, timers, now: finishedAt }).catch(() => null);
   await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used, ...(amount ? { amount } : {}), ...(later ? { saidLater: Date.now() } : {}) });
   await clearCookingNow(hat);
+}
+
+/**
+ * A new dinner said "Yes, again" joins "Our dinners" (store/keeperMeal.js),
+ * with its steps as how it's made. A dinner said eaten later carries no
+ * steps, so they come from the menu it was on, while that menu is current.
+ */
+async function saveKeeper (hat, { dinner, fridgeKey, timers, now }) {
+  let full = dinner;
+  if (!(Array.isArray(dinner.steps) && dinner.steps.length) && fridgeKey) {
+    const menu = await dbGet(`fridge/${fridgeKey}/menu`).catch(() => null);
+    const fromMenu = menu ? menuDinner(menu, timers, dinner.mealId) : null;
+    if (fromMenu) full = { ...fromMenu, ...dinner, steps: fromMenu.steps, finish: fromMenu.finish, uses: dinner.uses?.length ? dinner.uses : fromMenu.uses };
+  }
+  const [catalog, meals] = await Promise.all([dbGet(`${hat}/grocery-catalog`), dbGet(`${hat}/meals`)]);
+  const meal = keeperMeal({ dinner: full, verdict: 'again', timers, catalog: catalog || {}, meals: meals || {}, now });
+  if (meal) await dbPut(`${hat}/meals/${meal.id}`, meal);
+  return meal;
 }
 
 // --- the dinner in progress, for the household (store/cookingNow.js) ---------

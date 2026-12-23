@@ -1,8 +1,8 @@
 <template>
   <div class="likes-screen">
-    <Header headerText="What we like"/>
+    <Header headerText="Our dinners"/>
     <div class="rv-body">
-      <p class="rv-lead">The dinners you make, as Suppergood knows them. It reads these as taste and method, not as fixed recipes: it will swap in what the house has, and bring new ones in the same spirit.</p>
+      <p class="rv-lead">The dinners you like. A new one joins this list when you say "Yes, again" after cooking it. Suppergood reads them as taste, not fixed recipes, and plans new dinners in the same spirit.</p>
       <router-link to="/add-meal" class="btn btn-primary w-100 mb-3" data-testid="likes-add">Add a dinner you like</router-link>
 
       <ul class="rv-dinners" data-testid="likes-list">
@@ -56,7 +56,11 @@ export default {
       return Object.values(this.$store.state.meals || {}).filter((meal) => meal && meal.name)
         .sort((a, b) => a.name.localeCompare(b.name));
     },
-    keepers () { return Object.values(this.tried).filter((t) => t && t.verdict === 'again' && t.name); },
+    // Said yes to before a new dinner was saved as one of the list (older builds).
+    keepers () {
+      const have = new Set(this.meals.map((meal) => meal.name.trim().toLowerCase()));
+      return Object.values(this.tried).filter((t) => t && t.verdict === 'again' && t.name && !have.has(t.name.trim().toLowerCase()));
+    },
     noes () { return Object.values(this.tried).filter((t) => t && t.verdict === 'no' && t.name); }
   },
   watch: {

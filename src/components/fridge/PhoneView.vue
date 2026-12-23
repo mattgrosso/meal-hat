@@ -3,6 +3,7 @@
     <Header headerText="The house" />
 
     <div class="rv-body">
+      <p class="rv-lead" data-testid="screen-purpose">The food you have at home, as Suppergood knows it.</p>
       <!-- The one thing this screen is for: telling Meal Hat what's here. -->
       <section class="house-check" data-testid="house-check">
         <button type="button" class="house-check__go" @click="$emit('talk')">

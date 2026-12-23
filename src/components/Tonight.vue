@@ -2,6 +2,7 @@
   <div class="tonight-screen">
     <Header headerText="Tonight"/>
     <div class="rv-body">
+      <p class="rv-lead" data-testid="screen-purpose">What you can cook tonight from what's in the house.</p>
       <!-- A hat that refused this account. initializeDB has already moved
            them back to their own hat when it can; this says what happened. -->
       <div v-if="deniedHat" class="rv-card rv-card--warn denied-hat" role="alert">

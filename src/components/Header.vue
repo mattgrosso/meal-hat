@@ -2,7 +2,7 @@
   <div class="header col-12">
     <h1>{{headerText}}</h1>
     <!-- The household and account (the tab bar is the way home now). -->
-    <button type="button" class="header__household" aria-label="Household" @click="$router.push('/meal-hats')"><i class="bi bi-people-fill" aria-hidden="true"/></button>
+    <button type="button" class="header__household" aria-label="Settings" @click="$router.push('/meal-hats')"><i class="bi bi-gear-fill" aria-hidden="true"/></button>
     <span class="build-stamp" role="button" title="Tap to reload" @click="reloadApp">{{ refreshing ? 'reloading…' : buildStamp }}</span>
   </div>
 </template>
