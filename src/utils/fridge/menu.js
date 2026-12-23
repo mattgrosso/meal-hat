@@ -6,6 +6,7 @@ import { get, ref, set } from 'firebase/database'
 import { db } from '@/firebase'
 import { requestPantry } from './pantry'
 import { hasSettled, jobIsLive, menuIsStale, menuRequest, storedMenu } from '@/store/menu.js'
+import { wishLines } from '@/store/wishes.js'
 
 const device = `phone-${Math.random().toString(16).slice(2, 8)}`
 const read = async (path) => (await get(ref(db, path))).val()
@@ -34,7 +35,9 @@ export async function ensureMenu ({ hat, fridgeKey, idToken, meals, catalog, sta
     const recipes = (await read(`${hat}/cooking/dinners`).catch(() => null)) || {}
     const lessons = (await read(`${hat}/list-lessons`).catch(() => null)) || {}
     const creameryOrder = await read(`fridge/${fridgeKey}/creameryOrder`).catch(() => null)
-    const request = menuRequest({ timers, catalog, meals, recipes, log: kitchen.log, tried: kitchen.tried, passes: kitchen.passes, missing: kitchen.missing, lessons, chosen: menu?.tryNext, turnedDown: kitchen.turnedDown, creameryOrder })
+    // Dinners someone asked for and said yes to (store/wishes.js).
+    const wishes = await read(`fridge/${fridgeKey}/wishes`).catch(() => null)
+    const request = menuRequest({ timers, catalog, meals, recipes, log: kitchen.log, tried: kitchen.tried, passes: kitchen.passes, missing: kitchen.missing, lessons, chosen: menu?.tryNext, turnedDown: kitchen.turnedDown, creameryOrder, asked: wishLines(wishes) })
     // The server stores the finished menu itself (aws-lambda/perishable-vision.js
     // storeMenu), so a phone that is locked or reloaded while it waits (about
     // four minutes) loses nothing. Matt, 2026-12-17: "The work it out again

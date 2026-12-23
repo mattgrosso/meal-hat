@@ -904,6 +904,24 @@ const storeMenu = async (store, menu, given = null) => {
   }
 };
 
+// The answer to a dinner someone asked for, written onto its record at
+// fridge/<key>/wishes/<id> (src/store/wishes.js has the shape): the recipe
+// to suggest, or what to tell them when none was found.
+const storeWish = async (wish, result) => {
+  const now = Date.now();
+  const patch = result?.understood && result.recipe
+    ? { status: 'found', recipe: result.recipe, foundAt: now, error: null }
+    : { status: 'failed', error: String(result?.reply || 'Nothing was found.').slice(0, 300), foundAt: now };
+  try {
+    const res = await fetch(`${DATABASE_URL}/fridge/${wish.key}/wishes/${wish.wishId}.json?auth=${encodeURIComponent(wish.token)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+    if (!res.ok) throw new Error(`wish write answered ${res.status}`);
+    return now;
+  } catch (error) {
+    console.error('Could not store the recipe that was found', error?.message || error);
+    return 0;
+  }
+};
+
 // The async self-invocation. Not reachable from the API: every API Gateway
 // event carries requestContext.http, and this payload deliberately doesn't.
 const runJob = async ({ jobId }) => {
@@ -913,15 +931,17 @@ const runJob = async ({ jobId }) => {
     // A transcript and a photo are told apart by what was submitted, decided
     // once in validationError and re-read the same way here.
     const result = input.pantry !== undefined
-      ? await readPantry(input, { readStructured })
+      ? await readPantry(input, { readStructured, client })
       : input.transcript !== undefined
         ? (input.inventory !== undefined ? await readPlan(input) : await readTranscript(input))
         : await readGroceries(input);
     if (input.store && result?.kind === 'menu') result.stored = await storeMenu(input.store, result.menu, input.pantry);
+    if (input.wish && result?.kind === 'wish') result.stored = await storeWish(input.wish, result);
     await putJob(jobId, { status: 'done', result, finishedAt: Date.now() });
   } catch (error) {
     console.error(`Job ${jobId} failed`, error);
     if (input?.store) await clearMenuJob(input.store);
+    if (input?.wish) await storeWish(input.wish, { understood: false, reply: error?.userFacing ? error.message : 'Could not look for a recipe just now. Try again.' });
     await putJob(jobId, {
       status: 'failed',
       error: error?.userFacing
@@ -960,8 +980,13 @@ const submitJob = async (event, auth, idToken = '') => {
   const store = payload.pantry?.kind === 'menu' && payload.pantry.store && idToken
     ? { key: auth.key, token: idToken, wanted: Number(payload.pantry.store.wanted) || 0, force: Boolean(payload.pantry.store.force) }
     : null;
+  // A dinner someone asked for is stored the same way (the search takes a
+  // minute or two and nobody should have to keep the screen open for it).
+  const wish = payload.pantry?.kind === 'wish' && idToken && /^[A-Za-z0-9_-]{6,40}$/.test(String(payload.pantry.store?.wishId || ''))
+    ? { key: auth.key, token: idToken, wishId: payload.pantry.store.wishId }
+    : null;
   if (payload.pantry) delete payload.pantry.store;
-  await putInput(jobId, store ? { ...payload, store } : payload);
+  await putInput(jobId, store ? { ...payload, store } : wish ? { ...payload, wish } : payload);
   await putJob(jobId, { status: 'pending', household: auth.key, startedAt: Date.now() });
 
   await lambda.send(new InvokeCommand({

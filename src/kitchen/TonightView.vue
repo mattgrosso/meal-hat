@@ -13,7 +13,16 @@
          homemade pizza tonight ... so that you can subtract those things from
          the household"). Said or typed; it comes back with what it thinks was
          used, and nothing leaves the house until someone taps that it's right. -->
-    <section v-if="made.open" class="tonight__block made" data-testid="made-else">
+    <!-- "Ask for a dinner" (2026-12-23): name something to make sometime and a
+         real recipe is found and suggested (components/AskDinner.vue). -->
+    <section v-if="asking" class="tonight__block" data-testid="wall-ask">
+      <AskDinner wall :hat="hat" :fridge-key="data.fridgeKey" @changed="$emit('refresh')" />
+      <div class="tonight__actions">
+        <button type="button" class="kbtn kbtn--huge" @click="asking = false">Back to dinner</button>
+      </div>
+    </section>
+
+    <section v-else-if="made.open" class="tonight__block made" data-testid="made-else">
       <p class="tonight__eyebrow">Not from the menu</p>
       <template v-if="made.state === 'confirm'">
         <h1 class="tonight__name">{{ made.result.name }}</h1>
@@ -137,6 +146,7 @@
     </section>
 
     <button v-if="canSayMade" type="button" class="kbtn kbtn--quiet tonight__else" @click="openMade">We made something else</button>
+    <button v-if="canSayMade && !asking" type="button" class="kbtn kbtn--quiet tonight__else" data-testid="wall-ask-open" @click="asking = true">Ask for a dinner</button>
     <p v-if="writing" class="tonight__writing">Working out what you can make from the last fridge check…</p>
     <p class="tonight__stamp" role="button" @click="reload">{{ stamp }}</p>
   </main>
@@ -149,6 +159,7 @@ import { clearCookingNow, logAteLater, logPass, logMadeElse, todayString } from 
 import { cookingRightNow, unfinished } from '../store/cookingNow.js';
 import { buildStamp, forceRefresh } from '@/utils/buildStamp.js';
 import { primeAudio } from './timers.js';
+import AskDinner from '@/components/AskDinner.vue';
 
 const minutesLabel = (minutes) => `${Math.round(minutes / 5) * 5 || 5} min`;
 
@@ -165,6 +176,7 @@ const emit = defineEmits(['cook', 'resume', 'refresh', 'list']);
 const minutes = ref(0); // what she said she has; 0 = not asked yet
 const declined = ref([]); // meal ids she passed on tonight, in order
 const another = ref(false); // "cook something else" after dinner is done
+const asking = ref(false); // "Ask for a dinner" is open
 const now = ref(new Date());
 let tick = null;
 

@@ -69,6 +69,9 @@
             <router-link to="/notifications" class="rv-link rv-link--next" data-testid="tonight-notify">Notifications</router-link>
           </p>
         </template>
+
+        <!-- "I'd like to make chili sometime": a recipe is found and suggested (AskDinner.vue). -->
+        <AskDinner v-if="fridgeKey" :hat="hat" :fridge-key="fridgeKey" :who="firstName" :by="uid" @changed="look" />
       </template>
     </div>
   </div>
@@ -93,6 +96,7 @@ import { ref, set } from 'firebase/database';
 import { auth, db } from '@/firebase';
 import Header from '@/components/Header.vue';
 import AteBox from '@/components/AteBox.vue';
+import AskDinner from '@/components/AskDinner.vue';
 import { hasSettled, jobIsLive, menuIsStale, menuNow } from '@/store/menu.js';
 import { markBusy, clearBusy } from '@/utils/appUpdate';
 import { ensureMenu, readMenu } from '@/utils/fridge/menu.js';
@@ -104,7 +108,7 @@ export const TIMES = [{ label: 'Any time', minutes: 0 }, { label: '15 min', minu
 
 export default {
   name: 'Tonight',
-  components: { Header, AteBox },
+  components: { Header, AteBox, AskDinner },
   data () {
     return { TIMES, menu: null, timers: {}, loaded: false, writing: false, elsewhere: 0, problem: '', minutes: 0, poll: null, syncedFor: 0 };
   },
@@ -119,6 +123,9 @@ export default {
       return mins ? ` (started ${mins} min ago)` : '';
     },
     hat () { return this.$store.state.databaseTopKey; },
+    // Who is asking, for "Ask for a dinner": the first name on their Google account.
+    firstName () { return String(auth.currentUser?.displayName || '').trim().split(/\s+/)[0] || ''; },
+    uid () { return auth.currentUser?.uid || ''; },
     fridgeKey () { return this.$store.state.fridgeKeyForHat; },
     fridgeChecked () { return this.$store.state.fridgeKeyLoaded; },
     deniedHat () { return this.$store.state.deniedHat; },

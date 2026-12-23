@@ -25,6 +25,7 @@
 // request checks. The job plumbing is in perishable-vision.js.
 
 const { menuRequestError, readMenu } = require('./menu.js');
+const { wishRequestError, readWish } = require('./wish.js');
 const { ABOUT_THE_APP } = require('./about.js');
 
 const MODEL = 'claude-opus-5-5';
@@ -44,6 +45,8 @@ const pantryRequestError = (pantry) => {
   if (!pantry || typeof pantry !== 'object') return bad('pantry must be an object');
   // The menu (menu.js): every dinner the house can make, and what to buy.
   if (pantry.kind === 'menu') return menuRequestError(pantry);
+  // A dinner someone asked for (wish.js): find a real recipe and suggest it.
+  if (pantry.kind === 'wish') return wishRequestError(pantry);
   if (pantry.kind === 'talk') {
     if (!isList(pantry.rows, MAX_ROWS) || !pantry.rows.every((r) => r && short(r.id, 80) && short(r.name, 80))) return bad('rows must be a short list of { id, name }');
     if (!isList(pantry.foods || [], MAX_FOODS) || !(pantry.foods || []).every((f) => short(f, 80))) return bad('foods must be a short list of names');
@@ -448,6 +451,7 @@ const readPantry = async ({ pantry }, tools) => {
   if (pantry.kind === 'place') return readPlace(pantry, tools);
   if (pantry.kind === 'cooked') return readCooked(pantry, tools);
   if (pantry.kind === 'menu') return readMenu(pantry, tools);
+  if (pantry.kind === 'wish') return readWish(pantry, tools);
   if (pantry.kind === 'talk') return readTalk(pantry, tools);
   if (pantry.kind === 'tidy') return readTidy(pantry, tools);
   return readSizes(pantry, tools);

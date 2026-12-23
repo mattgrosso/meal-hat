@@ -1757,3 +1757,47 @@ we liked it or not, and leave a comment".
   (`notice.notTo`). Cutoff is now 11:30 pm (`ATE_UNTIL`).
 - **The menu hears them** (`menuRequest` `reviews`, 90 days; menu.js
   "WHAT THEY SAID AFTER DINNER").
+
+### Ask for a dinner (2026-12-23, 2.39.0)
+
+Matt, for Natalie: "say, I want to make chili at some point. And then that
+should get put into the mix. You should find a recipe and then suggest one and
+we'll sort of put it into the system", on the phone and the kitchen tablet.
+
+- **One record per ask** at `fridge/<key>/wishes/<id>` (`store/wishes.js`,
+  pure, the comment at its top is the state list): looking, found, wanted,
+  failed, passed, made. In the fridge so the wall's account reaches it too.
+- **Finding the recipe** is a fifth pantry job, `kind: 'wish'`
+  (`aws-lambda/wish.js`): a web search by Claude for a real published recipe
+  that suits the house (Carrie's rule, no cilantro, a weeknight, Harris
+  Teeter), then a second read that turns the write-up and the house's cards
+  into the suggestion (ingredients tied to cards, what to buy, the method
+  retold in our words). `checkWish` keeps the link only if the search really
+  returned that page. About 90 seconds. The server writes the answer onto the
+  record itself (`perishable-vision.js storeWish`, as the person who asked),
+  so nobody has to keep the screen open.
+- **The screens:** `components/AskDinner.vue`, one component, at the foot of
+  Tonight and behind "Ask for a dinner" on the kitchen's first screen
+  (`wall`: dark, bigger, no outside links, "Who's asking?" from names used
+  before, since the wall is nobody's account). `kitchen/wishes.js` does the
+  reading and writing over the kitchen's REST helpers, which work for both.
+  "Yes, put it in" / "Find another" (the turned-down ones are sent as
+  `earlier`) / "Never mind"; a search with no answer after ten minutes offers
+  "Try again".
+- **"Put into the mix" means the menu is told**, not that a meal is written:
+  `wishLines` makes one whole line per wanted dinner (who asked, what goes
+  in, how) and both menu askers pass them as `asked` (`menuRequest`; menu.js
+  "DINNERS SOMEONE IN THE HOUSE ASKED FOR"). The menu puts it in tonight's
+  dinners under exactly that name once the house can make it, and until then
+  puts what it lacks in `buy` ("for the chili Natalie asked for"), which
+  reaches the list at the next "Plan the shop". Saying yes sets `menuWanted`.
+  It closes (`made`) when the kitchen log has a dinner of that name
+  (`wishesMade`, checked by whoever opens the box); "Yes, again" after
+  cooking then makes it one of Our dinners the usual way (keeperMeal.js).
+- Dry run on the live house, writing nothing: `npx vite-node
+  scripts/wish-try.mjs "chili"`. Tests: `tests/unit/wishes.spec.js`,
+  `tests/e2e/ask-dinner.spec.js` (the test plays the server's part).
+- First live tries ("chili", 148 cards): a Purdue Extension weeknight chili,
+  then America's Test Kitchen's, both on creamery beef so Carrie eats it;
+  seven ingredients matched to cards, six things to buy. Not yet seen: a real
+  ask from a phone or the tablet, and a menu written with one asked for.

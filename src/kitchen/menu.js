@@ -9,6 +9,7 @@
 import { cookedPatch, dinnerStatus, cardCounts, hasSettled, jobIsLive, menuIsStale, menuRequest, storedMenu } from '@/store/menu.js';
 import { authToken, dbGet, dbPatch, dbPost, dbPut } from './db.js';
 import { requestPantry } from '@/utils/fridge/pantry';
+import { wishLines } from '@/store/wishes.js';
 
 // How long she has: 15, 30, or 45 and more (60 stands for "any length").
 export const TIME_CHOICES = [
@@ -100,7 +101,8 @@ export async function ensureMenu ({ hat, fridgeKey, menu, wanted, job, data }) {
     const kitchen = await dbGet(`${hat}/cooking/kitchen`).catch(() => null);
     const lessons = await dbGet(`${hat}/list-lessons`).catch(() => null);
     const creameryOrder = await dbGet(`fridge/${fridgeKey}/creameryOrder`).catch(() => null);
-    const request = menuRequest({ timers: data.timers, catalog: data.catalog, meals: data.meals, recipes: data.recipes || {}, log: kitchen?.log, tried: kitchen?.tried, passes: kitchen?.passes, missing: kitchen?.missing, lessons: lessons || {}, chosen: menu?.tryNext, turnedDown: kitchen?.turnedDown, creameryOrder });
+    const wishes = await dbGet(`fridge/${fridgeKey}/wishes`).catch(() => null);
+    const request = menuRequest({ timers: data.timers, catalog: data.catalog, meals: data.meals, recipes: data.recipes || {}, log: kitchen?.log, tried: kitchen?.tried, passes: kitchen?.passes, missing: kitchen?.missing, lessons: lessons || {}, chosen: menu?.tryNext, turnedDown: kitchen?.turnedDown, creameryOrder, asked: wishLines(wishes) });
     // The server stores the finished menu itself (perishable-vision.js storeMenu).
     const started = await fetch(SCAN_URL, { method: 'POST', headers, body: JSON.stringify({ pantry: { ...request.pantry, store: { wanted, force: false } } }) });
     const { jobId, error } = await started.json().catch(() => ({}));

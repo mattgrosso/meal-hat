@@ -47,6 +47,8 @@ const menuRequestError = (pantry) => {
   for (const field of ['recent', 'keepers', 'declined', 'missing', 'shopping', 'stocked', 'chosen', 'amounts', 'reviews']) {
     if (!isList(pantry[field] || [], MAX_NOTES) || !(pantry[field] || []).every((line) => short(line, 300))) return bad(`${field} must be a short list of short lines`);
   }
+  // Dinners someone asked for and said yes to (wish.js): each a whole recipe on one line.
+  if (!isList(pantry.asked || [], 8) || !(pantry.asked || []).every((line) => short(line, 2600))) return bad('asked must be a short list of recipes');
   if (pantry.household !== undefined && !short(pantry.household, 1500)) return bad('household must be a short description');
   return null;
 };
@@ -182,7 +184,7 @@ const mealLine = (m) => {
 
 const section = (title, lines) => (lines && lines.length ? `\n${title}\n${lines.map((line) => `- ${line}`).join('\n')}\n` : '');
 
-const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], stocked = [], chosen = [], amounts = [], reviews = [], household, today, creamery = '' }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
+const buildMenuPrompt = ({ inventory, meals = [], recent = [], keepers = [], declined = [], missing = [], shopping = [], stocked = [], chosen = [], amounts = [], reviews = [], asked = [], household, today, creamery = '' }) => `You plan dinner for a household. They have handed you the whole job: you decide what they can cook from what is in the house, you bring in new dinners, you say what to buy. Today is ${today || 'today'}.
 
 THE HOUSEHOLD
 ${household || HOUSEHOLD}
@@ -197,7 +199,7 @@ Also assume: salt, pepper, water, and an ordinary rack of dried spices. NOTHING 
 WHAT THEY LIKE, AND HOW THEY MAKE IT
 Their own meals. Read these as taste and method, not as fixed recipes: the ingredient lists are what they usually buy for it, and almost none of it is a hard requirement. Pesto pasta works with any pasta shape in the house. Grilled cheese does not need the ham. A salad can lose a topping. What makes a meal THAT meal (the hot dogs in hot dogs, the cheese in shells and cheese) is required; the rest is whatever sensible thing the house has.
 ${meals.length ? meals.map(mealLine).join('\n') : '- (none recorded)'}
-${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}${section('WHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules for "buy"; a food they get elsewhere never goes in it)', shopping)}${section('FOODS THEY KEEP IN THE HOUSE (not only for dinner: breakfast, lunches, snacks, basics)', stocked)}${section('HOW MUCH THERE WAS: what the cook said after recent dinners, with what the dinner drew on. Size the same or similar dinners up or down to match; the most recent say counts most', amounts)}${section('WHAT THEY SAID AFTER DINNER: each person\'s "did you like it?" and any note for next time. Act on the notes when you write that dinner or one like it again (a change they asked for goes into its steps); lead less with dinners they did not like', reviews)}${section('SOMETHING NEW YOU ALREADY CHOSE FOR THEM TO TRY (they may have shopped for these; see "Something new" below)', chosen)}
+${section('WHAT THEY HAVE EATEN LATELY (most recent first; do not lead with the same dinners again)', recent)}${section('NEW DINNERS THEY TRIED AND WANT AGAIN', keepers)}${section('DINNERS THEY PASSED ON OR DID NOT LIKE (learn from it; do not offer the disliked ones)', declined)}${section('TIMES THE COOK FOUND A FOOD WAS NOT ACTUALLY THERE', missing)}${section('WHAT THEY HAVE TOLD YOU ABOUT THEIR SHOPPING (standing rules for "buy"; a food they get elsewhere never goes in it)', shopping)}${section('FOODS THEY KEEP IN THE HOUSE (not only for dinner: breakfast, lunches, snacks, basics)', stocked)}${section('HOW MUCH THERE WAS: what the cook said after recent dinners, with what the dinner drew on. Size the same or similar dinners up or down to match; the most recent say counts most', amounts)}${section('WHAT THEY SAID AFTER DINNER: each person\'s "did you like it?" and any note for next time. Act on the notes when you write that dinner or one like it again (a change they asked for goes into its steps); lead less with dinners they did not like', reviews)}${section('SOMETHING NEW YOU ALREADY CHOSE FOR THEM TO TRY (they may have shopped for these; see "Something new" below)', chosen)}${section('DINNERS SOMEONE IN THE HOUSE ASKED FOR (a recipe was found and they said yes; see "Asked for" below)', asked)}
 WRITE THE MENU
 
 Dinners: every dinner they could honestly cook tonight from the cards above, up to ${MAX_DINNERS}, best first.
@@ -215,6 +217,11 @@ For each dinner:
 
 Buy: what Matt should get at the next shop, up to 24 items, most useful first. Think of the next week of dinners: what would bring back the meals of theirs the house cannot make right now and what the dinners above will use up. Then the foods they keep in (FOODS THEY KEEP IN THE HOUSE, when that list is given): any of those with no card above, or whose card is nearly finished, belongs here too, and its "why" says it is one they keep in. Ordinary supermarket food, or the creamery's. Do not list anything the house has plenty of. Before you list a food, find its card: a card's count is in packages (1.67 of eggs is a carton and two thirds, not two eggs), and a food with a whole package or more on its card goes on the list only when the dinners above will use more than is there, in which case its "why" says how much there is and how much they need. Shredded, sliced and block forms of one cheese stand in for each other unless a dinner truly needs the form. What "Something new" needs goes there, not here.
 - "shop" says where: "store" for Harris Teeter; "creamery" only for something on the creamery's list above, named exactly as it is there. Fresh meat and fish: the creamery, so Carrie eats it. Remember the creamery's order arrives on its day, not before.
+
+Asked for (only when DINNERS SOMEONE IN THE HOUSE ASKED FOR is given): these matter more than anything you would choose yourself, because a person in the house asked for them by name.
+- If the cards above can make one now, it goes in "dinners" near the top, under EXACTLY the name given, kind "new", following the recipe's ingredients and method (sized as given; a sensible stand-in from the house is fine), and its "line" says who asked for it.
+- If they cannot, everything it still lacks goes in "buy", ahead of the variety buys, each "why" naming the dinner and who asked ("for the chili Natalie asked for"). It does not go in "tryNext".
+- Mention in the note which asked-for dinners are ready and which are waiting on the shop.
 
 Something new ("tryNext"): this is how they widen what they eat, and Matt buys what you put here without second-guessing it, so choose well. One or two dinners they have never had, that the house cannot make yet, each needing at most five foods bought.
 - Something genuinely different from their usual run (another cuisine, a new way with vegetables, a dish they would not think of), but simple: weeknight cooking, 40 minutes or less, ordinary supermarket food.
@@ -348,4 +355,4 @@ const readMenu = async (pantry, { readStructured }) => {
   return { kind: 'menu', menu, dropped: dropped.length };
 };
 
-module.exports = { MENU_SCHEMA, MAX_DINNERS, NO_MENU, buildMenuPrompt, checkMenu, menuRequestError, readMenu };
+module.exports = { HOUSEHOLD, MENU_SCHEMA, MAX_DINNERS, NO_MENU, buildMenuPrompt, checkMenu, menuRequestError, readMenu };
