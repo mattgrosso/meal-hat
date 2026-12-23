@@ -38,13 +38,27 @@ export function todayString (now = new Date()) {
  * the wall still works from what it has. `meals` and `catalog` are only for
  * asking for a new menu.
  */
+// The grocery catalog is the kitchen's one big read (about 90 KB) and it
+// changes a few times a week. The wall asked for it every minute while the
+// list was up and every three while dinner was: 130 MB a day out of the
+// database from one tablet (2026-12-23). So a copy is kept for ten minutes;
+// `maxAgeMs: 0` asks again now (the list names a food the copy doesn't have).
+const CATALOG_KEEP_MS = 10 * 60 * 1000;
+let keptCatalog = { hat: '', at: 0, catalog: null };
+export async function readCatalog (hat, { maxAgeMs = CATALOG_KEEP_MS, now = Date.now(), get = dbGet } = {}) {
+  if (keptCatalog.hat === hat && keptCatalog.catalog && now - keptCatalog.at < maxAgeMs) return keptCatalog.catalog;
+  const catalog = await get(`${hat}/grocery-catalog`);
+  if (catalog) keptCatalog = { hat, at: now, catalog };
+  return catalog;
+}
+
 export async function loadTonight (hat) {
   const soft = (promise) => promise.catch(() => null);
   const [meals, recipes, log, catalog, fridgeKey, cookingNow] = await Promise.all([
     dbGet(`${hat}/meals`),
     soft(dbGet(`${hat}/cooking/dinners`)),
     soft(dbGet(`${hat}/cooking/kitchen/log`, 'orderBy="$key"&limitToLast=60')),
-    soft(dbGet(`${hat}/grocery-catalog`)),
+    soft(readCatalog(hat)),
     soft(dbGet(`${hat}/fridgeKey`)),
     soft(dbGet(`${hat}/${NOW_PATH}`))
   ]);

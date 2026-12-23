@@ -64,7 +64,7 @@ import { wallScreen } from './groceries.js';
 import { dbGet } from './db.js';
 import CookView from './CookView.vue';
 import { ensureKitchenSession } from './session.js';
-import { loadTonight, todayString } from './data.js';
+import { loadTonight, readCatalog, todayString } from './data.js';
 import { ensureMenu, menuDinner, reportMissing } from './menu.js';
 import './kitchen.css';
 
@@ -109,8 +109,12 @@ function pick (which) {
 async function loadList () {
   if (!hat.value) return;
   try {
-    const [list, catalog] = await Promise.all([dbGet(`${hat.value}/shopping-list`), dbGet(`${hat.value}/grocery-catalog`)]);
-    data.list = list || {};
+    const list = (await dbGet(`${hat.value}/shopping-list`)) || {};
+    // The catalog comes from the ten-minute copy unless the list names a food it doesn't know.
+    const known = data.catalog || {};
+    const unknown = Object.values(list).some((row) => row && row.groceryId && !known[row.groceryId]);
+    const catalog = await readCatalog(hat.value, unknown ? { maxAgeMs: 0 } : {});
+    data.list = list;
     if (catalog) data.catalog = catalog;
   } catch (error) {
     // Read every minute on the wall: a dropped connection (no status) is a
