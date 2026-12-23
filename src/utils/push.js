@@ -16,8 +16,14 @@ export const KINDS = [
   { id: 'cook', label: 'Time to cook', detail: 'Late afternoon: what the house can make tonight.' },
   { id: 'shop', label: 'Time to shop', detail: 'When the dinners in the house run down to two.' },
   { id: 'check', label: 'Read out the kitchen', detail: 'When nobody has done a fridge check for a week.' },
-  { id: 'prep', label: 'Prep ahead', detail: 'Now and then, in the morning: a few minutes of prep before a set time makes a longer dinner quick tonight.' }
+  { id: 'prep', label: 'Prep ahead', detail: 'Now and then, in the morning: a few minutes of prep before a set time makes a longer dinner quick tonight.' },
+  // These two are on until turned off (aws-lambda/push/plan.mjs ON_UNLESS_OFF).
+  { id: 'ate', label: 'How was dinner?', detail: 'An hour after a dinner from the kitchen screens: did you like it, and anything to remember.', onUnlessOff: true },
+  { id: 'delivery', label: 'Creamery delivery', detail: 'When the South Mountain delivery has come, to put it in the house.', onUnlessOff: true }
 ];
+
+/** Is this kind on, given what was saved? The new two count as on until turned off. */
+export const kindIsOn = (wants, kind) => (KINDS.find((k) => k.id === kind)?.onUnlessOff ? wants?.[kind] !== false : Boolean(wants?.[kind]));
 
 export function pushSupport () {
   if (shell) return { supported: nativePushAvailable(), needsInstall: false, permission: nativeDevice()?.permission || 'default' };

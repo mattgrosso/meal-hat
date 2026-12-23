@@ -116,6 +116,17 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
       const drew = list(entry.used).map((u) => (u && u.title ? `${u.amount || ''} ${u.title}`.trim() : '')).filter(Boolean).join(', ');
       return line(`${toDay(entry.date)}: ${entry.name}: ${SAID[entry.amount]}${drew ? ` (drew on ${drew})` : ''}`);
     }).slice(0, 30);
+  // "Did you like it?" and the notes left after a dinner (each person's, on
+  // its log entry: store/cookingNow.js reviewOf; Matt, 2026-12-22).
+  const LIKE = { yes: 'liked it', no: 'did not like it' };
+  const reviews = list(log).filter((entry) => entry.name && entry.reviews && toDay(entry.date) >= iso(new Date(now.getTime() - 90 * DAY)))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .map((entry) => {
+      const says = list(entry.reviews).filter((r) => !r.skipped && (LIKE[r.liked] || r.comment));
+      if (!says.length) return '';
+      const parts = says.map((r) => [LIKE[r.liked] ? `one ${LIKE[r.liked]}` : '', r.comment ? `"${String(r.comment).replace(/\s+/g, ' ').trim()}"` : ''].filter(Boolean).join(': '));
+      return line(`${toDay(entry.date)}: ${entry.name}: ${parts.join('; ')}`);
+    }).filter(Boolean).slice(0, 30);
   const notThere = list(missing).filter((m) => m.food && toDay(m.date) >= since)
     .map((m) => line(`${toDay(m.date)}: no ${m.food}${m.dinner ? ` (for ${m.dinner})` : ''}`)).slice(0, 30);
 
@@ -139,7 +150,7 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
   const coming = deliveries.filter((d) => !d.open && list(d.items).length).sort((a, b) => a.date.localeCompare(b.date))[0];
   const named = (d) => list(d?.items).map((item) => line(`${item.qty > 1 ? `${item.qty} x ` : ''}${item.name}${item.size ? ` (${item.size})` : ''}`)).slice(0, 40);
   const creamery = openOne ? { orderBy: openOne.closes, arrives: openOne.date, inOrder: named(openOne), ...(coming ? { arriving: { date: coming.date, items: named(coming) } } : {}) } : null;
-  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(creamery ? { creameryOrder: creamery } : {}), ...(amounts.length ? { amounts } : {}), ...(shopping.length ? { shopping } : {}), ...(stocked.length ? { stocked } : {}), ...(already.length ? { chosen: already } : {}), today } };
+  return { pantry: { kind: 'menu', inventory, meals: hat, recent, keepers, declined, missing: notThere, ...(creamery ? { creameryOrder: creamery } : {}), ...(amounts.length ? { amounts } : {}), ...(reviews.length ? { reviews } : {}), ...(shopping.length ? { shopping } : {}), ...(stocked.length ? { stocked } : {}), ...(already.length ? { chosen: already } : {}), today } };
 }
 
 /** Can this dinner be made from the cards as they stand? Also what it lacks. A card within 15% of the amount counts: "about half a bag" is not a measurement. */

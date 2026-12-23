@@ -22,7 +22,7 @@
               <span class="notify-row__name">{{ kind.label }}</span>
               <span class="notify-row__line">{{ kind.detail }}</span>
             </span>
-            <input type="checkbox" role="switch" class="notify-switch" :checked="wants[kind.id]" :disabled="saving" :data-testid="`notify-${kind.id}`" @change="setWant(kind.id, $event.target.checked)">
+            <input type="checkbox" role="switch" class="notify-switch" :checked="kindIsOn(wants, kind.id)" :disabled="saving" :data-testid="`notify-${kind.id}`" @change="setWant(kind.id, $event.target.checked)">
           </label>
           <!-- Matt, 2026-12-17: "Carrie should get to pick the time". -->
           <label v-if="kind.id === 'prep' && wants.prep" class="notify-time">
@@ -42,13 +42,13 @@
 <script>
 // Matt, 2026-12-16: "notifications that prompt me to shop and her to cook",
 // and "a prompt to tell me to do a read through of the food in the house."
-// Three notices, each a thing a person turns on for themselves; when each is
+// Six notices (the last two, 2026-12-22, on until turned off), each a thing a person turns on for themselves; when each is
 // sent is aws-lambda/push/plan.mjs. This screen saves the choices and this
 // device's subscription at <hat>/push/<uid>.
 import { get, ref, set, update, remove } from 'firebase/database';
 import { auth, db } from '@/firebase';
 import Header from '@/components/Header.vue';
-import { KINDS, deviceSubscribed, subscribeThisDevice, unsubscribeThisDevice } from '@/utils/push.js';
+import { KINDS, kindIsOn, deviceSubscribed, subscribeThisDevice, unsubscribeThisDevice } from '@/utils/push.js';
 
 // 6 am to 2 pm by half hours; the Lambda reads the same range (prepTimeOf).
 const PREP_TIMES = Array.from({ length: 17 }, (_, i) => 6 * 60 + i * 30);
@@ -82,7 +82,9 @@ export default {
       this.saving = true;
       this.wants = { ...this.wants, [kind]: value };
       try {
-        await update(ref(db, this.mine), { [`wants/${kind}`]: value || null, label: this.$store.state.userEmail || '' });
+        // The two that are on until turned off must keep an explicit false.
+        const keep = KINDS.find((k) => k.id === kind)?.onUnlessOff ? Boolean(value) : (value || null);
+        await update(ref(db, this.mine), { [`wants/${kind}`]: keep, label: this.$store.state.userEmail || '' });
       } catch (error) {
         this.message = `Could not save that: ${error.message || error}`;
       } finally {
@@ -90,6 +92,7 @@ export default {
       }
     },
     clockText,
+    kindIsOn,
     async setPrepAt (at) {
       if (!this.mine || !PREP_TIMES.includes(at)) return;
       this.prepAt = at;

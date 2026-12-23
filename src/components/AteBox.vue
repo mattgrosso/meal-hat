@@ -15,10 +15,18 @@
             <button type="button" class="rv-chip" :class="{ 'is-on': verdict === 'no' }" @click="verdict = verdict === 'no' ? null : 'no'">Not for us</button>
           </div>
         </template>
+        <template v-else>
+          <p class="ate__q">Did you like it?</p>
+          <div class="rv-chips">
+            <button v-for="choice in LIKES" :key="choice.id" type="button" class="rv-chip" :class="{ 'is-on': liked === choice.id }" @click="liked = liked === choice.id ? null : choice.id">{{ choice.label }}</button>
+          </div>
+        </template>
         <p class="ate__q">Was there enough?</p>
         <div class="rv-chips">
           <button v-for="choice in AMOUNTS" :key="choice.id" type="button" class="rv-chip" :class="{ 'is-on': amount === choice.id }" @click="amount = amount === choice.id ? null : choice.id">{{ choice.label }}</button>
         </div>
+        <label class="ate__q" for="ate-comment">Anything to remember for next time?</label>
+        <textarea id="ate-comment" v-model="comment" class="form-control" rows="2" maxlength="500" placeholder="More garlic. Natalie wants it without the spinach." />
         <p v-if="usesText" class="rv-muted ate__uses">"We ate it" takes {{ usesText }} out of the house.</p>
         <p v-if="error" class="rv-problem" role="alert">{{ error }}</p>
         <div class="ate__actions">
@@ -26,6 +34,26 @@
           <button type="button" class="rv-link" :disabled="saving" data-testid="ate-no" @click="didNotMake">We didn't make it</button>
         </div>
       </template>
+    </section>
+
+    <!-- A dinner that was finished: how was it, for each person (Matt,
+         2026-12-22: "if we had each gotten a notification that asked us how
+         it went"). Its food has already come out of the house. -->
+    <section v-else-if="review" class="rv-card ate__card" :class="{ 'is-asked': asked }" data-testid="ate-review">
+      <p class="rv-label ate__eyebrow">How was it?</p>
+      <h2 class="rv-title">{{ review.name }}</h2>
+      <p class="rv-muted">{{ reviewWhen }}</p>
+      <p class="ate__q">Did you like it?</p>
+      <div class="rv-chips">
+        <button v-for="choice in LIKES" :key="choice.id" type="button" class="rv-chip" :class="{ 'is-on': liked === choice.id }" :data-testid="`ate-review-${choice.id}`" @click="liked = liked === choice.id ? null : choice.id">{{ choice.label }}</button>
+      </div>
+      <label class="ate__q" for="review-comment">Anything to remember for next time?</label>
+      <textarea id="review-comment" v-model="comment" class="form-control" rows="2" maxlength="500" placeholder="More garlic. Natalie wants it without the spinach." data-testid="ate-review-comment" />
+      <p v-if="error" class="rv-problem" role="alert">{{ error }}</p>
+      <div class="ate__actions">
+        <button type="button" class="btn btn-primary" :disabled="saving || (!liked && !comment.trim())" data-testid="ate-review-save" @click="sendReview(false)">{{ saving ? 'Saving…' : 'Save' }}</button>
+        <button type="button" class="rv-link" :disabled="saving" data-testid="ate-review-skip" @click="sendReview(true)">Skip</button>
+      </div>
     </section>
 
     <!-- "We ate something else": a dinner that was not cooked from the menu,
@@ -74,9 +102,9 @@
 // `?ate=1`, which brings this box into view.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { dbGet } from '@/kitchen/db.js';
-import { clearCookingNow, logAteLater, logMadeElse, todayString } from '@/kitchen/data.js';
+import { clearCookingNow, logAteLater, logMadeElse, reviewerId, saveReview, todayString } from '@/kitchen/data.js';
 import { askCooked } from '@/kitchen/menu.js';
-import { NOW_PATH, cookingRightNow, progressText, unfinished } from '@/store/cookingNow.js';
+import { NOW_PATH, cookingRightNow, progressText, reviewWaiting, unfinished } from '@/store/cookingNow.js';
 
 const props = defineProps({
   hat: { type: String, default: null },
@@ -94,11 +122,23 @@ const log = ref({});
 const now = ref(Date.now());
 const verdict = ref(null);
 const amount = ref(null);
+const LIKES = [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'Not really' }];
+const liked = ref(null);
+const comment = ref('');
 const saving = ref(false);
 const error = ref('');
 let poll = null;
 
 const waiting = computed(() => unfinished(record.value, log.value, now.value));
+// A finished dinner this person has not had their say on (cookingNow.js).
+const review = computed(() => (waiting.value ? null : reviewWaiting(log.value, reviewerId(), now.value)));
+const reviewWhen = computed(() => {
+  const r = review.value;
+  if (!r) return '';
+  const done = new Date(Number(r.finishedAt));
+  const day = done.toDateString() === new Date(now.value).toDateString() ? 'Today' : 'Yesterday';
+  return `${day} at ${clock(done.getTime())}. Its food has already come out of the house.`;
+});
 // The cards must be in hand first, or "We ate it" would take nothing out.
 const houseLoaded = computed(() => Object.keys(props.timers || {}).length > 0 || !(waiting.value?.uses || []).length);
 const rightNow = computed(() => cookingRightNow(waiting.value, now.value));
@@ -135,7 +175,7 @@ async function ateIt () {
   saving.value = true;
   error.value = '';
   try {
-    await logAteLater(props.hat, waiting.value, { verdict: verdict.value, amount: amount.value, fridgeKey: props.fridgeKey, timers: props.timers });
+    await logAteLater(props.hat, waiting.value, { verdict: verdict.value, amount: amount.value, liked: liked.value, comment: comment.value, fridgeKey: props.fridgeKey, timers: props.timers });
     record.value = null;
     emit('changed');
   } catch (e) {
@@ -144,6 +184,23 @@ async function ateIt () {
   } finally {
     saving.value = false;
     load();
+  }
+}
+async function sendReview (skipped) {
+  const r = review.value;
+  if (saving.value || !r) return;
+  saving.value = true;
+  error.value = '';
+  try {
+    await saveReview(props.hat, r.id, { liked: liked.value, comment: comment.value, skipped });
+    log.value = { ...log.value, [r.id]: { ...r, reviews: { ...(r.reviews || {}), [reviewerId()]: { skipped, at: Date.now() } } } };
+    liked.value = null;
+    comment.value = '';
+  } catch (e) {
+    console.error('Could not save how it was', e);
+    error.value = 'That did not save. Try again.';
+  } finally {
+    saving.value = false;
   }
 }
 async function didNotMake () {
@@ -190,7 +247,7 @@ async function confirmMade () {
 async function bringIntoView () {
   if (!props.asked) return;
   await load();
-  if (!waiting.value && !made.open) openMade();
+  if (!waiting.value && !review.value && !made.open) openMade();
   await nextTick();
   root.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
 }
@@ -208,6 +265,8 @@ onBeforeUnmount(() => clearInterval(poll));
 .ate__card.is-asked { border-color: #274c77; }
 .ate__eyebrow { margin-top: 0; }
 .ate__q { font-weight: 700; margin: 0.9rem 0 0.4rem; }
+.ate__card textarea { margin-top: 0.2rem; }
+label.ate__q { display: block; }
 .ate__uses { margin: 0.9rem 0 0; font-size: 0.92rem; }
 .ate__actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 1rem; }
 .ate__form { display: flex; gap: 0.5rem; margin: 0.8rem 0 0.5rem; }

@@ -1731,3 +1731,29 @@ and he wasn't sure what Household was for.
   is "Settings" (still `/meal-hats`; the header button is a gear). Each
   place opens with one line saying what it is for (`screen-purpose`).
   Both briefs (about.js and the kitchen's) say so.
+
+### "How was it?", and two switches of their own (2026-12-22, late)
+
+Matt: the creamery delivery notice came but "I don't see that as an option
+in my notifications ... and my wife didn't get it", and after his daughter
+made tortellini soup (Finished WAS tapped on the tablet, so nothing asked):
+"if we had each gotten a notification that asked us how it went ... whether
+we liked it or not, and leave a comment".
+
+- **Two new switches, on until turned off** (`plan.mjs ON_UNLESS_OFF`,
+  `wants()`; `utils/push.js kindIsOn`): `ate` ("How was dinner?") and
+  `delivery` ("Creamery delivery"). Before, they rode on `cook` and `shop`;
+  Carrie had shop off and Matt had cook off. Only an explicit `false` stops
+  them, so Notifications.vue saves `false` for these two, never `null`.
+- **Reviews**: a kitchen log entry carries `reviews/<uid>` = `{ liked:
+  yes|no, comment, at }` or `{ skipped, at }` (`cookingNow.js reviewOf`;
+  the wall writes under its own account's uid). Written by Finished
+  (CookView: "Did you like it?" for one of theirs, "Make it again?" is the
+  like for a new one, and a note), "We ate it", and Tonight's "How was it?"
+  card (`AteBox.vue`, `reviewWaiting`: a dinner finished in the last 20
+  hours this person hasn't had their say on; Save or Skip).
+- **The notice** also comes for a FINISHED dinner (`reviewAskDue`): an hour
+  after Finished, once per dinner, not to those already in `reviews`
+  (`notice.notTo`). Cutoff is now 11:30 pm (`ATE_UNTIL`).
+- **The menu hears them** (`menuRequest` `reviews`, 90 days; menu.js
+  "WHAT THEY SAID AFTER DINNER").

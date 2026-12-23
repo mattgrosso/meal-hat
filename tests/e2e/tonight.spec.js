@@ -218,13 +218,29 @@ test('cooking a dinner from Tonight uses its food up and logs it', async ({ page
   await page.getByRole('button', { name: /Start 9 min timer/ }).click();
   await expect(page.locator('.ktimer__label')).toHaveText('Pasta');
   await page.getByRole('button', { name: /Done\. Dinner is ready/ }).click();
+  // Matt, 2026-12-22: say whether you liked it, and leave a note.
+  await page.getByTestId('cook-comment').fill('More basil next time');
   await page.getByRole('button', { name: 'Finished' }).click();
 
   await expect(page.getByTestId('tonight-summary')).toBeVisible({ timeout: 15000 });
   await expect.poll(async () => (await read(`fridge/${key}/timers`)) || {}, { timeout: 8000 }).toEqual({ pesto: { title: 'CK Pesto', expiryDate: expect.any(String), quantity: 1 } });
-  const log = Object.values(await read(`${HAT}/cooking/kitchen/log`) || {});
-  expect(log.find((entry) => entry.name === 'CK Pesto Pasta')).toMatchObject({ menu: true, saidMinutes: 20 });
+  const logged = Object.entries(await read(`${HAT}/cooking/kitchen/log`) || {}).find(([, entry]) => entry.name === 'CK Pesto Pasta');
+  expect(logged[1]).toMatchObject({ menu: true, saidMinutes: 20 });
+  expect(Object.values(logged[1].reviews)).toEqual([{ comment: 'More basil next time', at: expect.any(Number) }]);
   expect(await read(`${HAT}/cooking/kitchen/now`)).toBeNull();
+  await expect(page.getByTestId('ate-review'), 'the one who said it is not asked again').toBeHidden();
+
+  // Everyone else is asked "How was it?" on Tonight (the notice opens it).
+  await put(`${HAT}/cooking/kitchen/log/${logged[0]}/reviews`, 'null');
+  await page.goto('/#/?ate=1');
+  const review = page.getByTestId('ate-review');
+  await expect(review).toContainText('CK Pesto Pasta', { timeout: 15000 });
+  await page.screenshot({ path: 'test-results/ate-review.png' });
+  await page.getByTestId('ate-review-yes').click();
+  await page.getByTestId('ate-review-comment').fill('Loved it');
+  await page.getByTestId('ate-review-save').click();
+  await expect(review).toBeHidden({ timeout: 8000 });
+  expect(Object.values(await read(`${HAT}/cooking/kitchen/log/${logged[0]}/reviews`))).toEqual([{ liked: 'yes', comment: 'Loved it', at: expect.any(Number) }]);
 
   await put(`${HAT}/fridgeKey`, 'null');
   await put(`fridge/${key}`, 'null');

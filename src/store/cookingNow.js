@@ -88,3 +88,41 @@ export function progressText (record) {
 
 /** The dinner in the shape logCooked takes. */
 export const dinnerOf = (record) => ({ mealId: record.mealId, name: record.name, minutes: record.minutes, kind: record.kind, basedOn: record.basedOn, uses: list(record.uses) });
+
+// --- "How was it?" for a dinner that WAS finished (2026-12-22) ---------------
+// Matt, the same night: his daughter made tortellini soup, tapped Finished,
+// and "I would love to have if we had each gotten a notification that asked
+// us how it went ... whether we liked it or not, and leave a comment". So a
+// dinner in the kitchen's log carries `reviews/<uid>` = { liked: 'yes'|'no'|
+// null, comment, at } (or { skipped, at }), one per person, and the next
+// menu hears them (src/store/menu.js `reviews`).
+
+export const LIKED = ['yes', 'no'];
+
+/** One person's say on a dinner, cleaned; null when there is nothing in it. */
+export function reviewOf ({ liked = null, comment = '' } = {}, at = Date.now()) {
+  const say = LIKED.includes(liked) ? liked : null;
+  const text = String(comment || '').trim().slice(0, 500);
+  if (!say && !text) return null;
+  return { ...(say ? { liked: say } : {}), ...(text ? { comment: text } : {}), at };
+}
+
+const reviewable = (entry) => entry && entry.menu && entry.name && Number(entry.finishedAt) > 0;
+
+/**
+ * The newest dinner finished in the last 20 hours that this person has not
+ * had their say on: { id, ...entry }, or null. `uid` null: anyone's.
+ */
+export function reviewWaiting (log = {}, uid = null, now = Date.now()) {
+  const entries = Array.isArray(log) ? log.map((e, i) => [String(i), e]) : Object.entries(log || {});
+  const recent = entries.filter(([, e]) => reviewable(e) && now - Number(e.finishedAt) >= 0 && now - Number(e.finishedAt) < ASK_UNTIL_MS)
+    .sort((a, b) => Number(b[1].finishedAt) - Number(a[1].finishedAt));
+  const found = recent.find(([, e]) => !uid || !(e.reviews && e.reviews[uid]));
+  return found ? { id: found[0], ...found[1] } : null;
+}
+
+/** For the notice: the newest dinner finished an hour to 20 hours ago, or null. */
+export function reviewAskDue (log = {}, now = Date.now()) {
+  const entry = reviewWaiting(log, null, now);
+  return entry && now - Number(entry.finishedAt) >= ASK_AFTER_MS ? entry : null;
+}

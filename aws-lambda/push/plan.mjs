@@ -21,11 +21,12 @@
 //          twice a week, never two days running, and not the same dinner
 //          twice in ten days. On the iOS app it carries "Remind me in 30
 //          min" and "Add to calendar" (data.category / data.calendar).
+//   delivery  the creamery delivery has come (on unless turned off)
 //   receipt  rides on "shop": three quiet hours after the last tick, if no
 //          receipt has been read since the first one, "Did you get a
 //          receipt?" once per shop (store/shopTrip.js). Tapping it opens
 //          Shopping on "Add them to the house" / "No, I'll scan it".
-//   ate    rides on "cook" (2026-12-22, Matt: "a notification after a certain
+//   ate    its own switch, on unless turned off (2026-12-22, Matt: "a notification after a certain
 //          amount of time has passed after someone stepped through most/all
 //          of the steps of a recipe. Infer when we ate something and ask us
 //          how it was"): an hour after the last step of a dinner nobody
@@ -35,14 +36,14 @@
 //          house until someone taps.
 import { menuNow } from '../../src/store/menu.js';
 import { tripWaiting, tripCountText } from '../../src/store/shopTrip.js';
-import { askDue } from '../../src/store/cookingNow.js';
+import { askDue, reviewAskDue } from '../../src/store/cookingNow.js';
 
 export const ZONE = 'America/New_York';
 export const COOK_AT = 16 * 60 + 30; // 4:30 pm
 export const COOK_UNTIL = 19 * 60 + 30; // not after 7:30: dinner is decided by then
 export const DAY_FROM = 9 * 60; // the other two keep to daytime
 export const DAY_UNTIL = 20 * 60;
-export const ATE_UNTIL = 22 * 60; // "how was dinner?" may come later than the rest
+export const ATE_UNTIL = 23 * 60 + 30; // "how was dinner?" may come later than the rest (a dinner at 9 is asked about at 10)
 export const SHOP_AT = 2; // dinners left that mean "shop soon"
 export const SHOP_REARM = 4; // restocked past this, it may be said again
 export const CHECK_AFTER_DAYS = 7;
@@ -188,9 +189,20 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
   const daytime = minute >= DAY_FROM && minute < DAY_UNTIL;
 
   // ate: a dinner was cooked most of the way and nobody tapped Finished.
-  if (minute >= DAY_FROM && minute < ATE_UNTIL && askDue(cookingNow, log, now.getTime()) && state.ateAskedFor !== cookingNow.startedAt) {
+  // Its own switch since 2026-12-22 (it rode on "cook").
+  const asking = minute >= DAY_FROM && minute < ATE_UNTIL;
+  if (asking && askDue(cookingNow, log, now.getTime()) && state.ateAskedFor !== cookingNow.startedAt) {
     next.ateAskedFor = cookingNow.startedAt;
-    out.push({ kind: 'cook', tag: 'ate', title: clip(`How was ${String(cookingNow.name || 'dinner')}?`, 60), body: 'Nobody tapped Finished. Tap to say you ate it, and what it used comes out of the house.', path: '/?ate=1', badge: 1 });
+    out.push({ kind: 'ate', tag: 'ate', title: clip(`How was ${String(cookingNow.name || 'dinner')}?`, 60), body: 'Nobody tapped Finished. Tap to say you ate it and whether you liked it.', path: '/?ate=1', badge: 1 });
+  } else if (asking) {
+    // ...or it was finished, and everyone else gets asked how it was
+    // (Matt, 2026-12-22: "if we had each gotten a notification that asked us
+    // how it went"). Not those who have already had their say.
+    const done = reviewAskDue(log, now.getTime());
+    if (done && state.ateAskedFor !== done.startedAt && state.ateAskedFor !== done.finishedAt) {
+      next.ateAskedFor = done.startedAt || done.finishedAt;
+      out.push({ kind: 'ate', tag: 'ate', title: clip(`How was ${String(done.name)}?`, 60), body: 'Did you like it? Tap to say, and leave a note for next time.', path: '/?ate=1', badge: 1, notTo: Object.keys(done.reviews || {}) });
+    }
   }
 
   // shop: said when the house runs down, once, until it has been restocked.
@@ -223,11 +235,11 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
   // creamery delivery: it has come and isn't in the house yet (2026-12-21;
   // store/creamery.js deliveriesToTakeIn). Once per delivery, mid-morning on
   // the day or the first daytime sweep after. `creameryArrived` is
-  // { date, count }. Rides on "shop".
+  // { date, count }. Its own switch since 2026-12-22 (it rode on "shop").
   if (daytime && minute >= 10 * 60 && creameryArrived?.date && creameryArrived.date <= day && state.creameryArrivedToldFor !== creameryArrived.date) {
     next.creameryArrivedToldFor = creameryArrived.date;
     const count = Number(creameryArrived.count) || 0;
-    out.push({ kind: 'shop', title: 'The creamery delivery', body: `${count ? `${count} thing${count === 1 ? '' : 's'} came` : 'It came'}. Tap to put ${count === 1 ? 'it' : 'them'} in the house.`, path: '/shopping-list', badge: 1 });
+    out.push({ kind: 'delivery', title: 'The creamery delivery', body: `${count ? `${count} thing${count === 1 ? '' : 's'} came` : 'It came'}. Tap to put ${count === 1 ? 'it' : 'them'} in the house.`, path: '/shopping-list', badge: 1 });
   }
 
   // receipt: the shop is over and no receipt came in (store/shopTrip.js).
@@ -256,10 +268,22 @@ export function prepTimeOf (person) {
   return Number.isInteger(at) && at >= 6 * 60 && at <= 14 * 60 ? at : PREP_AT;
 }
 
-/** Who gets a notice: every member who turned that kind on and has a device. */
+// The two added on 2026-12-22 are on for anyone with notifications on until
+// they turn them off (Matt: "we had each gotten a notification"), so only an
+// explicit false stops them. The first four are off until turned on.
+export const ON_UNLESS_OFF = ['ate', 'delivery'];
+export const KIND_IDS = ['cook', 'shop', 'check', 'prep', ...ON_UNLESS_OFF];
+
+/** Does this person want this kind? */
+export function wants (person, kind) {
+  const said = person?.wants?.[kind];
+  return ON_UNLESS_OFF.includes(kind) ? said !== false : Boolean(said);
+}
+
+/** Who gets a notice: every member who wants that kind and has a device. */
 export function recipients (push = {}, kind) {
   return Object.entries(push || {})
-    .filter(([uid, person]) => uid !== 'state' && person?.wants?.[kind] && person.subscriptions && Object.keys(person.subscriptions).length)
+    .filter(([uid, person]) => uid !== 'state' && person && wants(person, kind) && person.subscriptions && Object.keys(person.subscriptions).length)
     .map(([uid, person]) => ({ uid, subscriptions: person.subscriptions }));
 }
 

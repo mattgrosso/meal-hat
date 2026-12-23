@@ -83,6 +83,15 @@ describe('who is told', () => {
     expect(recipients(push, 'shop').map((r) => r.uid)).toEqual(['matt']);
     expect(recipients(push, 'check').map((r) => r.uid)).toEqual(['matt']);
   });
+  it('the delivery and "how was it?" reach everyone with a device until they turn them off', () => {
+    const push = {
+      matt: { wants: { shop: true }, subscriptions: { a: { endpoint: 'e' } } },
+      carrie: { wants: { cook: true, ate: false }, subscriptions: { b: { apns: 't' } } },
+      nobody: { wants: {} }
+    };
+    expect(recipients(push, 'delivery').map((r) => r.uid)).toEqual(['matt', 'carrie']);
+    expect(recipients(push, 'ate').map((r) => r.uid)).toEqual(['matt']);
+  });
 });
 
 // Matt, 2026-12-17: "if you spend 10 minutes right now doing some prep, then
@@ -162,20 +171,32 @@ describe('prep ahead', () => {
 describe('how was dinner?', () => {
   const cooked = (over = {}) => ({ mealId: 'menu-1-d9', name: 'Grilled Cheese and Soup', uses: [], steps: 5, step: 4, phase: 'steps', startedAt: at(18, 0).getTime(), at: at(18, 30).getTime(), ...over });
   const ateOf = (result) => result.notices.filter((n) => n.tag === 'ate');
-  it('asks an hour after the last step, once, to everyone with cook notices', () => {
+  it('asks an hour after the last step, once, under its own switch', () => {
     expect(ateOf(dueNotices({ cookingNow: cooked(), now: at(19, 15) }))).toEqual([]);
     const first = dueNotices({ cookingNow: cooked(), now: at(19, 31) });
-    expect(ateOf(first)).toEqual([{ kind: 'cook', tag: 'ate', title: 'How was Grilled Cheese and Soup?', body: expect.stringContaining('Finished'), path: '/?ate=1', badge: 1 }]);
+    expect(ateOf(first)).toEqual([{ kind: 'ate', tag: 'ate', title: 'How was Grilled Cheese and Soup?', body: expect.stringContaining('Finished'), path: '/?ate=1', badge: 1 }]);
     expect(ateOf(dueNotices({ cookingNow: cooked(), state: first.state, now: at(19, 46) }))).toEqual([]);
   });
   it('says nothing once it was logged, or when only a step or two was done', () => {
     expect(ateOf(dueNotices({ cookingNow: cooked(), log: { a: { name: 'Grilled Cheese and Soup', finishedAt: at(18, 40).getTime(), date: '2026-12-16' } }, now: at(19, 31) }))).toEqual([]);
     expect(ateOf(dueNotices({ cookingNow: cooked({ step: 1 }), now: at(19, 31) }))).toEqual([]);
   });
-  it('waits for the morning after 10 pm', () => {
-    const late = cooked({ startedAt: at(21, 0).getTime(), at: at(21, 30).getTime() });
-    expect(ateOf(dueNotices({ cookingNow: late, now: at(22, 45) }))).toEqual([]);
+  it('asks about a 9 pm dinner at 10:30, and waits for the morning after 11:30 pm', () => {
+    const nine = cooked({ startedAt: at(21, 0).getTime(), at: at(21, 30).getTime() });
+    expect(ateOf(dueNotices({ cookingNow: nine, now: at(22, 45) }))).toHaveLength(1);
+    const late = cooked({ startedAt: at(22, 0).getTime(), at: at(22, 40).getTime() });
+    expect(ateOf(dueNotices({ cookingNow: late, now: at(23, 45) }))).toEqual([]);
     expect(ateOf(dueNotices({ cookingNow: late, now: at(9, 0, 17) }))).toHaveLength(1);
+  });
+  // Matt, 2026-12-22: the tortellini soup was Finished on the tablet, and he
+  // wanted each of them asked how it went anyway.
+  it('asks about a dinner that was finished, once, not those who have had their say', () => {
+    const log = { k1: { menu: true, name: 'Tortellini Soup', startedAt: at(18, 0).getTime(), finishedAt: at(19, 0).getTime(), date: '2026-12-16', reviews: { wall: { liked: 'yes', at: 1 } } } };
+    expect(ateOf(dueNotices({ log, now: at(19, 30) }))).toEqual([]);
+    const first = dueNotices({ log, now: at(20, 1) });
+    expect(ateOf(first)).toEqual([{ kind: 'ate', tag: 'ate', title: 'How was Tortellini Soup?', body: expect.stringContaining('like'), path: '/?ate=1', badge: 1, notTo: ['wall'] }]);
+    expect(ateOf(dueNotices({ log, state: first.state, now: at(20, 16) }))).toEqual([]);
+    expect(ateOf(dueNotices({ log: { x: { ...log.k1, menu: false, offMenu: true } }, now: at(20, 1) })), 'something else they made is not asked about').toEqual([]);
   });
   it('a dinner already under way means no dinner suggestion', () => {
     const now = at(16, 45);

@@ -5,7 +5,27 @@
 import { dbGet, dbPatch, dbPost, dbPut } from './db.js';
 import { loadMenu, menuDinner, useUp } from './menu.js';
 import { keeperMeal } from '../store/keeperMeal.js';
-import { NOW_PATH, dinnerOf, nowRecord } from '../store/cookingNow.js';
+import { NOW_PATH, dinnerOf, nowRecord, reviewOf } from '../store/cookingNow.js';
+import { auth } from '@/firebase';
+
+/** Who is having their say: the signed-in person (the wall has its own account). */
+export const reviewerId = () => auth.currentUser?.uid || 'kitchen';
+
+/**
+ * One person's say on a dinner (store/cookingNow.js reviewOf): liked or not
+ * and a note, kept on its log entry so the next menu hears it. For a new
+ * dinner "Yes, again" / "Not for us" is the like.
+ */
+export function reviewFrom ({ liked = null, comment = '', verdict = null } = {}, at = Date.now()) {
+  return reviewOf({ liked: liked || (verdict === 'again' ? 'yes' : verdict === 'no' ? 'no' : null), comment }, at);
+}
+
+/** "How was it?" after a dinner was logged; `skipped` hides the question for this person. */
+export function saveReview (hat, logId, { liked = null, comment = '', skipped = false } = {}) {
+  const review = skipped ? { skipped: true, at: Date.now() } : reviewOf({ liked, comment });
+  if (!review) return Promise.resolve(null);
+  return dbPut(`${hat}/cooking/kitchen/log/${logId}/reviews/${reviewerId()}`, review);
+}
 
 /** Today as this device's calendar day, "2026-12-16". */
 export function todayString (now = new Date()) {
@@ -68,13 +88,14 @@ export const logPass = (hat, { mealId, name, minutes }) =>
  * its food comes out of the fridge, it goes in the kitchen's log (how long it
  * REALLY took), and a new one or a twist she would make again is remembered.
  */
-export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now(), timeChoice = null, verdict = null, amount = null, fridgeKey = null, timers = {}, later = false }) {
+export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now(), timeChoice = null, verdict = null, amount = null, liked = null, comment = '', fridgeKey = null, timers = {}, later = false }) {
   const today = todayString(new Date(finishedAt));
   const tookMinutes = Math.max(1, Math.round((finishedAt - startedAt) / 60000));
   const used = await useUp(fridgeKey, dinner, timers).catch(() => []);
   if (verdict) await dbPatch(`${hat}/cooking/kitchen/tried/${dinner.mealId}`, { name: dinner.name, minutes: dinner.minutes, verdict, date: today, tookMinutes, kind: dinner.kind, basedOn: dinner.basedOn || null }).catch(() => null);
   if (verdict === 'again') await saveKeeper(hat, { dinner, fridgeKey, timers, now: finishedAt }).catch(() => null);
-  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used, ...(amount ? { amount } : {}), ...(later ? { saidLater: Date.now() } : {}) });
+  const review = reviewFrom({ liked, comment, verdict });
+  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used, ...(amount ? { amount } : {}), ...(review ? { reviews: { [reviewerId()]: review } } : {}), ...(later ? { saidLater: Date.now() } : {}) });
   await clearCookingNow(hat);
 }
 
@@ -106,6 +127,6 @@ export const clearCookingNow = (hat) => dbPut(`${hat}/${NOW_PATH}`, null).catch(
  * Finished does (food out of the house, the kitchen's log, the verdict),
  * dated when the last step was taken.
  */
-export function logAteLater (hat, record, { verdict = null, amount = null, fridgeKey = null, timers = {} } = {}) {
-  return logCooked(hat, { dinner: dinnerOf(record), startedAt: record.startedAt, finishedAt: Math.max(Number(record.at) || 0, Number(record.startedAt) + 60000), timeChoice: record.timeChoice || null, verdict, amount, fridgeKey, timers, later: true });
+export function logAteLater (hat, record, { verdict = null, amount = null, liked = null, comment = '', fridgeKey = null, timers = {} } = {}) {
+  return logCooked(hat, { dinner: dinnerOf(record), startedAt: record.startedAt, finishedAt: Math.max(Number(record.at) || 0, Number(record.startedAt) + 60000), timeChoice: record.timeChoice || null, verdict, amount, liked, comment, fridgeKey, timers, later: true });
 }

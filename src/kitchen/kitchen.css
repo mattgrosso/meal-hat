@@ -157,6 +157,7 @@ body.kitchen-body .bug-report-trigger { left: auto !important; right: 20px; }
 .cook__verdict { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 .cook__verdict-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .cook__amount-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.cook__comment { width: 100%; font: inherit; font-size: var(--k-sm); padding: 12px 14px; border: 2px solid var(--k-line); border-radius: 12px; background: var(--k-surface); color: var(--k-text); resize: vertical; }
 
 .tonight__check { color: var(--k-accent); }
 

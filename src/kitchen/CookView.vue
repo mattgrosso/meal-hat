@@ -69,13 +69,26 @@
           <button v-for="choice in AMOUNTS" :key="choice.id" type="button" class="kbtn kbtn--huge" :class="{ 'kbtn--primary': amount === choice.id }" @click="amount = amount === choice.id ? null : choice.id">{{ choice.label }}</button>
         </div>
       </div>
-      <!-- A new dinner: one answer, and it is how the hat grows. -->
+      <!-- A new dinner: one answer, and it is how the hat grows. It is also
+           the like (data.js reviewFrom). -->
       <div v-if="dinner.kind !== 'standby'" class="cook__verdict">
         <p class="cook__eyebrow">Make it again sometime?</p>
         <div class="cook__verdict-actions">
           <button type="button" class="kbtn kbtn--huge" :class="{ 'kbtn--primary': verdict === 'again' }" @click="verdict = 'again'">Yes, again sometime</button>
           <button type="button" class="kbtn kbtn--huge" :class="{ 'kbtn--primary': verdict === 'no' }" @click="verdict = 'no'">Not for us</button>
         </div>
+      </div>
+      <!-- One of theirs: did they like it this time? (Matt, 2026-12-22.) -->
+      <div v-else class="cook__verdict">
+        <p class="cook__eyebrow">Did you like it?</p>
+        <div class="cook__verdict-actions">
+          <button type="button" class="kbtn kbtn--huge" :class="{ 'kbtn--primary': liked === 'yes' }" data-testid="cook-liked-yes" @click="liked = liked === 'yes' ? null : 'yes'">Yes</button>
+          <button type="button" class="kbtn kbtn--huge" :class="{ 'kbtn--primary': liked === 'no' }" @click="liked = liked === 'no' ? null : 'no'">Not really</button>
+        </div>
+      </div>
+      <div class="cook__verdict">
+        <label class="cook__eyebrow" for="cook-comment">Anything to remember for next time?</label>
+        <textarea id="cook-comment" v-model="comment" class="cook__comment" rows="2" maxlength="500" placeholder="More garlic. Natalie wants it without the spinach." data-testid="cook-comment" />
       </div>
     </section>
 
@@ -183,6 +196,8 @@ const saving = ref(false);
 const verdict = ref(null); // for a new dinner: 'again' | 'no'
 const AMOUNTS = [{ id: 'little', label: 'Too little' }, { id: 'right', label: 'About right' }, { id: 'much', label: 'Too much' }];
 const amount = ref(null); // 'little' | 'right' | 'much', or not said
+const liked = ref(null); // one of theirs: 'yes' | 'no', or not said
+const comment = ref('');
 const notHere = ref([]); // cards she says are not actually in the house
 const toggleNotHere = (cardId) => { notHere.value = notHere.value.includes(cardId) ? notHere.value.filter((id) => id !== cardId) : [...notHere.value, cardId]; };
 function reportNotHere () {
@@ -270,7 +285,7 @@ const cycleSound = () => { primeAudio(); sound.value = nextSoundMode(sound.value
 async function finish () {
   saving.value = true;
   try {
-    await logCooked(props.hat, { dinner: props.dinner, startedAt: props.startedAt, finishedAt: finishedAt.value || Date.now(), timeChoice: props.timeChoice, verdict: verdict.value, amount: amount.value, fridgeKey: props.fridgeKey, timers: props.house });
+    await logCooked(props.hat, { dinner: props.dinner, startedAt: props.startedAt, finishedAt: finishedAt.value || Date.now(), timeChoice: props.timeChoice, verdict: verdict.value, amount: amount.value, liked: liked.value, comment: comment.value, fridgeKey: props.fridgeKey, timers: props.house });
   } catch (error) {
     // Dinner is on the table either way; the log is a nicety.
     console.error('Could not save the dinner', error);

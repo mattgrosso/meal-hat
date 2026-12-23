@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import webpush from 'web-push';
 import apns from './apnsSend.cjs';
-import { dueNotices, recipients, prepTimeOf, creameryReadDue } from './plan.mjs';
+import { dueNotices, recipients, prepTimeOf, creameryReadDue, KIND_IDS } from './plan.mjs';
 import creameryRoute from '../creameryRoute.js';
 import creameryOrder from '../creameryOrder.js';
 import creameryCatalog from '../creamery.js';
@@ -137,7 +137,7 @@ async function sweepHat (hat, now) {
   const fridgeKey = await db(`${hat}/fridgeKey`);
   if (!fridgeKey) return sent;
   const creamery = await creameryDaily(fridgeKey, now).catch((error) => { console.error(`creamery read for ${hat} failed:`, error.message); return null; });
-  const anyone = ['cook', 'shop', 'check', 'prep'].some((kind) => recipients(push, kind).length);
+  const anyone = KIND_IDS.some((kind) => recipients(push, kind).length);
   if (!anyone) return sent;
   // A delivery that has come and isn't in the house yet (kept by the reads).
   let creameryArrived = null;
@@ -167,7 +167,7 @@ async function sweepHat (hat, now) {
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
   for (const notice of notices) {
-    for (const person of recipients(push, notice.kind).filter((p) => !notice.to || notice.to.includes(p.uid))) sent += await send(hat, person.uid, person.subscriptions, payloadFor(notice));
+    for (const person of recipients(push, notice.kind).filter((p) => (!notice.to || notice.to.includes(p.uid)) && !(notice.notTo || []).includes(p.uid))) sent += await send(hat, person.uid, person.subscriptions, payloadFor(notice));
   }
   if (notices.length) console.log(`${hat}: ${notices.map((n) => n.kind).join(', ')}`);
   return sent;

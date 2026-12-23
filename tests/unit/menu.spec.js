@@ -97,6 +97,24 @@ describe('what Claude is sent', () => {
     expect(buildMenuPrompt(said)).toMatch(/HOW MUCH THERE WAS[^\n]*\n- 2026-12-15: Tacos: too much/);
     expect(pantry.amounts).toBeUndefined(); // nothing said, nothing sent
   });
+
+  // Matt, 2026-12-22: "we can say whether we liked it or not, and leave a comment".
+  it('sends what each person said after dinner', () => {
+    const { pantry: said } = menuRequest({
+      timers,
+      catalog,
+      meals,
+      log: {
+        a: { name: 'Tortellini Soup', date: '2026-12-15', reviews: { matt: { liked: 'yes', comment: 'More  garlic next time', at: 1 }, carrie: { liked: 'no', at: 2 }, nat: { skipped: true, at: 3 } } },
+        b: { name: 'Tacos', date: '2026-12-14', reviews: { matt: { skipped: true, at: 1 } } }
+      },
+      now: NOW
+    });
+    expect(said.reviews).toEqual(['2026-12-15: Tortellini Soup: one liked it: "More garlic next time"; one did not like it']);
+    expect(menuRequestError(said)).toBeNull();
+    expect(buildMenuPrompt(said)).toMatch(/WHAT THEY SAID AFTER DINNER[^\n]*\n- 2026-12-15: Tortellini Soup/);
+    expect(pantry.reviews).toBeUndefined();
+  });
 });
 
 describe('the menu against the house as it stands', () => {

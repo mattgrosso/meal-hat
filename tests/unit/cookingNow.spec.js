@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { askDue, cookingRightNow, dinnerOf, nowRecord, progressOf, progressText, unfinished } from '../../src/store/cookingNow.js';
+import { askDue, cookingRightNow, dinnerOf, nowRecord, progressOf, progressText, reviewAskDue, reviewOf, reviewWaiting, unfinished } from '../../src/store/cookingNow.js';
 
 // Matt, 2026-12-22: his daughter cooked from the kitchen screens and nobody
 // tapped Finished, "and I don't see an easy way to do it".
@@ -40,5 +40,26 @@ describe('the dinner in progress', () => {
     expect(askDue(record, {}, 2.1 * H)).toBe(true);
     expect(askDue({ ...record, step: 0 }, {}, 2.1 * H)).toBe(false);
     expect(askDue(record, {}, 30 * H)).toBe(false);
+  });
+});
+
+describe('how was it, after a dinner was finished', () => {
+  const H = 3600000;
+  const now = 100 * H;
+  const log = {
+    old: { menu: true, name: 'Pesto Pasta', finishedAt: now - 30 * H },
+    soup: { menu: true, name: 'Tortellini Soup', startedAt: now - 3 * H, finishedAt: now - 2 * H, reviews: { wall: { liked: 'yes', at: 1 } } },
+    pizza: { offMenu: true, name: 'Pizza', finishedAt: now - H }
+  };
+  it('keeps only a like or a note', () => {
+    expect(reviewOf({ liked: 'yes', comment: '  more garlic ' }, 5)).toEqual({ liked: 'yes', comment: 'more garlic', at: 5 });
+    expect(reviewOf({ liked: 'maybe' })).toBeNull();
+    expect(reviewOf({ comment: 'x'.repeat(900) }, 1).comment).toHaveLength(500);
+  });
+  it('offers the newest finished dinner to whoever has not had their say', () => {
+    expect(reviewWaiting(log, 'matt', now)).toMatchObject({ id: 'soup', name: 'Tortellini Soup' });
+    expect(reviewWaiting(log, 'wall', now)).toBeNull(); // the older one is past 20 hours
+    expect(reviewAskDue(log, now)).toMatchObject({ id: 'soup' });
+    expect(reviewAskDue(log, now - 1.5 * H)).toBeNull(); // not an hour yet
   });
 });
