@@ -62,6 +62,50 @@
       <h1 class="cook__step-title">{{ dinner.name }}</h1>
       <p class="cook__step-text">{{ dinner.finish }}</p>
       <p class="cook__took">{{ tookMinutes }} minutes, start to table.</p>
+      <!-- Every dinner: was it made as written? (Carrie, 2026-12-29: "anytime we
+           make something you should ask if and how we modify the recipe".) A
+           change goes to the same reader as "We made it differently", and
+           after "That's right" only what it says was used leaves the house.
+           Not answering means as written. -->
+      <div class="cook__verdict" data-testid="cook-as-written">
+        <p class="cook__eyebrow">Did you make it as written?</p>
+        <div class="cook__verdict-actions">
+          <button type="button" class="kbtn kbtn--huge" :class="{ 'kbtn--primary': change.answer === 'same' }" :disabled="change.state === 'working'" data-testid="cook-same" @click="asWritten">Just like this</button>
+          <button type="button" class="kbtn kbtn--huge" :class="{ 'kbtn--primary': change.answer === 'changed' }" :disabled="change.state === 'working'" data-testid="cook-changed" @click="openChange">We changed it</button>
+        </div>
+        <template v-if="change.answer === 'changed'">
+          <template v-if="change.state === 'done'">
+            <p class="cook__step-text">“{{ change.text }}”</p>
+            <p class="cook__took">{{ change.result.uses.length ? `Finished takes out ${usedWords(change.result.uses)}.` : 'Finished takes nothing out of the house.' }}</p>
+            <button type="button" class="kbtn kbtn--quiet" @click="change.state = 'confirm'">Change that</button>
+          </template>
+          <template v-else-if="change.state === 'confirm'">
+            <p class="cook__step-text">{{ change.result.uses.length ? 'This comes out of the house:' : 'Nothing comes out of the house for that.' }}</p>
+            <ul v-if="change.result.uses.length" class="made__uses" data-testid="cook-change-uses">
+              <li v-for="use in change.result.uses" :key="use.cardId">
+                <span class="made__food">{{ use.title }}</span>
+                <span class="made__amount">{{ use.amount }}</span>
+                <button type="button" class="made__drop" :aria-label="`Leave ${use.title} alone`" @click="dropChangeUse(use.cardId)">&times;</button>
+              </li>
+            </ul>
+            <div class="cook__verdict-actions">
+              <button type="button" class="kbtn kbtn--primary kbtn--huge" data-testid="cook-change-yes" @click="change.state = 'done'">That's right</button>
+              <button type="button" class="kbtn kbtn--huge" @click="change.state = 'idle'">Say it again</button>
+            </div>
+          </template>
+          <p v-else-if="change.state === 'working'" class="cook__step-text">Working out what that used… “{{ change.text }}”</p>
+          <template v-else>
+            <p v-if="change.state === 'listening'" class="cook__step-text">Listening… {{ change.heard }}</p>
+            <p v-else-if="change.error" class="cook__step-text made__error" role="alert">{{ change.error }}</p>
+            <p v-else class="cook__took">Say what went in and what you left out: “Swiss instead of cheddar, no soup”.</p>
+            <form class="made__form" @submit.prevent="askChange(change.text)">
+              <input v-model="change.text" class="made__input" type="text" aria-label="How you changed it" placeholder="We changed…" enterkeyhint="done" autocomplete="off" data-testid="cook-change-text">
+              <button type="submit" class="kbtn" :disabled="!change.text.trim()" data-testid="cook-change-send">That's it</button>
+            </form>
+            <button v-if="canListen" type="button" class="kbtn kbtn--huge" @click="change.state === 'listening' ? stopChangeListening() : listenForChange()">{{ change.state === 'listening' ? 'Stop listening' : 'Say it' }}</button>
+          </template>
+        </template>
+      </div>
       <!-- Every dinner: was there enough? It sizes the next menu (Matt, 2026-12-18). -->
       <div class="cook__verdict">
         <p class="cook__eyebrow">How much was there?</p>
@@ -142,7 +186,7 @@
           <button v-if="current.timer && !timerStartedHere" type="button" class="kbtn kbtn--primary kbtn--huge cook__go" @click="startTimerAndGo">Done. Start {{ current.timer.minutes }} min timer</button>
           <button v-else type="button" class="kbtn kbtn--primary kbtn--huge cook__go" @click="forward">{{ step === dinner.steps.length - 1 ? 'Done. Dinner is ready' : 'Done. Next' }}</button>
         </template>
-        <button v-else type="button" class="kbtn kbtn--primary kbtn--huge cook__go" :disabled="saving" @click="finish">{{ saving ? 'Saving…' : 'Finished' }}</button>
+        <button v-else type="button" class="kbtn kbtn--primary kbtn--huge cook__go" :disabled="saving || changePending" data-testid="cook-finished" @click="finish">{{ saving ? 'Saving…' : changePending ? 'Say how you changed it first' : 'Finished' }}</button>
       </div>
       <button v-if="phase === 'steps' && current.timer && !timerStartedHere" type="button" class="kbtn kbtn--quiet cook__skip" @click="forward">Next without the timer</button>
     </footer>
@@ -170,6 +214,8 @@ import { askContext, askDinner, passOnAppRequest, stepAloud, voiceOrder } from '
 import { speakable } from './voice.js';
 import { clearBusy, markBusy } from '@/utils/appUpdate.js';
 import { clearCookingNow, logCooked, saveCookingNow } from './data.js';
+import { askCooked } from './menu.js';
+import { differentlySaid } from '../store/cookingNow.js';
 
 const props = defineProps({
   hat: { type: String, required: true },
@@ -177,6 +223,7 @@ const props = defineProps({
   startedAt: { type: Number, required: true },
   fridgeKey: { type: String, default: null },
   house: { type: Object, default: () => ({}) }, // the fridge's cards, by id
+  catalog: { type: Object, default: () => ({}) }, // for reading "We changed it"
   timeChoice: { type: Number, default: null }
 });
 const emit = defineEmits(['finished', 'quit', 'missing']);
@@ -282,10 +329,54 @@ const addMinute = (id) => { timers.value = timers.value.map((timer) => (timer.id
 const dismiss = (id) => { timers.value = timers.value.map((timer) => (timer.id === id ? { ...timer, dismissed: true } : timer)); };
 const cycleSound = () => { primeAudio(); sound.value = nextSoundMode(sound.value); };
 
+// --- "Did you make it as written?" ---------------------------------------------
+// answer: null (not said: as written) | 'same' | 'changed'.
+// state: idle | listening | working | confirm (the reader's answer) | done ("That's right").
+const change = reactive({ answer: null, state: 'idle', text: '', heard: '', error: '', result: null });
+const changePending = computed(() => change.answer === 'changed' && change.state !== 'done');
+const usedWords = (uses) => {
+  const names = uses.map((use) => use.title);
+  return names.length <= 3 ? names.join(', ').replace(/, ([^,]*)$/, ' and $1') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
+};
+function asWritten () {
+  stopChangeListening();
+  Object.assign(change, { answer: change.answer === 'same' ? null : 'same', state: 'idle', error: '', result: null });
+}
+function openChange () {
+  if (change.answer === 'changed') { stopChangeListening(); Object.assign(change, { answer: null, state: 'idle', error: '', result: null }); return; }
+  Object.assign(change, { answer: 'changed', state: 'idle', error: '', result: null });
+}
+function listenForChange () {
+  Object.assign(change, { state: 'listening', heard: '', error: '' });
+  try { shell().listen(); } catch { Object.assign(change, { state: 'idle', error: 'This screen cannot listen. Type it instead.' }); }
+}
+function stopChangeListening () {
+  if (change.state !== 'listening') return;
+  change.state = 'idle';
+  try { shell()?.stopListening?.(); } catch { /* fine */ }
+}
+async function askChange (said) {
+  const text = String(said || '').trim();
+  if (!text || change.state === 'working') return;
+  Object.assign(change, { text, state: 'working', error: '' });
+  try {
+    const record = { name: props.dinner.name, uses: props.dinner.uses };
+    const result = await askCooked({ fridgeKey: props.fridgeKey, said: differentlySaid(record, props.house, text), timers: props.house, catalog: props.catalog });
+    if (!result.understood) { Object.assign(change, { state: 'idle', error: result.reply || 'Could not tell what changed. Say it again in a few words.' }); return; }
+    Object.assign(change, { state: 'confirm', result });
+  } catch (error) {
+    console.warn('Could not work out the change:', error?.message || error);
+    Object.assign(change, { state: 'idle', error: 'Could not work that out just now. Try again, or tap Just like this.' });
+  }
+}
+function dropChangeUse (cardId) { change.result = { ...change.result, uses: change.result.uses.filter((use) => use.cardId !== cardId) }; }
+
 async function finish () {
+  if (changePending.value) return;
   saving.value = true;
   try {
-    await logCooked(props.hat, { dinner: props.dinner, startedAt: props.startedAt, finishedAt: finishedAt.value || Date.now(), timeChoice: props.timeChoice, verdict: verdict.value, amount: amount.value, liked: liked.value, comment: comment.value, fridgeKey: props.fridgeKey, timers: props.house });
+    const changed = change.answer === 'changed' && change.state === 'done' ? { said: change.text, name: change.result.name, uses: change.result.uses } : null;
+    await logCooked(props.hat, { dinner: props.dinner, startedAt: props.startedAt, finishedAt: finishedAt.value || Date.now(), timeChoice: props.timeChoice, verdict: verdict.value, amount: amount.value, liked: liked.value, comment: comment.value, fridgeKey: props.fridgeKey, timers: props.house, changed });
   } catch (error) {
     // Dinner is on the table either way; the log is a nicety.
     console.error('Could not save the dinner', error);
@@ -383,6 +474,15 @@ function obey (order) {
 function heard (event) {
   if (!event) return;
   if (event.type === 'spoken') { const then = afterSpeech; afterSpeech = null; then?.(); return; }
+  // Saying how the recipe was changed, on the finish screen.
+  if (change.state === 'listening') {
+    if (event.type === 'partial') { change.heard = event.text; return; }
+    if (event.type === 'listening') return;
+    change.state = 'idle';
+    if (event.type === 'final' && String(event.text || '').trim()) askChange(event.text);
+    else if (event.type === 'error' && event.text !== 'nothing') change.error = event.text === 'unavailable' ? 'This screen cannot listen. Type it instead.' : `Could not listen (${event.text}).`;
+    return;
+  }
   if (!ask.talking) return;
   if (event.type === 'partial') ask.heard = event.text;
   else if (event.type === 'final') {

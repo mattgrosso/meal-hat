@@ -8,6 +8,13 @@
       <h2 class="rv-title">{{ waiting.name }}</h2>
       <p class="rv-muted">{{ whenText }}</p>
       <template v-if="!rightNow">
+        <!-- Carrie, 2026-12-29: ask "if and how we modify the recipe". A change
+             goes to "We made it differently" below; not answering is as written. -->
+        <p class="ate__q">Did you make it as written?</p>
+        <div class="rv-chips">
+          <button type="button" class="rv-chip" :class="{ 'is-on': asWritten }" :disabled="saving" data-testid="ate-same" @click="asWritten = !asWritten">Just like this</button>
+          <button type="button" class="rv-chip" :class="{ 'is-on': made.open && made.from }" :disabled="saving || made.open" data-testid="ate-differently" @click="openDifferently">We changed it</button>
+        </div>
         <template v-if="waiting.kind === 'new' || waiting.kind === 'twist'">
           <p class="ate__q">Would you make it again?</p>
           <div class="rv-chips">
@@ -31,7 +38,6 @@
         <p v-if="error" class="rv-problem" role="alert">{{ error }}</p>
         <div class="ate__actions">
           <button type="button" class="btn btn-primary" :disabled="saving || !houseLoaded" data-testid="ate-yes" @click="ateIt">{{ saving ? 'Saving…' : 'We ate it' }}</button>
-          <button type="button" class="rv-link" :disabled="saving || made.open" data-testid="ate-differently" @click="openDifferently">We made it differently</button>
           <button type="button" class="rv-link" :disabled="saving" data-testid="ate-no" @click="didNotMake">We didn't make it</button>
         </div>
       </template>
@@ -61,7 +67,7 @@
          tonight or last night (the same reader as the wall's "We made
          something else"). -->
     <section v-if="made.open" class="rv-card" data-testid="ate-else">
-      <p class="rv-label ate__eyebrow">{{ made.from ? `Instead of ${made.from.name}` : 'Not from the menu' }}</p>
+      <p class="rv-label ate__eyebrow">{{ made.from ? `How you changed ${made.from.name}` : 'Not from the menu' }}</p>
       <template v-if="made.state === 'confirm'">
         <h2 class="rv-title">{{ made.result.name }}</h2>
         <p class="rv-muted">{{ made.result.uses.length ? 'This comes out of the house:' : 'Nothing comes out of the house for that.' }}</p>
@@ -77,7 +83,7 @@
         </div>
       </template>
       <template v-else>
-        <h2 class="rv-title">{{ made.from ? 'What did you make?' : 'What did you eat?' }}</h2>
+        <h2 class="rv-title">{{ made.from ? 'How did you make it?' : 'What did you eat?' }}</h2>
         <div v-if="!made.from" class="rv-chips" role="group" aria-label="When">
           <button type="button" class="rv-chip" :class="{ 'is-on': made.when === 'tonight' }" :aria-pressed="made.when === 'tonight' ? 'true' : 'false'" @click="made.when = 'tonight'">Tonight</button>
           <button type="button" class="rv-chip" :class="{ 'is-on': made.when === 'last' }" :aria-pressed="made.when === 'last' ? 'true' : 'false'" @click="made.when = 'last'">Last night</button>
@@ -127,6 +133,7 @@ const amount = ref(null);
 const LIKES = [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'Not really' }];
 const liked = ref(null);
 const comment = ref('');
+const asWritten = ref(false); // "Just like this": nothing else to do, it is what "We ate it" assumes
 const saving = ref(false);
 const error = ref('');
 let poll = null;

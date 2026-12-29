@@ -54,6 +54,21 @@ describe('what Claude is sent', () => {
     expect(JSON.stringify(pantry.inventory)).not.toMatch(/daysLeft|"seen":/);
   });
 
+  // Carrie, 2026-12-29: "anytime we make something you should ask if and how
+  // we modify the recipe". The menu hears how, in their words.
+  it('tells the menu how a dinner was changed from the recipe', () => {
+    const log = {
+      a: { name: 'Grilled Cheese and Soup', date: '2026-12-14', tookMinutes: 18, changed: { said: 'Swiss instead of cheddar,\n no soup' } },
+      b: { name: 'Pizza Toast', date: '2026-12-13', offMenu: true, said: 'pizza toast, no olives', instead: { name: 'Pesto Pasta' } },
+      c: { name: 'Leftovers', date: '2026-12-12', offMenu: true, said: 'leftovers' }
+    };
+    expect(menuRequest({ timers, log, now: NOW }).pantry.recent).toEqual([
+      '2026-12-14: Grilled Cheese and Soup (took 18 minutes), changed from the recipe: "Swiss instead of cheddar, no soup"',
+      '2026-12-13: Pizza Toast, made instead of the menu\'s Pesto Pasta: "pizza toast, no olives"',
+      '2026-12-12: Leftovers'
+    ]);
+  });
+
   it('names the foods the house keeps in, and the plan is told to restock them', () => {
     const cat = { ...catalog, c: { id: 'c', name: 'Coffee', staple: true }, e: { id: 'e', name: 'Eggs', staple: true, notShopped: true }, o: { id: 'o', name: 'Oat milk', staple: true } };
     const sent = menuRequest({ timers, catalog: cat, now: NOW }).pantry;

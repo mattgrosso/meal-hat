@@ -93,10 +93,18 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
   }).slice(0, 80);
 
   const since = iso(new Date(now.getTime() - 21 * DAY));
+  // How they changed it, in their words (Finished's "We changed it", or "We
+  // made it differently" on a dinner left without Finished; 2026-12-29).
+  const quoted = (text) => `"${String(text).replace(/\s+/g, ' ').trim().slice(0, 200)}"`;
+  const howChanged = (entry) => {
+    if (entry.changed?.said) return `, changed from the recipe: ${quoted(entry.changed.said)}`;
+    if (entry.instead?.name && entry.said) return `, made instead of the menu's ${String(entry.instead.name).slice(0, 80)}: ${quoted(entry.said)}`;
+    return '';
+  };
   const line = (text) => String(text).slice(0, 300);
   const recent = list(log).filter((entry) => entry.name && toDay(entry.date) >= since)
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-    .map((entry) => line(`${toDay(entry.date)}: ${entry.name}${entry.tookMinutes ? ` (took ${entry.tookMinutes} minutes)` : ''}`)).slice(0, 30);
+    .map((entry) => line(`${toDay(entry.date)}: ${entry.name}${entry.tookMinutes ? ` (took ${entry.tookMinutes} minutes)` : ''}${howChanged(entry)}`)).slice(0, 30);
   const keepers = list(tried).filter((t) => t.verdict === 'again' && t.name).map((t) => line(t.name)).slice(0, 30);
   const passed = {};
   for (const pass of list(passes)) if (pass.name && toDay(pass.date) >= since) passed[pass.name] = (passed[pass.name] || 0) + 1;

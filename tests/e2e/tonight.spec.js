@@ -493,3 +493,92 @@ test('a dinner made differently takes out only what was really used', async ({ p
   await put(`fridge/${key}`, 'null');
   await put(`${HAT}/cooking/kitchen/log`, 'null');
 });
+
+// Carrie, 2026-12-29: "anytime we make something you should ask if and how we
+// modify the recipe". Finished asks "Did you make it as written?"; "We changed
+// it" goes to the same reader as "We made it differently", and after "That's
+// right" only what it answers comes out of the house. The log keeps her words.
+test('Finished asks whether it was made as written, and a change takes out only what was used', async ({ page, request }) => {
+  await page.setViewportSize({ width: 800, height: 1280 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+
+  const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+  const read = async (path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
+  const at = Date.now();
+  const key = 'chgdchgdchgdchgdchgdchgdchgdchgd';
+  await put(`fridge/${key}`, {
+    timers: { bread: { title: 'CW Sourdough', expiryDate: inDays(5) }, cheddar: { title: 'CW Cheddar', expiryDate: inDays(20) }, swiss: { title: 'CW Swiss', expiryDate: inDays(20) }, soup: { title: 'CW Tomato Soup', expiryDate: inDays(300), quantity: 2 } },
+    menuWanted: at,
+    menu: {
+      madeAt: at,
+      madeFor: at,
+      note: '',
+      buy: [],
+      dinners: [{
+        id: 'd1',
+        name: 'CW Grilled Cheese and Soup',
+        kind: 'standby',
+        minutes: 20,
+        line: '',
+        forCarrie: '',
+        basics: [],
+        finish: 'Plates.',
+        uses: [{ cardId: 'bread', amount: '4 slices', packages: 0.5 }, { cardId: 'cheddar', amount: '4 slices', packages: 0.5 }, { cardId: 'soup', amount: '1 can', packages: 1 }],
+        steps: [{ title: 'Butter the bread', text: 'Both sides.' }]
+      }]
+    }
+  });
+  await put(`${HAT}/fridgeKey`, JSON.stringify(key));
+  await put(`${HAT}/cooking/kitchen/log`, 'null');
+
+  await page.reload();
+  await page.locator('.rv-dinner', { hasText: 'CW Grilled Cheese and Soup' }).click({ timeout: 15000 });
+  // The reader's stand-in goes in once the app has loaded: '**/scan**' also matches app modules.
+  let asked = null;
+  await page.route('**/scan**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      const body = JSON.parse(req.postData() || '{}');
+      if (body.pantry?.kind !== 'cooked') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'failed', error: 'not in this test' }) });
+      asked = body.pantry;
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ jobId: '00000000-0000-4000-8000-000000000011', status: 'pending' }) });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'done', kind: 'cooked', understood: true, name: 'Grilled Cheese with Swiss', reply: '', uses: [{ cardId: 'bread', amount: '4 slices', packages: 0.5 }, { cardId: 'swiss', amount: '4 slices', packages: 1 }] })
+    });
+  });
+
+  await page.getByTestId('dinner-cook').click();
+  await page.getByRole('button', { name: /Got it all/ }).click();
+  await page.getByRole('button', { name: /Done\. Dinner is ready/ }).click();
+
+  await expect(page.getByTestId('cook-as-written')).toContainText('Did you make it as written?');
+  await page.getByTestId('cook-changed').click();
+  await expect(page.getByTestId('cook-finished'), 'Finished waits for the change to be said').toBeDisabled();
+  await page.getByTestId('cook-change-text').fill('Swiss instead of cheddar, no soup');
+  await page.getByTestId('cook-change-send').click();
+  await expect(page.getByTestId('cook-change-uses')).toContainText('CW Swiss', { timeout: 15000 });
+  expect(asked.said).toContain('"CW Grilled Cheese and Soup"');
+  expect(asked.said.endsWith('Swiss instead of cheddar, no soup')).toBe(true);
+  await page.getByTestId('cook-change-yes').click();
+  await expect(page.getByTestId('cook-as-written')).toContainText('Finished takes out CW Sourdough and CW Swiss.');
+  await page.screenshot({ path: 'test-results/cook-changed.png' });
+  await page.getByTestId('cook-finished').click();
+
+  await expect(page.getByTestId('tonight-summary')).toBeVisible({ timeout: 15000 });
+  await expect.poll(async () => (await read(`fridge/${key}/timers`)) || {}, { timeout: 8000 }).toEqual({
+    bread: { title: 'CW Sourdough', expiryDate: expect.any(String), quantity: 0.5 },
+    cheddar: { title: 'CW Cheddar', expiryDate: expect.any(String) },
+    soup: { title: 'CW Tomato Soup', expiryDate: expect.any(String), quantity: 2 }
+  });
+  const logged = Object.values(await read(`${HAT}/cooking/kitchen/log`) || {}).find((entry) => entry.name === 'CW Grilled Cheese and Soup');
+  expect(logged).toMatchObject({ menu: true, changed: { said: 'Swiss instead of cheddar, no soup', name: 'Grilled Cheese with Swiss' } });
+
+  await put(`${HAT}/fridgeKey`, 'null');
+  await put(`fridge/${key}`, 'null');
+  await put(`${HAT}/cooking/kitchen/log`, 'null');
+});

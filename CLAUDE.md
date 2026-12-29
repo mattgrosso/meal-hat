@@ -1837,3 +1837,20 @@ any like and note from the phone's card kept, the cook closed. The tablet's
 "We made something else" gained "Tonight / Last night" like the phone's
 (last night by default before noon). Test: the last one in
 `tests/e2e/tonight.spec.js`.
+
+### "Did you make it as written?" (2026-12-29, 2.42.0)
+
+Carrie, on the tablet: "anytime we make something you should ask if and how
+we modify the recipe". Finished (`kitchen/CookView.vue`) asks it first: "Just
+like this" or "We changed it". A change is said or typed and goes to the
+"something else" reader (`askCooked`, with `differentlySaid` naming the
+dinner and what it meant to use); Finished stays disabled until "That's
+right", and then only what the reader answered comes out of the house
+(`data.js logCooked` `changed: { said, name, uses }`; the log entry keeps
+`changed: { said, name }` and stays a menu dinner). Not answering means as
+written. On the phone's "Cooked earlier" card (`AteBox.vue`) the same
+question's "We changed it" opens "We made it differently". The menu hears
+both in `recent` (`menuRequest` `howChanged`). Not done (Matt's call, for
+later): "make it this way from now on" for one of Our dinners. Test: the
+last one in `tests/e2e/tonight.spec.js` (the reader's stand-in is routed
+after the page loads: `**/scan**` also matches app modules).

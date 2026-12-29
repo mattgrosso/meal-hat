@@ -128,14 +128,20 @@ export const logPass = (hat, { mealId, name, minutes }) =>
  * its food comes out of the fridge, it goes in the kitchen's log (how long it
  * REALLY took), and a new one or a twist she would make again is remembered.
  */
-export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now(), timeChoice = null, verdict = null, amount = null, liked = null, comment = '', fridgeKey = null, timers = {}, later = false }) {
+// `changed`: "Did you make it as written?" answered "We changed it" (Finished,
+// 2026-12-29): { said, name, uses }, their words and what the reader worked
+// out the dinner really used. Only that comes out of the house, and the log
+// keeps their words so the next menu hears how they make it.
+export async function logCooked (hat, { dinner, startedAt, finishedAt = Date.now(), timeChoice = null, verdict = null, amount = null, liked = null, comment = '', fridgeKey = null, timers = {}, later = false, changed = null }) {
   const today = todayString(new Date(finishedAt));
   const tookMinutes = Math.max(1, Math.round((finishedAt - startedAt) / 60000));
-  const used = await useUp(fridgeKey, dinner, timers).catch(() => []);
+  const asMade = changed && Array.isArray(changed.uses) ? { ...dinner, uses: changed.uses } : dinner;
+  const used = await useUp(fridgeKey, asMade, timers).catch(() => []);
+  const change = changed && String(changed.said || '').trim() ? { said: String(changed.said).trim().slice(0, 300), ...(changed.name ? { name: String(changed.name).slice(0, 120) } : {}) } : null;
   if (verdict) await dbPatch(`${hat}/cooking/kitchen/tried/${dinner.mealId}`, { name: dinner.name, minutes: dinner.minutes, verdict, date: today, tookMinutes, kind: dinner.kind, basedOn: dinner.basedOn || null }).catch(() => null);
   if (verdict === 'again') await saveKeeper(hat, { dinner, fridgeKey, timers, now: finishedAt }).catch(() => null);
   const review = reviewFrom({ liked, comment, verdict });
-  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used, ...(amount ? { amount } : {}), ...(review ? { reviews: { [reviewerId()]: review } } : {}), ...(later ? { saidLater: Date.now() } : {}) });
+  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, menu: true, kind: dinner.kind, basedOn: dinner.basedOn || null, verdict, name: dinner.name, date: today, startedAt, finishedAt, tookMinutes, saidMinutes: dinner.minutes, timeChoice, used, ...(amount ? { amount } : {}), ...(review ? { reviews: { [reviewerId()]: review } } : {}), ...(later ? { saidLater: Date.now() } : {}), ...(change ? { changed: change } : {}) });
   await clearCookingNow(hat);
 }
 

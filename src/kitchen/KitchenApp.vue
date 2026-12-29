@@ -21,6 +21,7 @@
         :started-at="cooking.startedAt"
         :fridge-key="data.fridgeKey"
         :house="data.timers"
+        :catalog="data.catalog"
         @missing="onMissing"
         :time-choice="cooking.timeChoice"
         @finished="onFinished"
