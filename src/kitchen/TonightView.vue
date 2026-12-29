@@ -23,7 +23,7 @@
     </section>
 
     <section v-else-if="made.open" class="tonight__block made" data-testid="made-else">
-      <p class="tonight__eyebrow">Not from the menu</p>
+      <p class="tonight__eyebrow">{{ made.from ? `Instead of ${made.from.name}` : 'Not from the menu' }}</p>
       <template v-if="made.state === 'confirm'">
         <h1 class="tonight__name">{{ made.result.name }}</h1>
         <p v-if="made.result.uses.length" class="tonight__why">This comes out of the house:</p>
@@ -46,8 +46,13 @@
       </template>
       <template v-else>
         <h1 class="tonight__ask">What did you make?</h1>
+        <div v-if="!made.from" class="made__when" role="group" aria-label="When">
+          <button type="button" class="kbtn" :class="{ 'kbtn--primary': made.when === 'tonight' }" :aria-pressed="made.when === 'tonight' ? 'true' : 'false'" data-testid="made-tonight" @click="made.when = 'tonight'">Tonight</button>
+          <button type="button" class="kbtn" :class="{ 'kbtn--primary': made.when === 'last' }" :aria-pressed="made.when === 'last' ? 'true' : 'false'" data-testid="made-last-night" @click="made.when = 'last'">Last night</button>
+        </div>
         <p v-if="made.state === 'listening'" class="tonight__why">Listening… {{ made.heard }}</p>
         <p v-else-if="made.error" class="tonight__why made__error" role="alert">{{ made.error }}</p>
+        <p v-else-if="made.from" class="tonight__why">Say what went in and what you left out: “grilled cheese with Swiss on the sourdough, ham in one, no soup”.</p>
         <p v-else class="tonight__why">Say it or type it: “we made homemade pizza”, “leftovers”, “we got takeaway”.</p>
         <form class="made__form" @submit.prevent="askMade(made.text)">
           <input v-model="made.text" class="made__input" type="text" aria-label="What you made" placeholder="We made…" enterkeyhint="done" autocomplete="off">
@@ -75,6 +80,7 @@
       <p class="tonight__why">Nobody tapped Finished. Did you eat it?</p>
       <div class="tonight__actions">
         <button type="button" class="kbtn kbtn--primary kbtn--huge" :disabled="ateSaving" @click="ateIt">{{ ateSaving ? 'Saving…' : 'We ate it' }}</button>
+        <button type="button" class="kbtn kbtn--huge" :disabled="ateSaving" data-testid="wall-differently" @click="openDifferently">We made it differently</button>
         <button type="button" class="kbtn kbtn--huge" :disabled="ateSaving" @click="notMade">We didn't make it</button>
       </div>
     </section>
@@ -155,8 +161,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { TIME_CHOICES, menuOffers, askCooked } from './menu.js';
-import { clearCookingNow, logAteLater, logPass, logMadeElse, todayString } from './data.js';
-import { cookingRightNow, unfinished } from '../store/cookingNow.js';
+import { clearCookingNow, logAteLater, logMadeDifferently, logPass, logMadeElse, todayString } from './data.js';
+import { cookingRightNow, differentlySaid, unfinished } from '../store/cookingNow.js';
 import { buildStamp, forceRefresh } from '@/utils/buildStamp.js';
 import { primeAudio } from './timers.js';
 import AskDinner from '@/components/AskDinner.vue';
@@ -246,13 +252,21 @@ async function notMade () {
 }
 
 // --- we made something else ---------------------------------------------------
-const made = reactive({ open: false, state: 'idle', text: '', heard: '', error: '', result: null, saving: false });
+// `from`: the unfinished cook it replaces ("We made it differently"), or null.
+// `when`: tonight or last night, for something else said the morning after.
+const made = reactive({ open: false, when: 'tonight', from: null, state: 'idle', text: '', heard: '', error: '', result: null, saving: false });
 const canSayMade = computed(() => !made.open && !props.loading && !(props.resume && resumeName.value) && !leftOver.value && !(cookedToday.value && !another.value) && Boolean(props.data.fridgeKey));
 const shell = () => (typeof window !== 'undefined' ? window.KitchenShell : null);
 const canListen = ref(false);
 function resetMade () { Object.assign(made, { state: 'idle', text: '', heard: '', error: '', result: null, saving: false }); }
-function openMade () { resetMade(); made.open = true; }
-function closeMade () { stopListening(); made.open = false; resetMade(); }
+function openMade () { resetMade(); Object.assign(made, { open: true, from: null, when: new Date().getHours() < 12 ? 'last' : 'tonight' }); }
+function openDifferently () {
+  const record = leftOver.value;
+  if (!record) return;
+  openMade();
+  made.from = record;
+}
+function closeMade () { stopListening(); made.open = false; made.from = null; resetMade(); }
 function startListening () {
   made.heard = ''; made.error = ''; made.state = 'listening';
   try { shell().listen(); } catch { made.state = 'idle'; made.error = 'This screen cannot listen. Type it instead.'; }
@@ -274,7 +288,8 @@ async function askMade (said) {
   if (!text || made.state === 'working') return;
   Object.assign(made, { text, state: 'working', error: '' });
   try {
-    const result = await askCooked({ fridgeKey: props.data.fridgeKey, said: text, timers: props.data.timers, catalog: props.data.catalog });
+    const sent = made.from ? differentlySaid(made.from, props.data.timers, text) : text;
+    const result = await askCooked({ fridgeKey: props.data.fridgeKey, said: sent, timers: props.data.timers, catalog: props.data.catalog });
     if (!result.understood) { Object.assign(made, { state: 'idle', error: result.reply || 'Could not tell what that was. Say it again in a few words.' }); return; }
     Object.assign(made, { state: 'confirm', result });
   } catch (error) {
@@ -289,8 +304,14 @@ async function confirmMade () {
   if (made.saving || !made.result) return;
   made.saving = true;
   try {
-    await logMadeElse(props.hat, { name: made.result.name, uses: made.result.uses, said: made.text, fridgeKey: props.data.fridgeKey, timers: props.data.timers });
+    if (made.from) {
+      await logMadeDifferently(props.hat, made.from, { name: made.result.name, uses: made.result.uses, said: made.text, fridgeKey: props.data.fridgeKey, timers: props.data.timers });
+    } else {
+      const date = made.when === 'last' ? todayString(new Date(Date.now() - 86400000)) : todayString();
+      await logMadeElse(props.hat, { name: made.result.name, uses: made.result.uses, said: made.text, fridgeKey: props.data.fridgeKey, timers: props.data.timers, date });
+    }
     made.open = false;
+    made.from = null;
     resetMade();
     emit('refresh');
   } catch (error) {

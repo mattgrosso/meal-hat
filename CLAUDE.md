@@ -1819,3 +1819,21 @@ copies (`menus/<madeAt>.given`) list cards by name without ids, so a gone
 card on an older menu stays unnamed and off the button until the next menu.
 Tests: `tests/unit/dinnerMissing.spec.js`, the first test in
 `tests/e2e/tonight.spec.js`.
+
+### "We made it differently" (2026-12-29)
+
+Carrie, on the tablet, the day after: the menu's grilled cheese and soup
+became grilled cheese with Swiss (Matt's with ham), on the sourdough and her
+own bread, and no soup. Nobody had tapped Finished, and "Cooked earlier" only
+offered "We ate it" (would take the soup out too) and "We didn't make it"
+(takes nothing). Now it also offers "We made it differently", on the tablet
+(`TonightView.vue`) and the phone (`AteBox.vue`): the "something else" reader
+(`askCooked`, pantry kind `cooked`) is sent their words after the dinner they
+started and what it meant to use (`cookingNow.js differentlySaid`, made on the
+phone so the Lambda did not change), and after "That's right" only what it
+answered comes out (`data.js logMadeDifferently`): logged `offMenu` with
+`instead` (the menu dinner), dated the night of the last step (`nightOf`),
+any like and note from the phone's card kept, the cook closed. The tablet's
+"We made something else" gained "Tonight / Last night" like the phone's
+(last night by default before noon). Test: the last one in
+`tests/e2e/tonight.spec.js`.

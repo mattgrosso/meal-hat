@@ -126,3 +126,36 @@ export function reviewAskDue (log = {}, now = Date.now()) {
   const entry = reviewWaiting(log, null, now);
   return entry && now - Number(entry.finishedAt) >= ASK_AFTER_MS ? entry : null;
 }
+
+// --- "We made it differently" (2026-12-29) ------------------------------------
+// Carrie, on the tablet: the menu's grilled cheese and soup became grilled
+// cheese with Swiss (Matt's with ham), on the sourdough and her own bread, and
+// no soup. "We ate it" would have taken the soup out too and "We didn't make
+// it" nothing. So a dinner left unfinished can be told as it really went: the
+// "something else" reader hears what they say WITH the dinner they started,
+// and what it answers is what comes out of the house.
+
+/** The night a left-over cook belongs to: the day of its last step. */
+export function nightOf (record, toDay) {
+  const at = Number(record?.at) || Number(record?.startedAt) || Date.now();
+  return toDay(new Date(at));
+}
+
+/**
+ * What the reader is sent: the dinner they started, what the menu meant it to
+ * use (card titles from `timers`), then their own words. Their words always
+ * survive whole; the starting point is cut to fit the reader's 600 characters.
+ */
+export function differentlySaid (record, timers = {}, said = '') {
+  const own = String(said || '').trim().slice(0, 360);
+  const uses = list(record?.uses)
+    .map((use) => {
+      const title = timers?.[use.cardId]?.title;
+      return title ? `${title}${use.amount ? ` (${use.amount})` : ''}` : null;
+    })
+    .filter(Boolean);
+  let start = `They started "${String(record?.name || 'a dinner').slice(0, 80)}" from the app's menu`;
+  if (uses.length) start += `, which was going to use ${uses.join(', ')}`;
+  start = start.slice(0, 600 - own.length - 60);
+  return `${start}. They made it differently. What they made: ${own}`;
+}

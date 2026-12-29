@@ -5,7 +5,7 @@
 import { dbGet, dbPatch, dbPost, dbPut } from './db.js';
 import { loadMenu, menuDinner, useUp } from './menu.js';
 import { keeperMeal } from '../store/keeperMeal.js';
-import { NOW_PATH, dinnerOf, nowRecord, reviewOf } from '../store/cookingNow.js';
+import { NOW_PATH, dinnerOf, nightOf, nowRecord, reviewOf } from '../store/cookingNow.js';
 import { auth } from '@/firebase';
 
 /** Who is having their say: the signed-in person (the wall has its own account). */
@@ -84,12 +84,38 @@ export async function loadTonight (hat) {
  * food it used comes out of the house and it goes in the kitchen's log, so
  * tonight shows as cooked and the next menu knows what was eaten.
  */
-export async function logMadeElse (hat, { name, uses, said = '', fridgeKey = null, timers = {}, date = null }) {
+export async function logMadeElse (hat, { name, uses, said = '', fridgeKey = null, timers = {}, date = null, finishedAt = null, instead = null, liked = null, comment = '' }) {
   const at = Date.now();
   const dinner = { mealId: `else-${at}`, name: String(name).slice(0, 80), uses };
   const used = await useUp(fridgeKey, dinner, timers).catch(() => []);
-  // `date` is "last night" from the phone; otherwise today.
-  await dbPost(`${hat}/cooking/kitchen/log`, { mealId: dinner.mealId, offMenu: true, kind: 'own', name: dinner.name, date: date || todayString(new Date(at)), finishedAt: at, said: String(said).slice(0, 300), used });
+  const review = reviewFrom({ liked, comment });
+  // `date` is "last night"; otherwise today. `instead`: the menu dinner it was
+  // started as ("We made it differently").
+  await dbPost(`${hat}/cooking/kitchen/log`, {
+    mealId: dinner.mealId,
+    offMenu: true,
+    kind: 'own',
+    name: dinner.name,
+    date: date || todayString(new Date(at)),
+    finishedAt: Number(finishedAt) || at,
+    said: String(said).slice(0, 300),
+    used,
+    ...(instead ? { instead: { mealId: String(instead.mealId || ''), name: String(instead.name || '').slice(0, 120) }, startedAt: Number(instead.startedAt) || null } : {}),
+    ...(review ? { reviews: { [reviewerId()]: review } } : {})
+  });
+  return used;
+}
+
+/**
+ * "We made it differently": a dinner started on the kitchen screens and left
+ * without Finished, told as it really went (store/cookingNow.js). What the
+ * reader worked out comes out of the house, the night is the night it was
+ * cooked, and the cook is closed. `said` is their own words.
+ */
+export async function logMadeDifferently (hat, record, { name, uses, said = '', liked = null, comment = '', fridgeKey = null, timers = {} }) {
+  const finishedAt = Math.max(Number(record.at) || 0, Number(record.startedAt) + 60000);
+  const used = await logMadeElse(hat, { name, uses, said, fridgeKey, timers, date: nightOf(record, todayString), finishedAt, instead: record, liked, comment });
+  await clearCookingNow(hat);
   return used;
 }
 

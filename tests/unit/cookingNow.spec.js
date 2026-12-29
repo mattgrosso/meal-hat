@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { askDue, cookingRightNow, dinnerOf, nowRecord, progressOf, progressText, reviewAskDue, reviewOf, reviewWaiting, unfinished } from '../../src/store/cookingNow.js';
+import { askDue, cookingRightNow, differentlySaid, dinnerOf, nightOf, nowRecord, progressOf, progressText, reviewAskDue, reviewOf, reviewWaiting, unfinished } from '../../src/store/cookingNow.js';
 
 // Matt, 2026-12-22: his daughter cooked from the kitchen screens and nobody
 // tapped Finished, "and I don't see an easy way to do it".
@@ -61,5 +61,30 @@ describe('how was it, after a dinner was finished', () => {
     expect(reviewWaiting(log, 'wall', now)).toBeNull(); // the older one is past 20 hours
     expect(reviewAskDue(log, now)).toMatchObject({ id: 'soup' });
     expect(reviewAskDue(log, now - 1.5 * H)).toBeNull(); // not an hour yet
+  });
+});
+
+// Carrie, 2026-12-29: the menu's grilled cheese and soup, made with Swiss and
+// ham and no soup. "We made it differently" tells the reader both.
+describe('we made it differently', () => {
+  const record = { mealId: 'm1', name: 'Grilled Cheese and Tomato Soup', startedAt: 1000, at: 5000, uses: [{ cardId: 'c1', amount: '4 slices' }, { cardId: 'c2', amount: '1 can' }, { cardId: 'gone' }] };
+  const timers = { c1: { title: 'Sourdough' }, c2: { title: 'Tomato soup' } };
+  it('sends the dinner they started, what it meant to use, and their words', () => {
+    const said = differentlySaid(record, timers, 'Swiss on the sourdough, ham in one, no soup');
+    expect(said).toContain('"Grilled Cheese and Tomato Soup"');
+    expect(said).toContain('Sourdough (4 slices), Tomato soup (1 can)');
+    expect(said.endsWith('What they made: Swiss on the sourdough, ham in one, no soup')).toBe(true);
+  });
+  it('keeps their words whole and fits the reader', () => {
+    const many = { ...record, uses: Array.from({ length: 60 }, (_, i) => ({ cardId: `k${i}`, amount: 'some' })) };
+    const lots = Object.fromEntries(many.uses.map((u) => [u.cardId, { title: `A long food name ${u.cardId}` }]));
+    const words = 'x'.repeat(300);
+    const said = differentlySaid(many, lots, words);
+    expect(said.length).toBeLessThanOrEqual(600);
+    expect(said.endsWith(words)).toBe(true);
+  });
+  it('dates it to the night of the last step', () => {
+    const day = (d) => d.toISOString().slice(0, 10);
+    expect(nightOf({ startedAt: Date.UTC(2026, 11, 28, 22), at: Date.UTC(2026, 11, 28, 23) }, day)).toBe('2026-12-28');
   });
 });

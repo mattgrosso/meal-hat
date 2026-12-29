@@ -154,6 +154,7 @@ export default {
 <style scoped>
 .ask { --a-ink: #1c2530; --a-soft: #4a5560; --a-line: #dee2e6; --a-accent: #274c77; --a-on: #fff; --a-well: #fff; --a-good: #1f5e36; --a-bad: #b02a37;
   border: 2px solid var(--a-line); border-radius: 0.75rem; padding: 1rem; margin: 0 0 1rem; display: flex; flex-direction: column; gap: 0.75rem; color: var(--a-ink); min-width: 0; }
+
 .ask--wall { --a-ink: #f6f4ef; --a-soft: #b3ada5; --a-line: #34343a; --a-accent: #fb923c; --a-on: #14100b; --a-well: #1a1a1d; --a-good: #4ade80; --a-bad: #f87171;
   border: 0; padding: 0; margin: 0; gap: clamp(14px, 2.4vw, 24px); font-size: clamp(1.05rem, 2.9vw, 1.5rem); }
 .ask__title { font-size: 1.25rem; font-weight: 800; margin: 0; }

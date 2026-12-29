@@ -378,6 +378,7 @@ test('telling the kitchen we made something else takes its food out', async ({ p
   await navigateDirectly(page, '/kitchen');
   await page.getByRole('button', { name: 'We made something else' }).click({ timeout: 15000 });
   const panel = page.getByTestId('made-else');
+  await panel.getByTestId('made-tonight').click();
   await panel.getByLabel('What you made').fill('we made homemade pizza tonight');
   await panel.getByRole('button', { name: "That's it" }).click();
 
@@ -404,6 +405,89 @@ test('telling the kitchen we made something else takes its food out', async ({ p
   await page.screenshot({ path: 'test-results/made-else-done.png' });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow, 'the page must not scroll sideways').toBe(false);
+
+  await put(`${HAT}/fridgeKey`, 'null');
+  await put(`fridge/${key}`, 'null');
+  await put(`${HAT}/cooking/kitchen/log`, 'null');
+});
+
+// Carrie, 2026-12-29, on the tablet: the menu's grilled cheese and soup was
+// started, nobody tapped Finished, and what they made was different ("Swiss
+// cheese ... Matt had it with ham ... We didn't do the soup part"). "We made
+// it differently" tells the reader the dinner they started and her words; only
+// what it answers comes out, dated the night it was cooked, and the cook closes.
+test('a dinner made differently takes out only what was really used', async ({ page, request }) => {
+  await page.setViewportSize({ width: 800, height: 1280 });
+  await setupAuthAndDisableTutorial(page);
+  await navigateDirectly(page, '/');
+  await page.waitForSelector('.tonight-screen', { timeout: 15000 });
+
+  const put = (path, data) => request.put(`${DB}/${path}.json${NS}`, { headers: OWNER, data });
+  const read = async (path) => (await request.get(`${DB}/${path}.json${NS}`, { headers: OWNER })).json();
+  const at = Date.now();
+  const lastStep = at - 20 * 3600000;
+  const key = 'diffdiffdiffdiffdiffdiffdiffdiff';
+  await put(`fridge/${key}`, {
+    timers: { bread: { title: 'MD Sourdough', expiryDate: inDays(5) }, soup: { title: 'MD Tomato Soup', expiryDate: inDays(300), quantity: 2 }, swiss: { title: 'MD Swiss', expiryDate: inDays(20) }, ham: { title: 'MD Ham', expiryDate: inDays(4) } },
+    menuWanted: at,
+    menu: { madeAt: at, madeFor: at, note: '', buy: [], dinners: [] }
+  });
+  await put(`${HAT}/fridgeKey`, JSON.stringify(key));
+  await put(`${HAT}/cooking/kitchen/log`, 'null');
+  await put(`${HAT}/cooking/kitchen/now`, {
+    mealId: `menu-${at}-d9`,
+    name: 'MD Grilled Cheese and Soup',
+    minutes: 20,
+    kind: 'standby',
+    basedOn: null,
+    uses: [{ cardId: 'bread', amount: '4 slices', packages: 0.5 }, { cardId: 'soup', amount: '1 can', packages: 1 }],
+    steps: 4,
+    step: 3,
+    phase: 'steps',
+    startedAt: lastStep - 30 * 60000,
+    at: lastStep,
+    timeChoice: null
+  });
+
+  let asked = null;
+  await page.route('**/scan**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      const body = JSON.parse(req.postData() || '{}');
+      if (body.pantry?.kind !== 'cooked') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'failed', error: 'not in this test' }) });
+      asked = body.pantry;
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ jobId: '00000000-0000-4000-8000-000000000010', status: 'pending' }) });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'done', kind: 'cooked', understood: true, name: 'Grilled Cheese with Swiss and Ham', reply: '', uses: [{ cardId: 'bread', amount: '4 slices', packages: 0.5 }, { cardId: 'swiss', amount: '4 slices', packages: 0.3 }, { cardId: 'ham', amount: '2 slices', packages: 0.25 }] })
+    });
+  });
+
+  await navigateDirectly(page, '/kitchen');
+  await page.getByTestId('wall-differently').click({ timeout: 15000 });
+  const panel = page.getByTestId('made-else');
+  await expect(panel).toContainText('Instead of MD Grilled Cheese and Soup');
+  await expect(panel.getByTestId('made-last-night')).toHaveCount(0);
+  await panel.getByLabel('What you made').fill('grilled cheese with Swiss, Matt had ham in his, no soup');
+  await panel.getByRole('button', { name: "That's it" }).click();
+  await expect(panel.locator('.tonight__name')).toHaveText('Grilled Cheese with Swiss and Ham', { timeout: 15000 });
+  expect(asked.said).toContain('"MD Grilled Cheese and Soup"');
+  expect(asked.said).toContain('MD Tomato Soup (1 can)');
+  expect(asked.said.endsWith('grilled cheese with Swiss, Matt had ham in his, no soup')).toBe(true);
+  await page.screenshot({ path: 'test-results/made-differently.png' });
+  await panel.getByRole('button', { name: "That's right" }).click();
+
+  await expect.poll(async () => (await read(`fridge/${key}/timers`)) || {}, { timeout: 8000 }).toMatchObject({
+    bread: { title: 'MD Sourdough', quantity: 0.5 },
+    soup: { title: 'MD Tomato Soup', quantity: 2 }
+  });
+  const day = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  await expect.poll(async () => Object.values(await read(`${HAT}/cooking/kitchen/log`) || {}).find((entry) => entry.offMenu) || null, { timeout: 8000 })
+    .toMatchObject({ name: 'Grilled Cheese with Swiss and Ham', date: day(lastStep), finishedAt: lastStep, instead: { name: 'MD Grilled Cheese and Soup' } });
+  expect(await read(`${HAT}/cooking/kitchen/now`)).toBeNull();
+  await expect(page.getByTestId('wall-differently')).toHaveCount(0);
 
   await put(`${HAT}/fridgeKey`, 'null');
   await put(`fridge/${key}`, 'null');

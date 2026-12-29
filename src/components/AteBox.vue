@@ -31,6 +31,7 @@
         <p v-if="error" class="rv-problem" role="alert">{{ error }}</p>
         <div class="ate__actions">
           <button type="button" class="btn btn-primary" :disabled="saving || !houseLoaded" data-testid="ate-yes" @click="ateIt">{{ saving ? 'Saving…' : 'We ate it' }}</button>
+          <button type="button" class="rv-link" :disabled="saving || made.open" data-testid="ate-differently" @click="openDifferently">We made it differently</button>
           <button type="button" class="rv-link" :disabled="saving" data-testid="ate-no" @click="didNotMake">We didn't make it</button>
         </div>
       </template>
@@ -60,7 +61,7 @@
          tonight or last night (the same reader as the wall's "We made
          something else"). -->
     <section v-if="made.open" class="rv-card" data-testid="ate-else">
-      <p class="rv-label ate__eyebrow">Not from the menu</p>
+      <p class="rv-label ate__eyebrow">{{ made.from ? `Instead of ${made.from.name}` : 'Not from the menu' }}</p>
       <template v-if="made.state === 'confirm'">
         <h2 class="rv-title">{{ made.result.name }}</h2>
         <p class="rv-muted">{{ made.result.uses.length ? 'This comes out of the house:' : 'Nothing comes out of the house for that.' }}</p>
@@ -76,8 +77,8 @@
         </div>
       </template>
       <template v-else>
-        <h2 class="rv-title">What did you eat?</h2>
-        <div class="rv-chips" role="group" aria-label="When">
+        <h2 class="rv-title">{{ made.from ? 'What did you make?' : 'What did you eat?' }}</h2>
+        <div v-if="!made.from" class="rv-chips" role="group" aria-label="When">
           <button type="button" class="rv-chip" :class="{ 'is-on': made.when === 'tonight' }" :aria-pressed="made.when === 'tonight' ? 'true' : 'false'" @click="made.when = 'tonight'">Tonight</button>
           <button type="button" class="rv-chip" :class="{ 'is-on': made.when === 'last' }" :aria-pressed="made.when === 'last' ? 'true' : 'false'" @click="made.when = 'last'">Last night</button>
         </div>
@@ -87,6 +88,7 @@
         </form>
         <p v-if="made.state === 'working'" class="rv-muted">Working out what that used…</p>
         <p v-else-if="made.error" class="rv-problem" role="alert">{{ made.error }}</p>
+        <p v-else-if="made.from" class="rv-muted">Say what went in and what you left out: "grilled cheese with Swiss on the sourdough, ham in one, no soup".</p>
         <p v-else class="rv-muted">Type it or use the keyboard's mic: "leftovers", "we got takeaway", "pasta with the last of the pesto".</p>
       </template>
       <button type="button" class="rv-link" :disabled="made.saving" @click="closeMade">Never mind</button>
@@ -102,9 +104,9 @@
 // `?ate=1`, which brings this box into view.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { dbGet } from '@/kitchen/db.js';
-import { clearCookingNow, logAteLater, logMadeElse, reviewerId, saveReview, todayString } from '@/kitchen/data.js';
+import { clearCookingNow, logAteLater, logMadeDifferently, logMadeElse, reviewerId, saveReview, todayString } from '@/kitchen/data.js';
 import { askCooked } from '@/kitchen/menu.js';
-import { NOW_PATH, cookingRightNow, progressText, reviewWaiting, unfinished } from '@/store/cookingNow.js';
+import { NOW_PATH, cookingRightNow, differentlySaid, progressText, reviewWaiting, unfinished } from '@/store/cookingNow.js';
 
 const props = defineProps({
   hat: { type: String, default: null },
@@ -212,15 +214,22 @@ async function didNotMake () {
 }
 
 // --- we ate something else ---------------------------------------------------
-const made = reactive({ open: false, when: 'tonight', state: 'idle', text: '', error: '', result: null, saving: false });
-function openMade () { Object.assign(made, { open: true, when: new Date().getHours() < 12 ? 'last' : 'tonight', state: 'idle', text: '', error: '', result: null, saving: false }); }
+// `from`: the unfinished cook it replaces ("We made it differently"), or null.
+const made = reactive({ open: false, when: 'tonight', from: null, state: 'idle', text: '', error: '', result: null, saving: false });
+function openMade () { Object.assign(made, { open: true, when: new Date().getHours() < 12 ? 'last' : 'tonight', from: null, state: 'idle', text: '', error: '', result: null, saving: false }); }
+function openDifferently () {
+  if (!waiting.value) return;
+  openMade();
+  made.from = waiting.value;
+}
 function closeMade () { made.open = false; }
 async function askMade () {
   const text = made.text.trim();
   if (!text || made.state === 'working') return;
   Object.assign(made, { state: 'working', error: '' });
   try {
-    const result = await askCooked({ fridgeKey: props.fridgeKey, said: text, timers: props.timers, catalog: props.catalog });
+    const said = made.from ? differentlySaid(made.from, props.timers, text) : text;
+    const result = await askCooked({ fridgeKey: props.fridgeKey, said, timers: props.timers, catalog: props.catalog });
     if (!result.understood) { Object.assign(made, { state: 'idle', error: result.reply || 'Could not tell what that was. Say it again in a few words.' }); return; }
     Object.assign(made, { state: 'confirm', result });
   } catch (e) {
@@ -233,8 +242,15 @@ async function confirmMade () {
   if (made.saving || !made.result) return;
   made.saving = true;
   try {
-    const date = made.when === 'last' ? todayString(new Date(Date.now() - 86400000)) : todayString();
-    await logMadeElse(props.hat, { name: made.result.name, uses: made.result.uses, said: made.text, fridgeKey: props.fridgeKey, timers: props.timers, date });
+    if (made.from) {
+      await logMadeDifferently(props.hat, made.from, { name: made.result.name, uses: made.result.uses, said: made.text, liked: liked.value, comment: comment.value, fridgeKey: props.fridgeKey, timers: props.timers });
+      record.value = null;
+      liked.value = null;
+      comment.value = '';
+    } else {
+      const date = made.when === 'last' ? todayString(new Date(Date.now() - 86400000)) : todayString();
+      await logMadeElse(props.hat, { name: made.result.name, uses: made.result.uses, said: made.text, fridgeKey: props.fridgeKey, timers: props.timers, date });
+    }
     made.open = false;
     emit('changed');
     load();
