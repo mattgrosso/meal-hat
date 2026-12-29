@@ -260,6 +260,9 @@ const checkMenu = (parsed, inventory = [], creamery = []) => {
     return hit ? { shop: 'creamery', creameryId: hit.id } : { shop: 'store' };
   };
   const cards = new Map(inventory.map((card) => [card.id, Number(card.quantity) > 0 ? Number(card.quantity) : 1]));
+  // The card's name rides on each use: a card used up is deleted, and without
+  // this the menu could only say a dinner "needs 1 lb" of something.
+  const titles = new Map(inventory.map((card) => [card.id, clip(card.title, 80)]));
   const dropped = [];
   const seen = new Set();
   const dinners = [];
@@ -282,7 +285,7 @@ const checkMenu = (parsed, inventory = [], creamery = []) => {
       if (!(packages > 0)) { bad = 'takes nothing from a card it lists'; break; }
       // A little over the count is rounding ("the whole bag" of 0.9); more is a dinner the house cannot make.
       if (packages > have * 1.15 + 0.05) { bad = `wants more of a card than there is (${use.cardId})`; break; }
-      uses.push({ cardId: use.cardId, amount: clip(use.amount, 60), packages: Math.min(packages, have) });
+      uses.push({ cardId: use.cardId, title: titles.get(use.cardId) || '', amount: clip(use.amount, 60), packages: Math.min(packages, have) });
     }
     const minutes = Math.round(Number(dinner?.minutes));
     if (!bad && !name) bad = 'has no name';

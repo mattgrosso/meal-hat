@@ -167,7 +167,7 @@ describe('what comes back is checked, not trusted', () => {
   it('keeps a dinner that draws on real cards, with its timers', () => {
     const { menu, dropped } = checkMenu({ note: 'ok', dinners: [good], buy: [{ name: 'Milk', amount: '1 gal', why: 'out of it' }, { name: '', amount: '', why: '' }] }, inventory);
     expect(dropped).toEqual([]);
-    expect(menu.dinners[0]).toMatchObject({ id: 'd1', name: 'Pesto Pasta', minutes: 20, uses: [{ cardId: 'a', packages: 1 }, { cardId: 'b', packages: 0.5 }] });
+    expect(menu.dinners[0]).toMatchObject({ id: 'd1', name: 'Pesto Pasta', minutes: 20, uses: [{ cardId: 'a', title: 'Pasta', packages: 1 }, { cardId: 'b', title: 'Pesto', packages: 0.5 }] });
     expect(menu.dinners[0].steps).toEqual([{ title: 'Boil the water', text: 'Big pot, salted.' }, { title: 'Drop the pasta', text: 'Stir once.', timer: { label: 'Pasta', minutes: 9 } }]);
     expect(menu.buy).toEqual([{ name: 'Milk', amount: '1 gal', why: 'out of it', shop: 'store' }]);
   });

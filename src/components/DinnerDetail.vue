@@ -26,11 +26,17 @@
 
         <h2 class="rv-label">It uses</h2>
         <ul class="rv-plain">
-          <li v-for="use in dinner.uses" :key="use.cardId">
-            <span>{{ titleOf(use.cardId) }}</span><span class="rv-muted">{{ use.amount }}</span>
+          <li v-for="use in dinner.uses" :key="use.cardId" :class="{ 'dinner-short': isShort(use) }" :data-testid="isShort(use) ? 'dinner-short' : null">
+            <span>{{ titleOf(use) }}<span v-if="isShort(use)" class="dinner-short__tag">not enough</span></span><span class="rv-muted">{{ use.amount }}</span>
           </li>
           <li v-if="dinner.basics && dinner.basics.length"><span>{{ dinner.basics.join(', ') }}</span><span class="rv-muted">basics</span></li>
         </ul>
+
+        <!-- The list changes only when asked: this is asking, for this dinner. -->
+        <div v-if="!dinner.canMake && missing.length" class="dinner-missing">
+          <button v-if="!addedSaid" type="button" class="dinner-cal" data-testid="dinner-missing" :disabled="adding || !namedMissing.length" @click="putMissingOnList"><i class="bi bi-cart-plus" aria-hidden="true"/> {{ adding ? 'Putting it on…' : "Put what's missing on the list" }}</button>
+          <p v-else class="rv-muted m-0" data-testid="dinner-missing-said">{{ addedSaid }} <router-link to="/shopping-list">See the list</router-link></p>
+        </div>
 
         <h2 class="rv-label">How it goes</h2>
         <ol class="rv-steps">
@@ -53,6 +59,7 @@
 // "Not here?" (a food is missing).
 import Header from '@/components/Header.vue';
 import { menuNow } from '@/store/menu.js';
+import { missingFor } from '@/store/dinnerMissing.js';
 import { readMenu } from '@/utils/fridge/menu.js';
 import { addToNativeCalendar, nativeCalendarAvailable } from '@/utils/houseShell.js';
 import { prepEventFor, googleCalendarLink } from '@/utils/prepCalendar.js';
@@ -62,11 +69,13 @@ export default {
   components: { Header },
   props: { id: { type: String, required: true } },
   data () {
-    return { menu: null, timers: {}, loaded: false, nativeCalendar: nativeCalendarAvailable(), calendarSaid: '' };
+    return { menu: null, timers: {}, loaded: false, nativeCalendar: nativeCalendarAvailable(), calendarSaid: '', adding: false, addedSaid: '' };
   },
   computed: {
     fridgeKey () { return this.$store.state.fridgeKeyForHat; },
     dinner () { return menuNow(this.menu, this.timers).dinners.find((d) => d.id === this.id) || null; },
+    missing () { return this.dinner ? missingFor(this.dinner, this.timers) : []; },
+    namedMissing () { return this.missing.filter((item) => item.name); },
     prepEvent () { return this.dinner ? prepEventFor(this.dinner) : null; },
     googleLink () { return this.prepEvent ? googleCalendarLink(this.prepEvent) : ''; },
     // The kitchen screens name a dinner by its menu and its place on it.
@@ -92,7 +101,21 @@ export default {
       const said = await addToNativeCalendar(this.prepEvent);
       this.calendarSaid = said === 'added' ? 'On your calendar' : '';
     },
-    titleOf (cardId) { return this.timers[cardId]?.title || 'Something no longer in the house'; }
+    isShort (use) { return (this.dinner.lacking || []).includes(use.cardId); },
+    // A used-up card is deleted; the menu keeps its name on the use (since 2026-12-29).
+    titleOf (use) { return this.timers[use.cardId]?.title || use.title || 'Something no longer in the house'; },
+    async putMissingOnList () {
+      this.adding = true;
+      try {
+        const added = await this.$store.dispatch('putMissingOnList', { dinner: this.dinner, missing: this.namedMissing });
+        this.addedSaid = added.length ? `On the list: ${added.join(', ')}.` : 'Already on the list.';
+      } catch (error) {
+        console.error('Could not put the missing food on the list:', error);
+        this.addedSaid = 'That did not go through. Try again in a moment.';
+      } finally {
+        this.adding = false;
+      }
+    }
   }
 };
 </script>
@@ -100,4 +123,7 @@ export default {
 <style scoped>
 .dinner-cal { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; margin-top: 0.6rem; padding: 0 1rem; border: 2px solid #274c77; border-radius: 999px; background: #fff; color: #274c77; font: inherit; font-weight: 800; text-decoration: none; }
 .dinner-cal:active { background: #e6edf5; }
+.dinner-cal:disabled { opacity: 0.6; }
+.dinner-missing { margin-top: 0.6rem; }
+.dinner-short__tag { margin-left: 0.5rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: #fdecea; color: #a3261b; font-size: 0.78rem; font-weight: 800; white-space: nowrap; }
 </style>

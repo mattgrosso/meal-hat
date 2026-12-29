@@ -182,7 +182,7 @@ export default {
     lackingNames (dinner) {
       const names = (dinner.lacking || []).map((cardId) => {
         const use = (dinner.uses || []).find((u) => u.cardId === cardId);
-        return this.timers[cardId]?.title || use?.amount || 'something';
+        return this.timers[cardId]?.title || use?.title || use?.amount || 'something';
       });
       return [...new Set(names)].slice(0, 3).join(', ').toLowerCase() || 'something that is gone';
     },

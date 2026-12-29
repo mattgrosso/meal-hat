@@ -7,6 +7,7 @@ import { requestPantry, requestStore, requestCreamery } from '@/utils/fridge/pan
 import { storeRequest, storeWrites, chosenProduct, placeKey, placeStoreName, walkPlaces } from './harrisTeeter';
 import { shopPlanDue, shopPlanWrites } from './menu';
 import { talkRequest, applyTalk } from './listTalk';
+import { missingWrites } from './dinnerMissing.js';
 import { listChanges, changeWrites } from './changeLog.js';
 import { turns } from './creamery.js';
 import { submitBugReport } from '@/utils/bugReports';
@@ -522,6 +523,18 @@ export default createStore({
       await update(ref(db, hat), removeNaNAndUndefined(writes));
       return true;
     },
+    /** "Put what's missing on the list" on a dinner's page (store/dinnerMissing.js). Returns the names added. */
+    async putMissingOnList (context, { dinner, missing } = {}) {
+      const hat = context.state.databaseTopKey;
+      if (!hat || !dinner) return [];
+      const [catalog, shoppingList] = await Promise.all([get(ref(db, `${hat}/grocery-catalog`)), get(ref(db, `${hat}/shopping-list`))]);
+      const { writes, added } = missingWrites(dinner, missing, { catalog: catalog.val() || {}, shoppingList: shoppingList.val() || {}, newId: uuidv4 });
+      if (!added.length) return [];
+      const known = { ...(catalog.val() || {}), ...Object.fromEntries(Object.entries(writes).filter(([path]) => path.startsWith('grocery-catalog/')).map(([, entry]) => [entry.id, entry])) };
+      await context.dispatch('logListWrites', { writes, before: shoppingList.val() || {}, catalog: known, why: `missing for ${String(dinner.name || 'a dinner').slice(0, 80)}; put on from the dinner's page` });
+      await update(ref(db, hat), removeNaNAndUndefined(writes));
+      return added;
+    },
     /**
      * "Not this one" on the list's Something new: its food comes off the list
      * and the next menu hears they said no (store/menu.js menuRequest).
@@ -993,11 +1006,11 @@ export default createStore({
      * shopping list, kept at <hat>/changes. Compared with the list as this
      * tab holds it; a failure to log never stops the change itself.
      */
-    async logListWrites (context, { writes = {}, before = null, by = 'app', why = '' } = {}) {
+    async logListWrites (context, { writes = {}, before = null, by = 'app', why = '', catalog = null } = {}) {
       try {
         const hat = context.state.databaseTopKey;
         if (!hat || !Object.keys(writes).some((path) => path.startsWith('shopping-list/'))) return;
-        const entries = listChanges(before || context.state.shoppingList || {}, writes, { catalog: context.state.groceryCatalog || {}, by: by || 'app', why: why || '' });
+        const entries = listChanges(before || context.state.shoppingList || {}, writes, { catalog: catalog || context.state.groceryCatalog || {}, by: by || 'app', why: why || '' });
         if (entries.length) await update(ref(db, hat), removeNaNAndUndefined(changeWrites(entries)));
       } catch (error) { console.warn('The change log missed an entry:', error?.message || error); }
     },

@@ -42,7 +42,7 @@ test('home is tonight: what can be cooked, by how long there is, with the shoppi
       dinners: [
         { id: 'd1', name: 'TN Pesto Pasta', kind: 'standby', minutes: 20, line: 'Any shape.', forCarrie: '', basics: ['salt'], uses: [{ cardId: 'pasta', amount: '1 box', packages: 1 }, { cardId: 'pesto', amount: 'the jar', packages: 1 }], steps: [step, { title: 'Drop the pasta', text: 'Stir once.', timer: { label: 'Pasta', minutes: 9 } }], finish: 'Bowls.' },
         { id: 'd2', name: 'TN Pizza', kind: 'new', minutes: 70, line: 'From the flour.', forCarrie: 'Her half has no pepperoni.', basics: [], uses: [{ cardId: 'flour', amount: '4 cups', packages: 0.25 }], steps: [step, step], finish: 'Slices.' },
-        { id: 'd3', name: 'TN Lasagna', kind: 'standby', minutes: 75, line: 'Needs ricotta.', forCarrie: '', basics: [], uses: [{ cardId: 'gone', amount: '15 oz', packages: 1 }], steps: [step, step], finish: '' }
+        { id: 'd3', name: 'TN Lasagna', kind: 'standby', minutes: 75, line: 'Needs ricotta.', forCarrie: '', basics: [], uses: [{ cardId: 'gone', title: 'TN Ricotta', amount: '15 oz', packages: 1 }], steps: [step, step], finish: '' }
       ],
       buy: [{ name: 'Garlic', amount: '1 head', why: 'brings back aglio e olio' }, { name: 'TN Gnocchi', amount: '1 package', why: 'a new one to try' }]
     }
@@ -59,6 +59,8 @@ test('home is tonight: what can be cooked, by how long there is, with the shoppi
   const names = () => page.getByTestId('tonight-dinners').locator('.rv-dinner__name').allTextContents();
   expect(await names()).toEqual(['TN Pesto Pasta', 'TN Pizza']);
   await expect(page.locator('.rv-more summary')).toHaveText("1 more once you've shopped");
+  // A used-up card is gone from the house; the menu kept its name.
+  await expect(page.locator('.rv-more li')).toContainText('needs tn ricotta');
 
   // How long is there?
   await page.getByRole('button', { name: '30 min' }).click();
@@ -79,6 +81,22 @@ test('home is tonight: what can be cooked, by how long there is, with the shoppi
   await expect(page.getByTestId('dinner-cook')).toHaveAttribute('href', `#/kitchen?cook=menu-${at}-d2`);
   await page.screenshot({ path: 'test-results/dinner.png' });
   await page.goBack();
+  await expect(page.getByTestId('tonight-summary')).toBeVisible();
+
+  // A dinner the house is short for says what it lacks, and puts just that on the list when asked.
+  await navigateDirectly(page, '/dinner/d3');
+  await expect(page.getByTestId('dinner-short')).toContainText('TN Ricotta');
+  await expect(page.getByTestId('dinner-cook')).toHaveCount(0);
+  await page.getByTestId('dinner-missing').click();
+  await expect(page.getByTestId('dinner-missing-said')).toContainText('On the list: TN Ricotta.');
+  await page.screenshot({ path: 'test-results/dinner-missing.png' });
+  const ricotta = Object.values(await read(`${HAT}/grocery-catalog`)).find((food) => food.name === 'TN Ricotta');
+  const rows = Object.values(await read(`${HAT}/shopping-list`) || {}).filter((row) => row.groceryId === ricotta?.id);
+  expect(rows.map((row) => row.fromMenu)).toEqual(['15 oz: for TN Lasagna']);
+  expect(rows[0].menuStamp, 'a hand row: Plan the shop leaves it alone').toBeUndefined();
+  const logged = Object.values(await read(`${HAT}/changes`) || {}).filter((entry) => entry.food === 'TN Ricotta');
+  expect(logged.map((entry) => entry.what)).toEqual(['added']);
+  await navigateDirectly(page, '/');
   await expect(page.getByTestId('tonight-summary')).toBeVisible();
 
   // The four places.

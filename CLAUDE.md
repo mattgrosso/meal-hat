@@ -1803,3 +1803,19 @@ we'll sort of put it into the system", on the phone and the kitchen tablet.
   and 121k tokens of web pages (five searches), so an ask costs about 60 to
   90 cents, as much as a menu; `SEARCH_TOOL.max_uses` is the lever. Not yet seen: a real
   ask from a phone or the tablet, and a menu written with one asked for.
+
+### What a dinner is short of (2026-12-29)
+
+A used-up card is deleted, so a dinner that drew on it could only say it
+"needs 1 lb" or "something". The menu job now keeps each card's title on its
+use (`aws-lambda/menu.js checkMenu`: `uses: [{ cardId, title, amount,
+packages }]`); Tonight's "more once you've shopped" and the dinner page read
+it when the card is gone. The dinner page marks the short foods "not enough"
+and has "Put what's missing on the list" (`store/dinnerMissing.js`, store
+`putMissingOnList`): hand rows (no `menuStamp`, so "Plan the shop" leaves
+them), `fromMenu` "<amount>: for <dinner>", logged in `changes`, nothing
+already waiting doubled. Menus from before keep no titles and their kept
+copies (`menus/<madeAt>.given`) list cards by name without ids, so a gone
+card on an older menu stays unnamed and off the button until the next menu.
+Tests: `tests/unit/dinnerMissing.spec.js`, the first test in
+`tests/e2e/tonight.spec.js`.
