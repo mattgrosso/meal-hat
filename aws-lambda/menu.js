@@ -170,6 +170,7 @@ const cardLine = (c) => {
   if (c.unit) bits.push(`one package is ${c.unit}`);
   if (c.creamery) bits.push('from the creamery');
   if (c.pantry) bits.push('keeps for months');
+  if (!c.pantry && Number.isFinite(Number(c.days)) && Number(c.days) >= 0) bits.push(Number(c.days) < 1 ? 'came into the house today' : `in the house ${Math.round(Number(c.days))} ${Math.round(Number(c.days)) === 1 ? 'day' : 'days'}`);
   return `[${c.id}] ${c.title} (${bits.join('; ')})`;
 };
 
@@ -206,6 +207,7 @@ Dinners: every dinner they could honestly cook tonight from the cards above, up 
 - Start with their own meals: every one the house can make, adapted with good sense where it is missing something inessential. Say what you swapped in "line".
 - Then make it more interesting, because they asked for variety: a twist on one of theirs (a side added from what is in the house, a different vegetable, a different finish), and two or three NEW dinners in the same spirit as what they like: simple, familiar ingredients, nothing fussy. A new dinner should be something a person who likes their meals would be glad to see.
 - Cover the clock: Carrie usually has 15 to 30 minutes, so most dinners should fit in 30 and several in 20. Include one or two longer ones only if the house suits them. Be honest about minutes; oven time counts.
+- MEAT FIRST. Fresh meat and fish are the food in this house that goes bad soonest and costs the most to waste, and the household has asked you to be aggressive about using them up. Find every card that is raw meat, poultry or fish (not cured or tinned, and not one whose name says frozen). Each of those cards must have at least two dinners on the menu, one of them 30 minutes or less, and those dinners go at the TOP of the list, ahead of everything except a dinner someone asked for. Order them by which meat is most urgent: the card that has been in the house longest first ("in the house N days"), and at the same age fish and ground meat before poultry, poultry before whole cuts of beef or pork. Fresh meat is at its limit around three days in the house, fish and ground meat around two, so a card at or past that leads the whole menu. When you can, give a meat dinner the whole package so no raw part is left over; if a part would be left, offer a second dinner that finishes it. Start each meat dinner's "line" by saying which meat it uses up and that it should be cooked soon.
 - If a dinner cannot be made without a food that is not in the house, leave it out. Do not offer a dinner that is missing the thing that makes it what it is.
 
 For each dinner:
@@ -230,7 +232,7 @@ Something new ("tryNext"): this is how they widen what they eat, and Matt buys w
 - If a dinner under SOMETHING NEW YOU ALREADY CHOSE is now possible from the cards above, it has been shopped for: put it in "dinners" as a "new" dinner under the same name (and not in "tryNext"). If it is still not possible, offer it again in "tryNext" under the same name, unless they passed on it.
 - Not a dinner already in "dinners".
 
-Note: two or three plain sentences to Matt about where the kitchen stands.`;
+Note: two or three plain sentences to Matt about where the kitchen stands. If there is fresh meat or fish in the house, the first sentence names it and says which to cook first and by about when.`;
 
 const clip = (value, max) => String(value || '').trim().slice(0, max);
 

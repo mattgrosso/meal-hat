@@ -74,6 +74,28 @@ describe('the menu and the creamery', () => {
       .toContain('[a] Chicken thighs (count 1; from the creamery)');
   });
 
+  // Carrie, 2026-12-30, the day the delivery came: be "particularly aggressive
+  // about using the meat before it goes bad".
+  it('tells the planner how long fresh food has been in the house, and to cook the meat first', () => {
+    const now = new Date('2026-12-30T18:00:00Z');
+    const { pantry: { inventory } } = menuRequest({
+      timers: {
+        a: { title: 'Chicken thighs', quantity: 1, createdAt: '2026-12-28T15:00:00Z' },
+        b: { title: 'Rice', quantity: 1, shelfStable: true, createdAt: '2026-11-01T15:00:00Z' },
+        c: { title: 'Ground beef', quantity: 1, createdAt: '2026-12-30T16:00:00Z' },
+        d: { title: 'Kale', quantity: 1 }
+      },
+      now
+    });
+    expect(inventory.map((card) => card.days)).toEqual([2, undefined, 0, undefined]);
+    const prompt = buildMenuPrompt({ inventory: inventory.map((card) => ({ ...card, creamery: card.id !== 'b' })), today: '2026-12-30' });
+    expect(prompt).toContain('[a] Chicken thighs (count 1; from the creamery; in the house 2 days)');
+    expect(prompt).toContain('[c] Ground beef (count 1; from the creamery; came into the house today)');
+    expect(prompt).toContain('[b] Rice (count 1; keeps for months)');
+    expect(prompt).toContain('MEAT FIRST');
+    expect(prompt).toContain('the first sentence names it and says which to cook first');
+  });
+
   it('a creamery buy must be on its list; everything else is Harris Teeter', () => {
     const { menu } = checkMenu({
       note: '',

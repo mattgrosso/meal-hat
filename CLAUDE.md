@@ -1426,6 +1426,20 @@ track of where it told me to buy things."
   `tests/e2e/harris-teeter.spec.js`.
 
 
+### Meat first (2026-12-30)
+
+Carrie, through Matt, the day a delivery came: make sure the app is
+"particularly aggressive about using the meat before it goes bad". Each
+card that is not a pantry store now goes to the menu with how long it has
+been in the house (`days`, from the card's `createdAt`; `menuRequest`), and
+the prompt has a MEAT FIRST rule: every raw meat, poultry or fish card gets
+at least two dinners (one in 30 minutes or less) at the top of the menu,
+longest in the house first, fish and ground meat before poultry before
+whole cuts, and the note opens by saying which to cook first. This ORDERS
+the menu; it still never takes a card off it or decides a food has gone
+(the "no use-by dates deciding anything" rule stands). Test in
+`tests/unit/creamery.spec.js`.
+
 ### The creamery's real order (2026-12-21, 2.34.0 and 2.35.0)
 
 Matt (a Workbench report): "what I really like is for me to be able to or

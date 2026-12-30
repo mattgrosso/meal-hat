@@ -69,6 +69,12 @@ export function menuRequest ({ timers = {}, catalog = {}, meals = {}, recipes = 
       // the creamery's meat is the only meat Carrie eats.
       if (entry?.boughtAt?.shop === 'creamery') card.creamery = true;
       if (timer.shelfStable) card.pantry = true;
+      // How long it has been in the house, for the food that goes off first:
+      // the menu leads with dinners that use up fresh meat (Carrie, 2026-12-30:
+      // be "particularly aggressive about using the meat before it goes bad").
+      // It orders the menu; it never takes a card off it.
+      const added = timer.createdAt ? new Date(timer.createdAt).getTime() : NaN;
+      if (!timer.shelfStable && Number.isFinite(added)) card.days = Math.max(0, Math.min(60, Math.floor((now.getTime() - added) / DAY)));
       return card;
     })
     .slice(0, 400);
