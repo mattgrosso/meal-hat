@@ -8,13 +8,15 @@
 //
 //   <hat>/push/<uid> = { wants: { cook, shop, check }, subscriptions: { <id>: web sub | { apns, sandbox } }, label }
 //   <hat>/push/state = what was last said (plan.mjs), written here
+//   <hat>/push/<uid>/inbox = what each person was told, for the app's strip (src/store/inbox.js)
 //
 // Env: FIREBASE_SA, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT,
 // APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC (com.mattgrosso.mealhat).
 import crypto from 'node:crypto';
 import webpush from 'web-push';
 import apns from './apnsSend.cjs';
-import { dueNotices, recipients, prepTimeOf, creameryReadDue, KIND_IDS } from './plan.mjs';
+import { dueNotices, recipients, prepTimeOf, creameryReadDue, KIND_IDS, cookedOn, dayEndsAt, localTime } from './plan.mjs';
+import { inboxEntry, inboxPrune, noticePath, noticeWhat } from '../../src/store/inbox.js';
 import creameryRoute from '../creameryRoute.js';
 import creameryOrder from '../creameryOrder.js';
 import creameryCatalog from '../creamery.js';
@@ -47,7 +49,7 @@ async function db (path, { method = 'GET', body, query = '' } = {}) {
 }
 
 let vapid = false;
-const payloadFor = (notice) => JSON.stringify({ web_push: 8030, notification: { title: notice.title, body: notice.body, navigate: `${APP_URL}/#${notice.path}`, tag: `meal-hat-${notice.tag || notice.kind}`, app_badge: notice.badge, ...(notice.data ? { data: notice.data } : {}) } });
+const payloadFor = (notice, key = '') => JSON.stringify({ web_push: 8030, notification: { title: notice.title, body: notice.body, navigate: `${APP_URL}/#${noticePath(notice.path, key)}`, tag: `meal-hat-${notice.tag || notice.kind}`, app_badge: notice.badge, ...(notice.data ? { data: notice.data } : {}) } });
 
 async function send (hat, uid, subscriptions, payload) {
   if (!vapid) { webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:mattgrosso@gmail.com', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY); vapid = true; }
@@ -166,8 +168,26 @@ async function sweepHat (hat, now) {
   const { notices, state } = dueNotices({ menu, timers: timers || {}, log: log || {}, lastCheckAt, listCount, creameryCount, creameryCloses, creameryArrived, shopPlan, trip, cookingNow, state: push.state || {}, prepTimes, now });
   // Said first, then sent: a send that fails must not be repeated every 15 minutes.
   if (JSON.stringify(state) !== JSON.stringify(push.state || {})) await db(`${hat}/push/state`, { method: 'PUT', body: state });
-  for (const notice of notices) {
-    for (const person of recipients(push, notice.kind).filter((p) => (!notice.to || notice.to.includes(p.uid)) && !(notice.notTo || []).includes(p.uid))) sent += await send(hat, person.uid, person.subscriptions, payloadFor(notice));
+  // Each notice is also kept in its people's inboxes, so the app can say what
+  // it was after the dot has gone (src/store/inbox.js). Kept first, then sent.
+  const { day } = localTime(now);
+  const ends = dayEndsAt(now);
+  const aboutOf = (what) => (what === 'ate' ? state.ateAskedFor : what === 'receipt' ? trip?.firstTickAt : what === 'delivery' ? creameryArrived?.date : null) ?? null;
+  const facts = { cookedToday: cookedOn(log || {}, cookingNow, day), lastCheckAt, trip, creameryArrived, shopPlan, log: log || {}, cookingNow };
+  const inboxWrites = {};
+  for (const [uid, person] of Object.entries(push)) {
+    if (uid === 'state' || !person?.inbox) continue;
+    for (const key of inboxPrune(person.inbox, facts, uid, now.getTime())) inboxWrites[`push/${uid}/inbox/${key}`] = null;
+  }
+  const deliveries = notices.map((notice) => {
+    const people = recipients(push, notice.kind).filter((p) => (!notice.to || notice.to.includes(p.uid)) && !(notice.notTo || []).includes(p.uid));
+    const { key, entry } = inboxEntry(notice, { now: now.getTime(), day, dayEndsAt: ends, about: aboutOf(noticeWhat(notice)) });
+    for (const person of people) inboxWrites[`push/${person.uid}/inbox/${key}`] = entry;
+    return { notice, people, key };
+  });
+  if (Object.keys(inboxWrites).length) await db(hat, { method: 'PATCH', body: inboxWrites }).catch((error) => console.error(`inbox for ${hat} failed:`, error.message));
+  for (const { notice, people, key } of deliveries) {
+    for (const person of people) sent += await send(hat, person.uid, person.subscriptions, payloadFor(notice, key));
   }
   if (notices.length) console.log(`${hat}: ${notices.map((n) => n.kind).join(', ')}`);
   return sent;

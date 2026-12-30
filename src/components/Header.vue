@@ -5,12 +5,16 @@
     <button type="button" class="header__household" aria-label="Settings" @click="$router.push('/meal-hats')"><i class="bi bi-gear-fill" aria-hidden="true"/></button>
     <span class="build-stamp" role="button" title="Tap to reload" @click="reloadApp">{{ refreshing ? 'reloading…' : buildStamp }}</span>
   </div>
+  <!-- What a notification was about, under every screen's header (store/inbox.js). -->
+  <NoticeStrip/>
 </template>
 
 <script>
 import { buildStamp, forceRefresh } from '../utils/buildStamp.js';
+import NoticeStrip from './NoticeStrip.vue';
 
 export default {
+  components: { NoticeStrip },
   props: {
     headerText: {
       type: String,

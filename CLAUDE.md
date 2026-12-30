@@ -1868,3 +1868,37 @@ both in `recent` (`menuRequest` `howChanged`). Not done (Matt's call, for
 later): "make it this way from now on" for one of Our dinners. Test: the
 last one in `tests/e2e/tonight.spec.js` (the reader's stand-in is routed
 after the page loads: `**/scan**` also matches app modules).
+
+### What a notification was about (2026-12-30)
+
+Matt: "Sometimes I get a notification, like a red dot on this app, but then
+when I click it, there's nowhere in here that indicates what it was notifying
+me of ... we should have like a standard way to message in this app." Opening
+the app takes the dot and the delivered notices down (`clearBadge`), so the
+notice was the only record.
+
+- **Kept per person:** `meal-hat-push` writes each notice it sends to
+  `<hat>/push/<uid>/inbox/<key>` = `{ what, title, body, path, at, until,
+  about }` before sending (`src/store/inbox.js`, pure, import-free: the Lambda
+  bundles it). One key per thing (`dinner-<day>`, `receipt-<first tick>`,
+  `ate-<cook start>`, `check`, `shop` ...), so a re-told notice replaces itself.
+- **Shown:** `components/NoticeStrip.vue`, inside `Header.vue`, so it is under
+  the header of every screen: the newest live entry, when it was sent, how
+  many more, a button to where it led (`actionLabel`) and "Done". This is THE
+  way the app says "this is what we wanted you for"; use it for any new notice
+  rather than a screen-specific banner.
+- **Goes when:** Done or the button (deletes the entry); tapping the
+  notification itself (its address carries `n=<key>`, `noticePath`; the strip
+  deletes that key); the thing is done (each sweep runs `inboxPrune` /
+  `resolved` against the facts it just read: dinner logged today, kitchen read
+  out, shop planned, receipt scanned or trip settled, delivery put in, this
+  person said how dinner was); or it runs out (`until`: dinner, prep and the
+  creamery cutoff at the household's midnight, `dayEndsAt` in plan.mjs; "how
+  was it?" 20 hours; the rest three days). "Done by doing it" can lag up to
+  15 minutes (the sweep).
+- The strip retries its listener: one opened before the session settles is
+  refused and cancelled for good. The e2e helper `navigateDirectly` clicks any
+  "Done" button (a leftover from the tours), so seed an inbox after it.
+- The icon's dot still comes off on open; whether it should stay until Done
+  is Matt's call, not decided.
+- Tests: `tests/unit/inbox.spec.js`, `tests/e2e/notice-strip.spec.js`.

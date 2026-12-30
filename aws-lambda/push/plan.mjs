@@ -89,6 +89,21 @@ export function localTime (now = new Date(), zone = ZONE) {
   return { day: `${parts.year}-${parts.month}-${parts.day}`, minute: Number(parts.hour) * 60 + Number(parts.minute) };
 }
 
+/**
+ * Is tonight's dinner decided? Something logged today, or a dinner started
+ * today on the kitchen screens (from 3 pm: not a lunch).
+ */
+export function cookedOn (log = {}, cookingNow = null, day = localTime().day) {
+  const started = cookingNow?.startedAt ? localTime(new Date(Number(cookingNow.startedAt))) : null;
+  const cookingToday = Boolean(started) && started.day === day && started.minute >= 15 * 60;
+  return list(log).some((entry) => entry.date === day) || cookingToday;
+}
+
+/** When the household's day ends: ms of its next midnight. */
+export function dayEndsAt (now = new Date(), zone = ZONE) {
+  return Date.parse(zonedIso(localTime(now, zone).day, 1440, zone));
+}
+
 const clip = (text, max) => (String(text).length <= max ? String(text) : `${String(text).slice(0, max - 1).replace(/\s+\S*$/, '')}…`);
 
 /**
@@ -104,11 +119,7 @@ export function dueNotices ({ menu, timers = {}, log = {}, lastCheckAt = 0, list
   const view = menu ? menuNow(menu, timers, now) : null;
   const makeable = view ? view.dinners.filter((dinner) => dinner.canMake) : [];
 
-  // A dinner started today on the kitchen screens counts as tonight's dinner decided.
-  // (Not a lunch: from 3 pm.)
-  const started = cookingNow?.startedAt ? localTime(new Date(Number(cookingNow.startedAt))) : null;
-  const cookingToday = Boolean(started) && started.day === day && started.minute >= 15 * 60;
-  const cookedToday = list(log).some((entry) => entry.date === day) || cookingToday;
+  const cookedToday = cookedOn(log, cookingNow, day);
 
   // prep: a few minutes of early work for a longer dinner tonight, now and
   // then. The household's dinner for the day is chosen at the earliest time
